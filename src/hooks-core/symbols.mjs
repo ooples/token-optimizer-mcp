@@ -36,7 +36,7 @@ const PATTERNS = {
     /^\s{2,}(?:public\s+|private\s+|protected\s+|static\s+|async\s+|\*)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/,
   ],
   py: [
-    /^\s*def\s+([A-Za-z_]\w*)/,
+    /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/,
     /^\s*class\s+([A-Za-z_]\w*)/,
   ],
   go: [
@@ -255,6 +255,77 @@ export function extractSymbols(path, text) {
 /** The source text of a symbol's span -- what gets snapshotted as its anchor. */
 export function spanText(text, symbol) {
   return String(text).split('\n').slice(symbol.line - 1, symbol.endLine).join('\n');
+}
+
+/** Start lines of logical Python statements. Indentation inside a string,
+ * bracketed expression or backslash continuation does not end a suite. */
+function* pythonStatements(lines) {
+  let quote = '';
+  let depth = 0;
+  let continued = false;
+  for (let line = 0; line < lines.length; line++) {
+    const source = lines[line];
+    const prefix = source.match(/^[\t ]*/)[0];
+    let pos = prefix.length;
+    if (!quote && !depth && !continued && source.slice(pos).trim() && source[pos] !== '#') {
+      let indent = 0;
+      for (const c of prefix) indent += c === '\t' ? 8 - indent % 8 : 1;
+      yield { line: line + 1, indent };
+    }
+    continued = false;
+    while (pos < source.length) {
+      const c = source[pos++];
+      if (quote) {
+        if (c === '\\') pos++;
+        else if (source.startsWith(quote, pos - 1)) {
+          pos += quote.length - 1;
+          quote = '';
+        }
+      } else if (c === '#') break;
+      else if (c === "'" || c === '"') {
+        quote = source.startsWith(c.repeat(3), pos - 1) ? c.repeat(3) : c;
+        pos += quote.length - 1;
+      } else if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) depth = Math.max(0, depth - 1);
+      else if (c === '\\' && !source.slice(pos).trim()) continued = true;
+    }
+  }
+}
+
+/**
+ * Resolve an exact indexed name or a qualified Python lexical scope.
+ * Keep legacy names/ordinal keys intact. Qualified names are added on request,
+ * never guessed from a matching final component, and ambiguity is refused.
+ */
+export function resolveSymbol(path, text, name, symbols = extractSymbols(path, text)) {
+  const direct = symbols.find((symbol) => symbol.name === name);
+  if (direct) return direct;
+  if (languageOf(path) !== 'py' || !String(name).includes('.')) return null;
+  const lines = String(text).split('\n');
+  const scopes = [];
+  const matches = [];
+  const declarations = new Map(symbols.filter((s) => !s.name.includes('.')).map((s) => [s.line, s]));
+  for (const { line, indent } of pythonStatements(lines)) {
+    while (scopes.length && scopes.at(-1).indent >= indent) {
+      const ended = scopes.pop();
+      if (ended.match) ended.match.endLine = line - 1;
+    }
+    const symbol = declarations.get(line);
+    if (!symbol) continue;
+    const baseName = symbol.name.replace(/~\d+$/, '');
+    const qualified = [...scopes.map((s) => s.name), baseName].join('.');
+    // Raw declaration spans can stop at declaration-like text inside strings.
+    // A qualified span ends at a logical dedent or the end of the file.
+    const match = qualified === name ? { ...symbol, name, endLine: lines.length } : null;
+    if (match) matches.push(match);
+    scopes.push({ name: baseName, indent, match });
+  }
+  if (matches.length !== 1) return null;
+  const resolved = { ...matches[0], name };
+  // Moving a method to EOF must not change its hash solely by adding the
+  // file's trailing blank line. Keep legacy span semantics unchanged.
+  while (resolved.endLine > resolved.line && !lines[resolved.endLine - 1]?.trim()) resolved.endLine--;
+  return resolved;
 }
 
 /** Stable key for a symbol node, so the same function is one node across runs. */
