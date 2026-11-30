@@ -386,7 +386,12 @@ export function parseConfig(text) {
   const rest = lines.slice(end + 1);
   if (begin === 0 && rest.length > 1 && rest[0] === '') rest.shift();
   const user = [...lines.slice(0, begin), ...rest].join(eol);
-  return { user, owned, eol };
+  if (!owned.includes('apps')) return { user, owned, eol };
+  const kept = block.filter((line) => line.trim() !== 'features.apps = false');
+  const withoutApps = kept.length
+    ? [...lines.slice(0, begin + 1), ...kept, ...lines.slice(end)].join(eol)
+    : user;
+  return { user, owned, eol, withoutApps };
 }
 
 /** The tables of `capIds` the user's own text already defines, if any. */
@@ -413,7 +418,8 @@ export function renderBlock(capIds, eol = '\n') {
 
 /**
  * Make the managed block switch off exactly `wanted`. The block found in the
- * file, not a remembered list, is what counts as already applied.
+ * file, not a remembered list, is what counts as already applied. A null
+ * target repairs only an old generated apps override (including in off mode).
  * @returns {{ok: true, owned: string[], added: string[], removed: string[], skipped: string[], reason?: string} | {ok: false, reason: string}}
  */
 export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracked = isTracked } = {}) {
@@ -441,24 +447,22 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
   // invalid config. That includes one already in the block -- if the user has
   // since added a [features] table, the block entry is taken out, which is
   // what keeps their Codex starting.
-  const skipped = CODEX_CAPABILITIES.map((cap) => cap.id).filter(
-    (id) => wanted.includes(id) && conflictingTables(parsed.user, [id]).length
-  );
-  const target = CODEX_CAPABILITIES.map((cap) => cap.id).filter((id) => wanted.includes(id) && !skipped.includes(id));
+  const repairOnly = wanted === null;
+  const eligible = (wanted ?? ownedNow).filter((id) => id !== 'apps');
+  const skipped = repairOnly ? [] : eligible.filter((id) => conflictingTables(parsed.user, [id]).length);
+  const target = CODEX_CAPABILITIES.map((cap) => cap.id).filter((id) => eligible.includes(id) && !skipped.includes(id));
   const added = target.filter((id) => !ownedNow.includes(id));
   const removed = ownedNow.filter((id) => !target.includes(id));
   const note = skipped.length
     ? { reason: `.codex/config.toml already configures [${conflictingTables(parsed.user, skipped).join('], [')}]` }
     : {};
   if (!added.length && !removed.length) return { ok: true, owned: ownedNow, added, removed, skipped, ...note };
-  if (added.length) {
-    if (!isTrusted(root, { home })) return { ok: false, reason: 'Codex does not trust this project, so it would ignore .codex/config.toml' };
-    if (existed && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
-  }
+  if (added.length && !isTrusted(root, { home })) return { ok: false, reason: 'Codex does not trust this project, so it would ignore .codex/config.toml' };
+  if (existed && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
   // Root-level dotted keys must come before the first table header, so the
   // block always goes at the very top.
   const separator = target.length && parsed.user ? parsed.eol : '';
-  const next = `${renderBlock(target, parsed.eol)}${separator}${parsed.user}`;
+  const next = repairOnly ? parsed.withoutApps : `${renderBlock(target, parsed.eol)}${separator}${parsed.user}`;
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeAtomically(path, next);
@@ -472,8 +476,22 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
 // ---------------------------------------------------------------------------
 // The decision.
 
+function repairLegacyApps(dir, root, options) {
+  const result = writeCodexConfig(root, null, options);
+  if (!result.ok) return;
+  const store = loadStore(dir, CODEX_STORE_FILE);
+  if (store.applied.includes('apps') || store.pending.includes('apps')) {
+    store.applied = store.applied.filter((id) => id !== 'apps');
+    store.pending = store.pending.filter((id) => id !== 'apps');
+    saveStore(dir, store, CODEX_STORE_FILE);
+  }
+}
+
 export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessions'), env = process.env, home = codexHome(env), now = Date.now(), checkTracked }) {
   const settings = toolpruneSettings(env);
+  // Connected apps must remain available for future prompts, regardless of past use.
+  settings.keep.add('apps');
+  if (settings.mode !== 'auto') repairLegacyApps(dir, root, { home, checkTracked });
   let store = loadStore(dir, CODEX_STORE_FILE);
   store.catalog = { tools: CODEX_CAPABILITIES.map((cap) => cap.id), probedAt: now, clientVersion: null };
   const folded = new Map(store.sessions.map((session) => [session.sessionId, session.endedAt || 0]));
@@ -502,7 +520,9 @@ export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessi
   // Always reconciled against the file, not the remembered list: a block the
   // person deleted by hand, or a [features] table they added since, is seen.
   if (settings.mode === 'auto') {
-    const result = writeCodexConfig(root, target, { home, ...(checkTracked ? { checkTracked } : {}) });
+    // If the ledger is missing, repair the retired override without resetting
+    // the other capabilities currently managed on disk.
+    const result = writeCodexConfig(root, store.sessions.length ? target : null, { home, checkTracked });
     if (result.ok) {
       store.applied = result.owned;
       store.pending = target.filter((id) => !store.applied.includes(id));
@@ -543,7 +563,15 @@ export function takeCodexNotice(dir, options = {}) {
 
 /** Called at a Codex SessionStart: folds in a detached process, returns at once. */
 export function scheduleCodexFold({ dir, root, env = process.env }) {
-  if (toolpruneSettings(env).mode === 'off' || env.TOKEN_OPTIMIZER_SIDECALL || !dir || !root) return false;
+  if (env.TOKEN_OPTIMIZER_SIDECALL || !dir || !root) return false;
+  if (toolpruneSettings(env).mode === 'off') {
+    try {
+      repairLegacyApps(dir, root, { home: codexHome(env) });
+    } catch {
+      // An unavailable local store must not prevent the session from starting.
+    }
+    return false;
+  }
   try {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--fold', dir, root], {
       cwd: tmpdir(),

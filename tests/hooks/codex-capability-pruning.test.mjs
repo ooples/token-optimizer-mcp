@@ -19,8 +19,10 @@ import {
   configPath,
   isTrusted,
   parseConfig,
+  renderBlock,
   restoreCodex,
   runCodexFold,
+  scheduleCodexFold,
   writeCodexConfig,
 } from '../../src/hooks-core/codexprune.mjs';
 
@@ -155,12 +157,12 @@ describe('the decision', () => {
     rollout(ctx.sessions, 's1', ctx.root, { items: [{ type: 'ImageView', path: 'file:///a.png' }] });
     rollout(ctx.sessions, 's2', ctx.root);
     const summary = fold(ctx);
-    expect(summary.applied).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
+    expect(summary.applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
     const text = readFileSync(configPath(ctx.root), 'utf8');
     expect(text).toMatch(/^# >>> token-optimizer/);
     expect(text).toContain('features.multi_agent = false\nagents.enabled = false\n');
     expect(text).toContain('features.tool_suggest = false\n');
-    expect(text).toContain('features.apps = false\n');
+    expect(text).not.toContain('features.apps');
     expect(text).toContain('features.sleep_tool = false\n');
     expect(text).not.toContain('view_image');
     expect(readFileSync(join(ctx.root, '.git', 'info', 'exclude'), 'utf8')).toContain('.codex/config.toml');
@@ -184,7 +186,7 @@ describe('the decision', () => {
     const ctx = setup();
     rollout(ctx.sessions, 's1', ctx.root, { items: [IMAGE] });
     rollout(ctx.sessions, 's2', ctx.root);
-    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
+    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
     rollout(ctx.sessions, 's3', ctx.root, { prompts: 1, said: 'spawn sub-agents to do these in parallel' });
     const after = fold(ctx);
     expect(after.applied).not.toContain('multi_agent');
@@ -215,6 +217,33 @@ describe('the decision', () => {
 });
 
 describe('the config file', () => {
+  test.each(['off', 'propose', 'auto'])('repairs only the old managed apps line in %s mode without saved state', (mode) => {
+    const ctx = setup();
+    const path = configPath(ctx.root);
+    mkdirSync(join(ctx.root, '.codex'));
+    const user = '# explicit policy\r\n[features]\r\napps = false\r\n';
+    writeFileSync(path, renderBlock(['apps', 'sleep_tool'], '\r\n') + '\r\n' + user);
+    const env = { TOKEN_OPTIMIZER_TOOLPRUNE: mode, CODEX_HOME: ctx.home };
+    const run = mode === 'off'
+      ? () => scheduleCodexFold({ dir: ctx.dir, root: ctx.root, env })
+      : () => fold(ctx, { env });
+    run();
+    const expected = renderBlock(['sleep_tool'], '\r\n') + '\r\n' + user;
+    expect(readFileSync(path, 'utf8')).toBe(expected);
+    run();
+    expect(readFileSync(path, 'utf8')).toBe(expected);
+  });
+
+  test('a legacy apps-only block disappears while an explicit user policy survives', () => {
+    const ctx = setup();
+    const path = configPath(ctx.root);
+    mkdirSync(join(ctx.root, '.codex'));
+    const user = 'features.apps = false\n';
+    writeFileSync(path, renderBlock(['apps']) + '\n' + user);
+    fold(ctx);
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
   test('the user’s text survives a write and a restore byte for byte, CRLF included', () => {
     const ctx = setup();
     const original = '# mine\r\n[shell_environment_policy]\r\ninherit = "core"\r\n';
@@ -280,8 +309,8 @@ describe('the config file', () => {
     const ctx = setup();
     rollout(ctx.sessions, 's1', ctx.root, { items: [IMAGE] });
     rollout(ctx.sessions, 's2', ctx.root);
-    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
-    expect(restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home }).restored).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
+    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
+    expect(restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home }).restored).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
     rollout(ctx.sessions, 's3', ctx.root);
     const again = fold(ctx).applied;
     for (const id of ['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']) expect(again).not.toContain(id);
