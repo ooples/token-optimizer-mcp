@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 from evidence_guard import validate
-from guarded_report import read_study, report
+from guarded_report import ADMISSION_ONLY, FROZEN_ANALYSIS, read_inputs, read_study, report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,6 +18,9 @@ class FrozenStudyInputTests(unittest.TestCase):
 
     def test_archived_study_inputs_reproduce_published_aggregate(self):
         inputs = read_study(self.manifest)
+        study = json.loads(self.manifest.read_bytes())
+        paths = {key: self.manifest.parent / study[key]['path'] for key in inputs}
+        self.assertEqual(read_inputs(paths, FROZEN_ANALYSIS), inputs)
         self.assertEqual(len(inputs['rows']), 170)
         archive = ROOT / 'campaigns/610-codex-board'
         summary = json.loads((archive / 'results-v1/summary.json').read_bytes())
@@ -43,6 +46,39 @@ class FrozenStudyInputTests(unittest.TestCase):
             path.write_text(json.dumps(study), encoding='utf-8')
             with self.assertRaisesRegex(ValueError, 'Unsupported'):
                 read_study(path)
+
+    def test_rehashed_inputs_cannot_replace_any_frozen_input(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for changed in ('rows', 'contract', 'hashes'):
+                with self.subTest(changed=changed):
+                    study = json.loads(self.manifest.read_bytes())
+                    paths = {k: self.manifest.parent / study[k]['path'] for k in ('rows', 'contract', 'hashes')}
+                    data = json.loads(paths[changed].read_bytes())
+                    if changed == 'rows':
+                        data[0]['score'] = 0.0
+                        data[0]['success'] = 0
+                    else:
+                        data['extra'] = 1
+                    paths[changed] = root / (changed + '.json')
+                    blob = json.dumps(data).encode()
+                    paths[changed].write_bytes(blob)
+                    study[changed]['sha256'] = hashlib.sha256(blob).hexdigest()
+                    for key, path in paths.items():
+                        study[key]['path'] = str(path.resolve())
+                    manifest = root / 'claimed-historical.json'
+                    manifest.write_text(json.dumps(study), encoding='utf-8')
+                    for flags in (['--study', str(manifest)],
+                                  [arg for k, p in paths.items() for arg in ('--' + k, str(p))]):
+                        output = root / 'result.json'
+                        result = subprocess.run([sys.executable, str(Path(__file__).with_name('guarded_report.py')),
+                                                 *flags, '--evidence', str(root), '--output', str(output)],
+                                                capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 2)
+                        record = json.loads(output.read_bytes())
+                        self.assertIn(changed + ' digest differs from frozen 610 publication', record['admission']['errors'])
+                        self.assertFalse(record['complete'])
+                        self.assertNotIn('numericGatePassed', record)
 
 
 class EvidenceAdmissionTests(unittest.TestCase):
@@ -91,6 +127,32 @@ class EvidenceAdmissionTests(unittest.TestCase):
 
     def test_complete_receipts_are_accepted(self):
         self.assertTrue(self.run_case()['validated'])
+
+    def test_nonhistorical_explicit_and_versioned_inputs_only_return_evidence_admission(self):
+        self.assertTrue(self.run_case()['validated'])
+        digest = hashlib.sha256((self.directory / 'result.json').read_bytes()).hexdigest()
+        paths = {}
+        study = {'schema': 'task-benchmark-report-inputs/1', 'analysis': ADMISSION_ONLY}
+        for key, obj in dict(rows=[self.row], contract=self.contract, hashes={self.directory.name: digest}).items():
+            blob = json.dumps(obj).encode()
+            paths[key] = self.evidence / (key + '.json')
+            paths[key].write_bytes(blob)
+            study[key] = {'path': paths[key].name, 'sha256': hashlib.sha256(blob).hexdigest()}
+        manifest = self.evidence / 'study.json'
+        manifest.write_text(json.dumps(study), encoding='utf-8')
+        output = self.evidence / 'report.json'
+        for flags in (['--study', str(manifest)],
+                      [arg for k, p in paths.items() for arg in ('--' + k, str(p))]):
+            command = [sys.executable, str(Path(__file__).with_name('guarded_report.py')), '--admission-only',
+                       *flags, '--evidence', str(self.evidence), '--output', str(output)]
+            run = subprocess.run(command, text=True, capture_output=True, check=True)
+            self.assertEqual(json.loads(run.stdout)['analysis'], ADMISSION_ONLY)
+            record = json.loads(output.read_bytes())
+            self.assertTrue(record['complete'])
+            self.assertTrue(record['admission']['validated'])
+            self.assertEqual(record['analysis'], ADMISSION_ONLY)
+            self.assertNotIn('numericGatePassed', record)
+            self.assertNotIn('geometricMeanRatio', record)
 
     def test_a_valid_turn_cannot_hide_another_completed_turn_without_usage(self):
         for missing in [{}, {'usage': {}}, {'usage': None}]:

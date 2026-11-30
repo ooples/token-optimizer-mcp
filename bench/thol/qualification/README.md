@@ -79,9 +79,14 @@ python bench/thol/qualification/prepare_context.py --cache <private-cache> --out
 docker build -t <qualification-image> <new-build-context>
 ```
 
-The study manifest selects the frozen 610 analysis and verifies the original rows,
-contract and receipt index by SHA-256 before admission. Private per-turn receipts
-are required to issue a fresh verdict. The historical protocol, original results
+The `610-codex-board/1` analysis verifies the original rows, contract and receipt
+index against SHA-256 digests pinned in the reporter. Both the manifest and the
+explicit `--rows`, `--contract` and `--hashes` arguments accept copies of those
+files at other paths. Private per-turn receipts are required for a fresh verdict.
+To validate different evidence, pass `--admission-only` with the three input paths
+or a versioned study manifest declaring `"analysis": "evidence-admission/1"`.
+The resulting report identifies the admission check and omits the historical cost gate.
+The historical protocol, original results
 and review tables are included in [the campaign archive](../campaigns/610-codex-board/).
 The rewrite task and its fixture generator are in [the local task set](../local-tasks/).
 The [earlier board setup](../campaigns/610-board/) records the origin of the
