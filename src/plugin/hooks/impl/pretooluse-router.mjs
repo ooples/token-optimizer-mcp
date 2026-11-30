@@ -15,6 +15,7 @@ import {
   readPayloadResult,
   loadState,
   saveState,
+  stateScope,
   alreadyDenied,
   allow,
   allowWithContext,
@@ -185,9 +186,9 @@ try {
   // The AGENT, not just the session. Subagents inherit the parent's session id,
   // so keying state on the session alone made one agent's reads silence another's
   // -- observed: an agent refused a file it had never opened because a sibling had
-  // read it. `transcript_path` is per agent; absent, this falls back to session
-  // scope, which is right for the main session's own calls.
-  const agentScope = payload.transcript_path || null;
+  // read it. Use the same transcript and agent ID as the prompt and post-tool
+  // hooks, including when siblings share a transcript.
+  const agentScope = stateScope(raw, payload.transcript_path);
   const state = loadState(payload.session_id, agentScope);
   const toolEvidence = optimizerToolsForHook(raw, state);
   rememberOptimizerTools(state, toolEvidence);
