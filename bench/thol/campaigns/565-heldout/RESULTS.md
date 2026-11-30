@@ -58,8 +58,8 @@ on held-out inputs that do exercise them, whether they help there or overfit
 the development set. The pre-registration read this outcome as "the fixes did
 not overfit". That reading was too strong, and is corrected in its dated note.
 
-**The one loss is variance, not a mechanism.** We lost on code-debug-cascade-py
-(1.09×), and the whole gap is one repetition:
+**One repetition accounts for the observed loss on code-debug-cascade-py.**
+The cost ratio was 1.09×.
 
 - Reps 1 and 2 cost $0.318 and $0.357, against control's $0.331–0.367.
 - Rep 3 took 32 turns and cost $0.469.
@@ -67,8 +67,8 @@ not overfit". That reading was too strong, and is corrected in its dated note.
 Our arm called no MCP tool on this task, and its tool results are the same size
 as control's (24.8k against 24.2k characters a run). Rep 3's transcript has no
 hook refusal, rewrite or compacted result. The model took a longer route: 31
-calls, against 22 in rep 1, re-reading `fx.py` and `interest.py`. No product
-change is indicated.
+calls, against 22 in rep 1, re-reading `fx.py` and `interest.py`. The transcripts
+do not identify what caused the longer trajectory.
 
 The held-out transcripts were opened only after every run above was recorded.
 They are now development data, so a later confirmation needs a fresh untouched

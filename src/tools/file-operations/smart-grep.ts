@@ -858,7 +858,7 @@ export class SmartGrepTool {
 
       // Check cache first
       const cacheKey = generateCacheKey('grep', {
-        measurementContract: 2,
+        measurementContract: 3,
         pattern,
         options: opts,
         // Any write through this server invalidates every cached search.
@@ -1175,145 +1175,6 @@ export class SmartGrepTool {
       // The budget is enforced on the SERIALISED result, since that is what the
       // caller pays for, and whatever is dropped is reported rather than
       // silently discarded.
-      let budgetTruncated = false;
-      const trimTo = (budget: number, alongside: object = {}) => {
-        while (paginatedMatches.length > 1) {
-          // Measured on the shape the caller actually receives over MCP.
-          // Sizing the verbose record form trimmed the page to a fraction of
-          // what the budget allows on the wire.
-          const size = this.tokenCounter.count(
-            JSON.stringify({
-              hits: compactGrepMatches(paginatedMatches),
-              ...alongside,
-            })
-          ).tokens;
-          if (size <= budget) break;
-          // Drop the tail proportionally rather than one at a time, so a huge
-          // result set converges in a few passes instead of thousands.
-          const keep = Math.max(
-            1,
-            Math.floor(paginatedMatches.length * Math.min(0.9, budget / size))
-          );
-          paginatedMatches = paginatedMatches.slice(0, keep);
-          budgetTruncated = true;
-        }
-      };
-      trimTo(MAX_RESPONSE_TOKENS);
-
-      // A LONE HIT IS BOUND TOO. trimTo never drops the last hit, so one match
-      // with a large requested context returned all of it, past the budget,
-      // with truncated still false. Its context is cut from the far ends
-      // inward, the lines nearest the match kept, and the count of lines
-      // dropped is reported on the hit.
-      if (paginatedMatches.length === 1) {
-        const only = paginatedMatches[0];
-        const sizeOf = (m: GrepMatch) =>
-          this.tokenCounter.count(
-            JSON.stringify({ hits: compactGrepMatches([m]) })
-          ).tokens;
-        const before = only.before ?? [];
-        const after = only.after ?? [];
-        const total = before.length + after.length;
-        let size = sizeOf(only);
-        if (size > MAX_RESPONSE_TOKENS && total > 0) {
-          let keep = total;
-          let fitted: GrepMatch = only;
-          while (size > MAX_RESPONSE_TOKENS && keep > 0) {
-            keep = Math.floor(keep * Math.min(0.9, MAX_RESPONSE_TOKENS / size));
-            // Nearest lines first: the end of `before`, the start of `after`,
-            // split in proportion to what was asked on each side.
-            const keepBefore = Math.min(
-              before.length,
-              Math.round((keep * before.length) / total)
-            );
-            const keepAfter = Math.min(after.length, keep - keepBefore);
-            fitted = {
-              ...only,
-              before: before.slice(before.length - keepBefore),
-              after: after.slice(0, keepAfter),
-              contextOmitted: total - keepBefore - keepAfter,
-            };
-            size = sizeOf(fitted);
-          }
-          paginatedMatches = [fitted];
-          budgetTruncated = true;
-        }
-      }
-
-      const truncated =
-        budgetTruncated || totalMatches > paginatedMatches.length + opts.offset;
-
-      // The aggregate, when the page could not show every hit. It shares the
-      // response budget rather than adding to it: the page is re-trimmed with
-      // the summary measured alongside it, so the two together stay within
-      // MAX_RESPONSE_TOKENS.
-      let distinct: Array<[string, number, string]> | null = null;
-      if (truncated && !opts.count && !opts.filesWithMatches) {
-        distinct = distinctMatchSummary(distinctTexts, totalMatches);
-        const distinctTokens = distinct
-          ? this.tokenCounter.count(JSON.stringify(distinct)).tokens
-          : 0;
-        if (distinctTokens > MAX_DISTINCT_TOKENS) distinct = null;
-        else if (distinct) {
-          const pageWithoutSummary = paginatedMatches;
-          trimTo(MAX_RESPONSE_TOKENS, { distinct });
-          // trimTo never drops the last hit. If that one hit (with requested
-          // context) plus the summary still exceeds the budget, the summary
-          // goes and the page it displaced comes back: the hits are what was
-          // asked for.
-          const combined = this.tokenCounter.count(
-            JSON.stringify({
-              hits: compactGrepMatches(paginatedMatches),
-              distinct,
-            })
-          ).tokens;
-          if (combined > MAX_RESPONSE_TOKENS) {
-            distinct = null;
-            paginatedMatches = pageWithoutSummary;
-          }
-        }
-      }
-
-      // Build result based on mode
-      let resultData: any;
-      let resultTokens: number;
-
-      if (opts.count) {
-        // Count mode: return counts only
-        resultData = { counts: Object.fromEntries(matchCounts) };
-        resultTokens = this.tokenCounter.count(
-          JSON.stringify(resultData)
-        ).tokens;
-      } else if (opts.filesWithMatches) {
-        // Files-with-matches mode: return filenames only
-        resultData = { files: Array.from(filesWithMatches) };
-        resultTokens = this.tokenCounter.count(
-          JSON.stringify(resultData)
-        ).tokens;
-      } else {
-        // Normal mode: return matches, counted in their wire shape.
-        resultData = { matches: paginatedMatches };
-        // The summary is part of what the caller receives, so it is counted.
-        resultTokens = this.tokenCounter.count(
-          JSON.stringify({
-            hits: compactGrepMatches(paginatedMatches),
-            ...(distinct ? { distinct } : {}),
-          })
-        ).tokens;
-      }
-
-      // Corpus bytes scanned are compute, not context. A conventional grep
-      // would return matching lines; it would not deliver every matching file
-      // to the model. The old baseline summed those files and turned one search
-      // into tens of millions of alleged saved tokens. No comparable raw grep
-      // payload is materialized here, so the only defensible savings value is
-      // unmeasured. The actual serialized MCP boundary still records any real
-      // reduction performed later by progressive disclosure.
-      const originalTokens = resultTokens;
-      const tokensSaved = 0;
-      const compressionRatio = 1;
-
-      // Build result
       // A zero that .gitignore explains: re-probe, with git, only the files the
       // gitignore exclusion skipped. Literal patterns only -- gitGrepCandidates
       // declines anything else -- so a regex zero never gets this hint.
@@ -1355,33 +1216,18 @@ export class SmartGrepTool {
               }
             : {}),
           filesWithMatches: filesWithMatches.size,
-          returnedMatches:
-            opts.count || opts.filesWithMatches ? 0 : paginatedMatches.length,
-          truncated,
-          tokensSaved,
-          tokenCount: resultTokens,
-          originalTokenCount: originalTokens,
-          compressionRatio,
-          duration: 0, // Will be set below
+          returnedMatches: 0,
+          truncated: false,
+          tokensSaved: 0,
+          tokenCount: 0,
+          originalTokenCount: 0,
+          compressionRatio: 1,
+          duration: 0,
           cacheHit: false,
           savingsClassification: 'unmeasured',
           savingsReason:
             'No comparable unoptimized grep response was materialized; repository bytes scanned are not model-context tokens.',
         },
-        // PLAIN OBJECT, not the Map. This result is JSON-serialised on its way
-        // to every caller, and a Map stringifies to `{}` -- so count mode
-        // returned an empty counts map beside a correct totalMatches, which is
-        // the one thing the flag exists to provide. The cache path a few lines
-        // up already used Object.fromEntries; only the returned object was
-        // wrong, so the two disagreed about the same query.
-        ...(opts.count ? { counts: Object.fromEntries(matchCounts) } : {}),
-        ...(opts.filesWithMatches
-          ? { files: Array.from(filesWithMatches) }
-          : {}),
-        ...(!opts.count && !opts.filesWithMatches
-          ? { matches: paginatedMatches }
-          : {}),
-        ...(distinct ? { distinct } : {}),
         // A zero that would not have been a zero. See SmartGrepResult.hint:
         // this fires only when the search was literal, found nothing, and the
         // pattern matches as a regex -- so it never contradicts a real result
@@ -1407,6 +1253,148 @@ export class SmartGrepTool {
             : {}),
       };
 
+      // Include the fields dispatch retains beside hits. Reserve enough decimal digits for
+      // counters assigned after fitting and for a later cache hit's duration.
+      const metadataBound = {
+        ...result.metadata,
+        returnedMatches: Number.MAX_SAFE_INTEGER,
+        tokenCount: Number.MAX_SAFE_INTEGER,
+        originalTokenCount: Number.MAX_SAFE_INTEGER,
+        duration: Number.MAX_SAFE_INTEGER,
+      };
+      const pageSize = (matches: GrepMatch[], alongside: object = {}) =>
+        this.tokenCounter.count(
+          JSON.stringify({
+            ...result,
+            metadata: metadataBound,
+            ...alongside,
+            hits: compactGrepMatches(matches),
+          })
+        ).tokens;
+
+      if (pageSize([]) > MAX_RESPONSE_TOKENS) {
+        // The full pattern still drives the search; only its echo and optional hint need to fit.
+        if (result.pattern.length > 512)
+          result.pattern = result.pattern.slice(0, 512) + '…';
+        if (result.hint && result.hint.length > 512)
+          result.hint = result.hint.slice(0, 512) + '…';
+      }
+
+      let budgetTruncated = false;
+      const trimTo = (budget: number, alongside: object = {}) => {
+        while (paginatedMatches.length > 1) {
+          // Measured on the shape the caller actually receives over MCP.
+          // Sizing the verbose record form trimmed the page to a fraction of
+          // what the budget allows on the wire.
+          const size = pageSize(paginatedMatches, alongside);
+          if (size <= budget) break;
+          // Drop the tail proportionally rather than one at a time, so a huge
+          // result set converges in a few passes instead of thousands.
+          const keep = Math.max(
+            1,
+            Math.floor(paginatedMatches.length * Math.min(0.9, budget / size))
+          );
+          paginatedMatches = paginatedMatches.slice(0, keep);
+          budgetTruncated = true;
+        }
+      };
+      trimTo(MAX_RESPONSE_TOKENS);
+
+      if (paginatedMatches.length === 1) {
+        const only = paginatedMatches[0];
+        const before = only.before ?? [];
+        const after = only.after ?? [];
+        const total = before.length + after.length;
+        let fitted = only;
+        let size = pageSize([fitted]);
+        let keep = total;
+        while (size > MAX_RESPONSE_TOKENS && keep > 0) {
+          keep = Math.floor(keep * Math.min(0.9, MAX_RESPONSE_TOKENS / size));
+          const keepBefore = Math.min(
+            before.length,
+            Math.round((keep * before.length) / total)
+          );
+          const keepAfter = Math.min(after.length, keep - keepBefore);
+          fitted = {
+            ...only,
+            before: before.slice(before.length - keepBefore),
+            after: after.slice(0, keepAfter),
+            contextOmitted: total - keepBefore - keepAfter,
+          };
+          size = pageSize([fitted]);
+        }
+        // A regex can match the entire line. Even with no context it can exceed the budget.
+        let chars = only.line.length;
+        while (size > MAX_RESPONSE_TOKENS && chars > 0) {
+          chars = Math.floor(chars * Math.min(0.9, MAX_RESPONSE_TOKENS / size));
+          fitted = {
+            ...fitted,
+            line:
+              only.line.slice(0, chars) +
+              `… [${only.line.length - chars} characters omitted]`,
+          };
+          size = pageSize([fitted]);
+        }
+        if (fitted !== only || size > MAX_RESPONSE_TOKENS) {
+          // An unusually large path or list of column positions may itself exceed the ceiling.
+          paginatedMatches = size <= MAX_RESPONSE_TOKENS ? [fitted] : [];
+          budgetTruncated = true;
+        }
+      }
+
+      const truncated =
+        budgetTruncated || totalMatches > paginatedMatches.length + opts.offset;
+
+      // The aggregate, when the page could not show every hit. It shares the
+      // response budget rather than adding to it: the page is re-trimmed with
+      // the summary measured alongside it, so the two together stay within
+      // MAX_RESPONSE_TOKENS.
+      let distinct: Array<[string, number, string]> | null = null;
+      if (truncated && !opts.count && !opts.filesWithMatches) {
+        distinct = distinctMatchSummary(distinctTexts, totalMatches);
+        const distinctTokens = distinct
+          ? this.tokenCounter.count(JSON.stringify(distinct)).tokens
+          : 0;
+        if (distinctTokens > MAX_DISTINCT_TOKENS) distinct = null;
+        else if (distinct) {
+          const pageWithoutSummary = paginatedMatches;
+          trimTo(MAX_RESPONSE_TOKENS, { distinct });
+          // trimTo never drops the last hit. If that one hit (with requested
+          // context) plus the summary still exceeds the budget, the summary
+          // goes and the page it displaced comes back: the hits are what was
+          // asked for.
+          const combined = pageSize(paginatedMatches, { distinct });
+          if (combined > MAX_RESPONSE_TOKENS) {
+            distinct = null;
+            paginatedMatches = pageWithoutSummary;
+          }
+        }
+      }
+
+      let payload: object;
+      if (opts.count) {
+        result.counts = Object.fromEntries(matchCounts);
+        if (opts.filesWithMatches) result.files = Array.from(filesWithMatches);
+        payload = { counts: result.counts };
+      } else if (opts.filesWithMatches) {
+        result.files = Array.from(filesWithMatches);
+        payload = { files: result.files };
+      } else {
+        result.matches = paginatedMatches;
+        if (distinct) result.distinct = distinct;
+        result.metadata.returnedMatches = paginatedMatches.length;
+        payload = {
+          hits: compactGrepMatches(paginatedMatches),
+          ...(distinct ? { distinct } : {}),
+        };
+      }
+      result.metadata.truncated = truncated;
+      const resultTokens = this.tokenCounter.count(
+        JSON.stringify(payload)
+      ).tokens;
+      result.metadata.tokenCount = resultTokens;
+      result.metadata.originalTokenCount = resultTokens;
+
       // Cache result
       if (opts.useCache) {
         const resultString = JSON.stringify(result);
@@ -1424,7 +1412,7 @@ export class SmartGrepTool {
         inputTokens: resultTokens,
         outputTokens: 0,
         cachedTokens: 0,
-        savedTokens: tokensSaved,
+        savedTokens: result.metadata.tokensSaved,
         success: true,
         cacheHit: false,
       });

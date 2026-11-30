@@ -90,10 +90,11 @@ describe('smart_grep aggregation', () => {
   it('keeps hits plus summary within the one-response ceiling', async () => {
     const result = await search('settings\\.[A-Z][A-Z0-9_]+');
     expect(result.distinct).toBeDefined();
+    const { matches, ...envelope } = result;
     const sent = tokenCounter.count(
       JSON.stringify({
-        hits: compactGrepMatches(result.matches ?? []),
-        distinct: result.distinct,
+        ...envelope,
+        hits: compactGrepMatches(matches ?? []),
       })
     ).tokens;
     expect(sent).toBeLessThanOrEqual(8_000);
@@ -204,6 +205,59 @@ describe('smart_grep aggregation', () => {
       ).toMatchObject({ contextOmitted: hit?.contextOmitted });
     } finally {
       rmSync(loneDir, { recursive: true, force: true });
+    }
+  });
+
+  it('bounds a regex matching an entire long line without context', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'grep-long-line-'));
+    try {
+      const line = Array.from({ length: 7000 }, (_, i) => `w${i}x`).join(' ');
+      writeFileSync(join(dir, 'one.txt'), line);
+      const result = await tool.grep('.+', { path: dir, regex: true });
+      expect(result.metadata.truncated).toBe(true);
+      expect(result.matches).toHaveLength(1);
+      expect(result.matches?.[0].line).toMatch(/characters omitted\]$/);
+      const { matches, ...envelope } = result;
+      expect(
+        tokenCounter.count(
+          JSON.stringify({
+            ...envelope,
+            hits: compactGrepMatches(matches ?? []),
+          })
+        ).tokens
+      ).toBeLessThanOrEqual(8_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('accounts for the echoed pattern even when the matching line fits by itself', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'grep-pattern-envelope-'));
+    try {
+      const pattern = Array.from({ length: 1800 }, (_, i) => `k${i}!`).join(
+        ' '
+      );
+      writeFileSync(join(dir, 'one.txt'), pattern);
+      const hits = { 'one.txt': [[1, pattern]] };
+      expect(tokenCounter.count(JSON.stringify({ hits })).tokens).toBeLessThan(
+        8_000
+      );
+      expect(
+        tokenCounter.count(JSON.stringify({ pattern, hits })).tokens
+      ).toBeGreaterThan(8_000);
+      const result = await tool.grep(pattern, { path: dir });
+      expect(result.matches).toHaveLength(1);
+      const { matches, ...envelope } = result;
+      expect(
+        tokenCounter.count(
+          JSON.stringify({
+            ...envelope,
+            hits: compactGrepMatches(matches ?? []),
+          })
+        ).tokens
+      ).toBeLessThanOrEqual(8_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
