@@ -19,3 +19,8 @@ bench/compression/token-counts.json text eol=lf
 # The recall verifiers hash the fixture files to prove a session changed nothing,
 # so a file's bytes must be the same on every checkout.
 bench/recall/fixtures/** text eol=lf
+
+# The archived protocol and qualification artifacts carry byte-level digests.
+bench/thol/campaigns/610-codex-board/** text eol=lf
+bench/thol/campaigns/610-board/arm-order.json text eol=lf
+bench/thol/qualification/** text eol=lf

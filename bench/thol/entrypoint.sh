@@ -322,6 +322,9 @@ PY
       echo "   fixture set persisted for later segments"
     fi
   fi
+  # The rig's local tasks (local-tasks/). Writes only what is absent, so a
+  # persisted set gains them without upstream's fixtures being regenerated.
+  python3 /home/bench/local-tasks/gen_local_fixtures.py fixtures
 
   log "Verifier selftest (gate: must PASS before any spend)"
   python3 runner.py selftest || die "selftest failed -- do not spend money on a harness whose verifiers are broken"
@@ -377,7 +380,7 @@ start_proxies() {
       // have left it inert -- the arm would look configured and the scope
       // filter would never fire, which is the exact silent-null shape this rig
       // has produced before.
-      // PASSED THROUGH, NOT COERCED. `? '1' : ''` turned every non-empty value
+      // PASSED THROUGH, NOT COERCED. A truthy ternary turned every non-empty value
       // into '1', so a manifest declaring "0" or "false" -- the spellings an
       // operator would reach for to say NOT shared -- arrived as an assertion
       // that the graph IS shared. The proxy would then drop every
