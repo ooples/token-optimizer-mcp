@@ -231,6 +231,26 @@ describe('smart_grep aggregation', () => {
     }
   });
 
+  it('returns complete aggregates when the hit page would be shortened', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'grep-long-aggregate-'));
+    try {
+      const line = Array.from({ length: 7000 }, (_, i) => `w${i}x`).join(' ');
+      writeFileSync(join(dir, 'one.txt'), line);
+      const opts = { path: dir, regex: true, limit: 1 };
+      const counts = await tool.grep('.+', { ...opts, count: true });
+      expect(counts.counts).toEqual({ 'one.txt': 1 });
+      expect(counts.metadata.truncated).toBe(false);
+
+      writeFileSync(join(dir, 'one.txt'), line + '\nanother match');
+      const files = await tool.grep('.+', { ...opts, filesWithMatches: true });
+      expect(files.files).toEqual(['one.txt']);
+      expect(files.metadata.totalMatches).toBe(2);
+      expect(files.metadata.truncated).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('accounts for the echoed pattern even when the matching line fits by itself', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'grep-pattern-envelope-'));
     try {

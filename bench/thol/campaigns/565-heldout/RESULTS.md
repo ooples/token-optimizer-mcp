@@ -35,9 +35,8 @@ On the primary endpoint our CI spans 1.0, as the pre-registration expected with
 4 tasks, so "cheaper" is not claimed there. On the secondary endpoint it
 excludes 1.0. Turns: ours 0.847× control, CI [0.707, 0.987].
 
-**Quality:** every arm's score equals control's on every task. report-pdf
-scored 0.90 for all 8 arms (n=3 each), so the 0.1 shortfall belongs to the
-task, not to any arm.
+Every arm matched the control's quality score on every task. All eight arms
+scored 0.90 on report-pdf across three repetitions each.
 
 ## Per task (mean of 3 repetitions, ratio to control)
 

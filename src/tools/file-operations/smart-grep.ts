@@ -1154,12 +1154,12 @@ export class SmartGrepTool {
         }
       }
 
-      // Apply pagination
+      // Counts and filename lists describe all discovered matches, independent of hit pagination.
       const totalMatches = allMatches.length;
-      let paginatedMatches = allMatches.slice(
-        opts.offset,
-        opts.offset + opts.limit
-      );
+      const includeHits = !opts.count && !opts.filesWithMatches;
+      let paginatedMatches = includeHits
+        ? allMatches.slice(opts.offset, opts.offset + opts.limit)
+        : [];
 
       // A HARD CEILING ON THE RESPONSE, because this tool's whole promise is
       // that it "caps and deduplicates results before they reach the context
@@ -1298,7 +1298,7 @@ export class SmartGrepTool {
           budgetTruncated = true;
         }
       };
-      trimTo(MAX_RESPONSE_TOKENS);
+      if (includeHits) trimTo(MAX_RESPONSE_TOKENS);
 
       if (paginatedMatches.length === 1) {
         const only = paginatedMatches[0];
@@ -1343,14 +1343,16 @@ export class SmartGrepTool {
       }
 
       const truncated =
-        budgetTruncated || totalMatches > paginatedMatches.length + opts.offset;
+        includeHits &&
+        (budgetTruncated ||
+          totalMatches > paginatedMatches.length + opts.offset);
 
       // The aggregate, when the page could not show every hit. It shares the
       // response budget rather than adding to it: the page is re-trimmed with
       // the summary measured alongside it, so the two together stay within
       // MAX_RESPONSE_TOKENS.
       let distinct: Array<[string, number, string]> | null = null;
-      if (truncated && !opts.count && !opts.filesWithMatches) {
+      if (truncated) {
         distinct = distinctMatchSummary(distinctTexts, totalMatches);
         const distinctTokens = distinct
           ? this.tokenCounter.count(JSON.stringify(distinct)).tokens
