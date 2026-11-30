@@ -9,6 +9,8 @@ import {
 } from '../../src/hooks-core/learned-task-class.mjs';
 import { resolveTaskPrompt } from '../../src/hooks-core/task-context.mjs';
 import { probeTaskSettings } from '../../src/hooks-core/doctor.mjs';
+import { createHash } from 'node:crypto';
+import { prepareEvaluation, scoreEvaluation } from '../../src/scripts/task-classifier-eval.mjs';
 
 const labels = ['build', 'explain', 'fix', 'locate', 'rewrite', 'survey', 'unknown'];
 const model = (category = 'survey', strength = 12) => ({
@@ -124,6 +126,40 @@ test('the distributed training corpus contains only the public development examp
   expect(corpus.every((r) => r.before === '')).toBe(true);
 });
 
+test('a private blind packet excludes contaminated sessions and commits both arms before labels', () => {
+  const classifier = save(model('fix', 30));
+  const hash = value => createHash('sha256').update(value).digest('hex');
+  const entries = Array.from({ length: 36 }, (_, i) => ({
+    id: `case-${i}`, session: `session-${i % 20}`, before: '', prompt: `estimates for sample ${i}`,
+  }));
+  entries.push({ id: 'copy', session: 'different', before: '', prompt: entries[0].prompt });
+  const input = save(entries.map(row => JSON.stringify(row)).join('\n'));
+  const manifest = save({ source: 'synthetic@1', exclusionBasis: 'development session 0', excludedSessions: ['session-0'],
+    modelSha256: hash(readFileSync(classifier)) });
+  const output = join(dir, 'private-evaluation');
+  const config = { input, manifest, model: classifier, output };
+  const mismatchedCases = save({ ...JSON.parse(readFileSync(manifest)), caseFileSha256: '0'.repeat(64) });
+  expect(() => prepareEvaluation({ ...config, manifest: mismatchedCases })).toThrow(/Input cases differ/);
+  const result = prepareEvaluation(config);
+  expect(result.cases).toBe(30);
+  expect(result.sessions).toBeGreaterThanOrEqual(17);
+  expect(() => prepareEvaluation(config)).toThrow();
+  const packetFile = join(output, 'blind.jsonl');
+  const packet = readFileSync(packetFile, 'utf8');
+  const rows = packet.trim().split('\n').map(JSON.parse);
+  expect(rows.every(row => Object.keys(row).sort().join() === 'before,id,prompt')).toBe(true);
+  expect(rows.some(row => [entries[0].prompt, entries[20].prompt].includes(row.prompt))).toBe(false);
+  const labels = save(rows.map(row => JSON.stringify({ id: row.id, label: 'fix' })).join('\n'));
+  const score = { directory: output, seal: result.seal, labels };
+  expect(scoreEvaluation(score)).toMatchObject({ cases: 30, learned: { categoryCorrect: 30 } });
+  expect(() => scoreEvaluation({ ...score, seal: 'wrong' })).toThrow(/seal/);
+  expect(() => scoreEvaluation({ ...score, labels: save('{"id":"01","label":"fix"}') })).toThrow(/every frozen case/);
+  writeFileSync(packetFile, packet + '\n');
+  expect(() => scoreEvaluation(score)).toThrow(/packet changed/);
+  expect(() => prepareEvaluation({ ...config, input: save(JSON.stringify({ ...entries[0], label: 'fix' })) })).toThrow(/label-free/);
+  expect(() => prepareEvaluation({ ...config, model: save(model('rewrite', 30)) })).toThrow(/differs/);
+});
+
 test('the CLI rejects misspelled options and reports an unusable model', () => {
   const script = fileURLToPath(new URL('../../src/scripts/task-classifier.mjs', import.meta.url));
   const typo = spawnSync(process.execPath, [script, 'inspect', '--modle', 'missing.json'], { encoding: 'utf8' });
@@ -146,13 +182,18 @@ test('shipped hook applies the opted-in model, respects overrides, and stores no
   });
   const selected = run('learned-selected');
   expect(selected.status).toBe(0);
-  expect(selected.stdout).not.toContain('Keep output lean');
+  expect(selected.stdout).toContain('Keep output lean');
   const control = run('learned-control', { TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: '' });
   expect(control.status).toBe(0);
   expect(control.stdout).toContain('Keep output lean');
-  expect(run('learned-forced', { TOKEN_OPTIMIZER_OUTPUT_DISCIPLINE: 'on' }).stdout).toContain('Keep output lean');
+  const forced = run('learned-forced', { TOKEN_OPTIMIZER_OUTPUT_DISCIPLINE: 'off' });
+  expect(forced.status).toBe(0);
+  expect(forced.stdout).not.toContain('Keep output lean');
   const states = readdirSync(join(dir, 'states')).filter((n) => n.endsWith('.json')).map((n) => readFileSync(join(dir, 'states', n), 'utf8'));
-  expect(states.some((s) => JSON.parse(s).taskClass?.source === 'local-model')).toBe(true);
+  expect(states.some(s => {
+    const task = JSON.parse(s).taskClass;
+    return task?.source === 'local-model' && task.category === 'survey';
+  })).toBe(true);
   expect(states.join('')).not.toContain('PRIVATE-CONTENT');
   expect(readFileSync(join(dir, 'home', 'task-classes.jsonl'), 'utf8')).not.toContain('PRIVATE-CONTENT');
 });

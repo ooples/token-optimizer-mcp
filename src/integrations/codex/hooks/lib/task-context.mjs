@@ -115,11 +115,11 @@ function unquoted(text) {
  * cancellations and unrecognised new requests return UNKNOWN.
  */
 export function resolveTaskPrompt(prompt, {
-  cwd, previous, messages = [], transcriptPath, now = Date.now(), intentClassifier = null,
+  cwd, previous, messages = [], transcriptPath, now = Date.now(), intentClassifier = null, statPaths = true,
 } = {}) {
   const text = String(prompt || '').slice(0, MAX_TEXT).trim();
   const intent = text.replace(NEGATED_ACTION, '').replace(/^no,\s*/i, '').trim();
-  const direct = classifyPrompt(intent, { cwd });
+  const direct = classifyPrompt(intent, { cwd, statPaths });
   if (!intent || STOP.test(intent)) return { ...direct, category: TaskCategory.UNKNOWN, source: 'prompt', signals: [] };
   // A numbered approval can include background symptoms or a review request.
   // Classify the selected action rather than that incidental vocabulary. A

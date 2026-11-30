@@ -76,6 +76,17 @@ category accuracy and the settings actually selected. A category mistake
 between fix and build currently selects the same settings; a false rewrite or
 survey can change behavior.
 
+### Prepare a fresh blind comparison
+
+Use an authorized, already redacted source. Prepare one JSONL object per candidate with only `id`, `session`, `prompt` and `before` (the immediately preceding assistant text, or an empty string). Use stable identifiers. Keep these files and all model weights outside the checkout. The provenance JSON must contain `source` (an immutable revision or source digest), `modelSha256`, `exclusionBasis` and `excludedSessions` (all overlapping training, pilot or development sessions). An optional `excludedPromptHashes` list accepts SHA-256 hashes of additional excluded prompts after NFC normalization, trimming and collapsing whitespace. The preparer also excludes the public training prompts and repeated text from excluded sessions.
+
+```sh
+token-optimizer-task-classifier prepare-eval --input redacted.jsonl --manifest provenance.json --model model.json --output private-evaluation
+token-optimizer-task-classifier score-eval --directory private-evaluation --labels independent.jsonl --seal PREVIOUSLY_RECORDED_SHA256
+```
+
+Preparation selects 30 cases across at least 17 eligible sessions in a fixed order, computes both production classifiers without workspace path lookups, and commits the packet, settings, model and implementation hashes. Record the printed seal before asking for labels. Give the independent labeller only `blind.jsonl`; retain `sealed.json` privately until scoring. Collect one `{"id":"01","label":"fix"}` record per case using the seven categories above. Scoring checks the seal and complete labels, then reports category and settings accuracy for each arm. A new corpus or a public-only starter model is a separate experiment. The historical private model SHA-256 is `db4ed62e32a0ee4e20df8ed495df5a20248756cad763aa16dde77b0e99147ef3`.
+
 Python/Node numerical parity, model-schema failures, deterministic guards,
 shipped-hook behavior, environment overrides and telemetry privacy are checked
 separately from task accuracy. Runtime classification does not establish token
