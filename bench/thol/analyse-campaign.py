@@ -75,16 +75,21 @@ def model_requests(run_id):
     requests = []
     with open(path, encoding="utf-8") as f:
         for line in f:
+            if not line.strip():
+                continue
             try:
                 entry = json.loads(line)
             except ValueError:
-                continue
+                # A missing request could be the first one we are repricing.
+                return None
+            if not isinstance(entry, dict):
+                return None
             if entry.get("type") == "assistant":
-                msg = entry["message"]
-                requests.append((msg.get("usage") or {}, msg.get("model") or ""))
-    if not requests:
-        raise SystemExit(f"run {run_id} has no model request in {path}")
-    return requests
+                msg = entry.get("message")
+                if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
+                    return None
+                requests.append((msg["usage"], msg.get("model") or ""))
+    return requests or None
 
 
 def written_tiers(usage):
@@ -102,7 +107,9 @@ def cold_start_cost(run_id, total_cost):
     if requests is None:
         return None
     usage, model = requests[0]
-    read = usage.get("cache_read_input_tokens", 0)
+    read = usage.get("cache_read_input_tokens")
+    if type(read) is not int or read < 0:
+        return None
     if read == 0:
         return total_cost
     # The transcript does not record the TTL a request asked for, only the

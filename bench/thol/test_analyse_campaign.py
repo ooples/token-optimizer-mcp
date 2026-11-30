@@ -48,6 +48,21 @@ def cold_rows(db):
 
 
 class ColdStartTtlTests(unittest.TestCase):
+    def test_incomplete_first_usage_never_counts_as_a_cold_request(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = campaign(d, {
+                ("control", "t"): (10.0, [usage(h1=5000)]),
+                ("unknown", "t"): (1.0, [usage(read=1000)]),
+            })
+            transcript = Path(d) / "artifacts/unknown__t__1/transcript.jsonl"
+            valid = transcript.read_text(encoding="utf-8")
+            for first in ['{', '{}', '[]', '{"model":"test"}', '{"usage":{}}']:
+                with self.subTest(first=first):
+                    line = '{' if first == '{' else json.dumps(
+                        {"type": "assistant", "message": json.loads(first)})
+                    transcript.write_text(line + "\n" + valid, encoding="utf-8")
+                    self.assertEqual(cold_rows(db)["unknown"], ["-", "no", "paired", "tasks"])
+
     def test_warm_first_request_takes_the_runs_written_tier(self):
         # The first request read 1M tokens and wrote nothing; a later request
         # of the same run wrote at 1h. Repriced at the 1h write rate (2.0x):
