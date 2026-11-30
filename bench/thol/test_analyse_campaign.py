@@ -52,10 +52,11 @@ class ColdStartTtlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             db = campaign(d, {
                 ("control", "t"): (10.0, [usage(h1=5000)]),
-                ("unknown", "t"): (1.0, [usage(read=1000)]),
+                ("unknown", "t"): (1.0, [usage(read=1000, h1=100)]),
             })
             transcript = Path(d) / "artifacts/unknown__t__1/transcript.jsonl"
             valid = transcript.read_text(encoding="utf-8")
+            self.assertNotEqual(cold_rows(db)["unknown"], ["-", "no", "paired", "tasks"])
             for first in ['{', '{}', '[]', '{"model":"test"}', '{"usage":{}}']:
                 with self.subTest(first=first):
                     line = '{' if first == '{' else json.dumps(

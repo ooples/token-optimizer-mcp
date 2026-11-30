@@ -472,11 +472,8 @@ function splitJson(text) {
  * preview is, and the omission marker beside it still says what was withheld
  * and how to get it.
  *
- * CHECKED, NOT ASSUMED. The scan below tracks strings and escapes, but a
- * section need not be JSON at all -- a log, a stack trace, or the single-line
- * character cut above all arrive here as lines -- so the closed text is parsed
- * before it is used and the slice is returned untouched if it does not parse.
- * Nothing is guessed: either the preview is a value or it is what it was.
+ * Validate the repaired slice before replacing the original lines. A cut
+ * through a string or an incomplete value may still be impossible to close.
  *
  * The remainder behind the handle is the body's own tail, without these
  * closers, so it continues to serve exactly the lines that were withheld.
@@ -776,7 +773,7 @@ export function disclose(dir, text, context = {}) {
         const dropped = s.lines.length - slice.length;
         // Closed where the cut left a container open, so what the caller is
         // handed parses. Costed as what is actually printed, closers included.
-        const closed = dropped > 0 ? closeJsonSlice(slice) : null;
+        const closed = dropped > 0 && s.json ? closeJsonSlice(slice) : null;
         const shown = closed || slice;
         kept.push({
           label: s.label,
