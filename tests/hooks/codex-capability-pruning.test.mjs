@@ -9,6 +9,7 @@
  */
 
 import { afterAll, describe, expect, test } from '@jest/globals';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -221,7 +222,7 @@ describe('the config file', () => {
     const ctx = setup();
     const path = configPath(ctx.root);
     mkdirSync(join(ctx.root, '.codex'));
-    const user = '# explicit policy\r\n[features]\r\napps = false\r\n';
+    const user = '# personal config\r\nmodel = "x"\r\n';
     writeFileSync(path, renderBlock(['apps', 'sleep_tool'], '\r\n') + '\r\n' + user);
     const env = { TOKEN_OPTIMIZER_TOOLPRUNE: mode, CODEX_HOME: ctx.home };
     const run = mode === 'off'
@@ -242,6 +243,37 @@ describe('the config file', () => {
     writeFileSync(path, renderBlock(['apps']) + '\n' + user);
     fold(ctx);
     expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test.each(['auto', 'propose', 'off'])('a user features table wins against a mixed legacy block in %s mode', (mode) => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '[features]\napps = false\n';
+    writeFileSync(path, renderBlock(['apps', 'multi_agent']) + '\n' + user);
+    fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE: mode } });
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test('an empty ledger still honors explicit keep settings', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['apps', 'sleep_tool', 'tool_suggest']));
+    fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE_KEEP: 'sleep_tool' } });
+    expect(readFileSync(path, 'utf8')).toBe(renderBlock(['tool_suggest']));
+  });
+
+  test('a manual restore removes tracked overrides even when the ledger is missing', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['sleep_tool']));
+    execFileSync('git', ['init', '-q'], { cwd: ctx.root });
+    execFileSync('git', ['add', '-f', '.codex/config.toml'], { cwd: ctx.root });
+    const result = restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home });
+    expect(result).toEqual({ ok: true, restored: ['sleep_tool'] });
+    expect(readFileSync(path, 'utf8')).toBe('');
   });
 
   test('the user’s text survives a write and a restore byte for byte, CRLF included', () => {
