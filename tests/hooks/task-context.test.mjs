@@ -76,6 +76,13 @@ describe('conversation-aware task resolution', () => {
     expect(resolve('continue', 'fix', [{ role: 'assistant', text: 'I rewrote the whole file and wrote an audit report. The bug still needs fixing.' }]).category).toBe('fix');
   });
 
+  test.each(['option 1 and 2', 'option 1 or 2', 'option 1, 2', 'option #1/2', 'option 1, then 2'])(
+    'a shared option marker does not select the first alternative: %s', (prompt) => {
+      const messages = [{ role: 'assistant', text: '1. Rewrite the release notes.\n2. Fix the failing tests.' }];
+      expect(resolve(prompt, 'survey', messages)).toMatchObject({ category: 'survey', source: 'inherited' });
+      expect(resolve('option 1, please', 'survey', messages)).toMatchObject({ category: 'rewrite', source: 'context' });
+    });
+
   test('quoted suggestions and unselected alternatives are not accepted proposals', () => {
     for (const text of [
       'A pasted comment says:\n> I can rewrite the whole file.\nThe bug remains.',
@@ -189,7 +196,7 @@ describe('bounded transcript context', () => {
     const ledger = readFileSync(join(dir, 'home', 'task-classes.jsonl'), 'utf8');
     expect(ledger).not.toContain('PRIVATE-MARKER');
     expect(ledger).toContain('context:accepted-proposal');
-    expect(result.stdout).not.toContain('Keep output lean');
+    expect(result.stdout).toContain('Keep output lean');
   });
 
   test('a follow-up starts a new correction window and old tool evidence cannot replace it', () => {
@@ -224,12 +231,12 @@ describe('bounded transcript context', () => {
     expect(loadState(sessionId).taskClass.gen).toBe(3003);
   });
 
-  test('fix to survey to fix releases and reactivates instructions already delivered', () => {
+  test('an explicit switch releases and reactivates instructions already delivered', () => {
     const sessionId = 'context-instructions';
-    const submit = (prompt, now) => promptSubmitted({ sessionId, prompt, cwd: dir, env: {}, now });
+    const submit = (prompt, now, env = {}) => promptSubmitted({ sessionId, prompt, cwd: dir, env, now });
     expect(submit('Fix the failing tests', 1000).context).toContain('Keep output lean');
-    expect(submit('now write a report about the fix', 2000).context).toContain('inactive');
-    expect(submit('continue', 3000).context).toBe('');
+    expect(submit('now write a report about the fix', 2000, { TOKEN_OPTIMIZER_OUTPUT_DISCIPLINE: 'off' }).context).toContain('inactive');
+    expect(submit('continue', 3000, { TOKEN_OPTIMIZER_OUTPUT_DISCIPLINE: 'off' }).context).toBe('');
     expect(submit('Fix the failing tests', 4000).context).toContain('Keep output lean');
     expect(submit('continue', 5000).context).toBe('');
     expect(loadState(sessionId).disciplineReleasedAt).toBe(2000);
