@@ -589,7 +589,7 @@ describe('the shipped router bounds instead of refusing', () => {
     [
       'off by env',
       { TOKEN_OPTIMIZER_COMPACT: '0' },
-      /head -c \d+; tail -c \d+/,
+      /head -c \d+; if command -v gnutail .*; else tail -c \d+; fi/,
     ],
   ])('uses the %s bounding stage', (_label, env, expected) => {
     const r = router(
