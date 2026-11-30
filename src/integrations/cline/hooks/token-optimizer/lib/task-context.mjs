@@ -123,21 +123,22 @@ export function resolveTaskPrompt(prompt, {
   // Classify the selected action rather than that incidental vocabulary. A
   // fresh directive introduced with "now" or "instead" still takes priority.
   const selecting = CHOICE_REPLY.test(text) && !/\b(?:now|instead)\s+(?:write|rewrite|fix|build|implement|explain|find)\b/i.test(text);
-  // Keep cancellation/negation and numbered-option handling deterministic.
-  // The optional learned model resolves the remaining intent from local text.
-  if (intentClassifier && direct.category === TaskCategory.UNKNOWN && !selecting && intent === text) {
-    const recent = transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
-    try {
-      const learned = intentClassifier(text, recent, previous);
-      if (learned && isTaskCategory(learned.category)) return { ...direct, ...learned };
-    } catch {
-      // An optional classifier failure retains the deterministic fallback.
+  const recentMessages = () => transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
+  function unresolved(recent) {
+    if (intentClassifier && direct.category === TaskCategory.UNKNOWN && !selecting && intent === text) {
+      try {
+        const learned = intentClassifier(text, recent, previous);
+        if (learned && isTaskCategory(learned.category)) return { ...direct, ...learned };
+      } catch {
+        // An optional classifier failure retains the deterministic fallback.
+      }
     }
+    return { ...direct, source: 'prompt' };
   }
   if (direct.category !== TaskCategory.UNKNOWN && !selecting) return { ...direct, source: 'prompt' };
   if (intent !== text) return { ...direct, source: 'prompt' };
-  if (!FOLLOW_UP.test(text)) return { ...direct, source: 'prompt' };
-  const recent = transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
+  if (!FOLLOW_UP.test(text)) return unresolved(intentClassifier ? recentMessages() : []);
+  const recent = recentMessages();
   const last = recent.at(-1);
   const choice = text.match(CHOICE);
   const multipleChoices = [...text.matchAll(/\boption\s*#?\d{1,2}\b|#\d{1,2}\b/g)].length > 1;
@@ -165,5 +166,5 @@ export function resolveTaskPrompt(prompt, {
     if (contextual && contextual.category !== TaskCategory.UNKNOWN)
       return { ...contextual, source: 'context', signals: ['context:previous-request'] };
   }
-  return { ...direct, source: 'prompt' };
+  return unresolved(recent);
 }

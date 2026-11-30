@@ -93,6 +93,18 @@ describe('local model inference', () => {
     expect(JSON.stringify(result)).toContain('Train a valid local task model');
   });
 
+  test('explicit approval and an active continuation resolve before a confident local model', () => {
+    let calls = 0;
+    const intentClassifier = () => { calls++; return { category: 'rewrite', source: 'local-model' }; };
+    const messages = [{ role: 'assistant', text: 'I can explain how the cache works.' }];
+    expect(resolveTaskPrompt('yes', { messages, intentClassifier })).toMatchObject({ category: 'explain', source: 'context' });
+    const previous = { category: 'fix', gen: Date.now() };
+    expect(resolveTaskPrompt('continue', { previous, intentClassifier })).toMatchObject({ category: 'fix', source: 'inherited' });
+    expect(calls).toBe(0);
+    expect(resolveTaskPrompt('estimates', { intentClassifier })).toMatchObject({ category: 'rewrite', source: 'local-model' });
+    expect(calls).toBe(1);
+  });
+
   test('model exceptions, cancellations and numbered choices retain deterministic behavior', () => {
     expect(resolveTaskPrompt('no, do not rewrite the file', { intentClassifier() { throw new Error('must not run'); } }).category).toBe('unknown');
     expect(resolveTaskPrompt('estimates', { intentClassifier() { throw new Error('broken'); } }).category).toBe('unknown');
