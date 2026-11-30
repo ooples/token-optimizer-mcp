@@ -589,7 +589,7 @@ describe('the shipped router bounds instead of refusing', () => {
     [
       'off by env',
       { TOKEN_OPTIMIZER_COMPACT: '0' },
-      /head -c \d+; if command -v gnutail .*; else tail -c \d+; fi/,
+      /head -c \d+; if command -v gnutail >\/dev\/null; then gnutail -c (\d+); else tail -c \1; fi/,
     ],
   ])('uses the %s bounding stage', (_label, env, expected) => {
     const r = router(
@@ -955,6 +955,30 @@ describe('the configured bound is the bound', () => {
       expect(out.stdout.length).toBeLessThanOrEqual(maxBytes);
     }
   );
+
+  it.each([true, false])('selects the available tail with gnutail present=%s', (hasGnuTail) => {
+    const bin = mkdtempSync(join(tmpdir(), 'bounded-tail-'));
+    try {
+      for (const tool of hasGnuTail ? ['tail', 'gnutail'] : ['tail']) {
+        writeFileSync(join(bin, tool), `#!/bin/sh\nprintf '%s' "${tool} $*"\n`, { mode: 0o755 });
+      }
+      const { command } = boundedRewrite(':', { maxBytes: 10 });
+      // Keep the wrapper's other utilities available while excluding the host's tail binaries.
+      const setup = [
+        'head_bin=$(command -v head)',
+        'grep_bin=$(command -v grep)',
+        'head() { "$head_bin" "$@"; }',
+        'grep() { "$grep_bin" "$@"; }',
+        'cd "$TEST_TAIL_BIN" || exit 1',
+        'PATH="$PWD"',
+      ].join('\n');
+      const result = run(setup + '\n' + command, [], { TEST_TAIL_BIN: bin.replaceAll('\\', '/') });
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe((hasGnuTail ? 'gnutail' : 'tail') + ' -c 5');
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
 
   it('keeps the exit status when the tail stage has no bytes to take', () => {
     // A zero-byte tail cannot simply be dropped. A bare `head -c N` exits as
