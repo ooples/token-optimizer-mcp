@@ -76,6 +76,13 @@ describe('conversation-aware task resolution', () => {
     expect(resolve('continue', 'fix', [{ role: 'assistant', text: 'I rewrote the whole file and wrote an audit report. The bug still needs fixing.' }]).category).toBe('fix');
   });
 
+  test.each(['option 1 and 2', 'option 1 or 2', 'option 1, 2', 'option #1/2', 'option 1, then 2'])(
+    'a shared option marker does not select the first alternative: %s', (prompt) => {
+      const messages = [{ role: 'assistant', text: '1. Rewrite the release notes.\n2. Fix the failing tests.' }];
+      expect(resolve(prompt, 'survey', messages)).toMatchObject({ category: 'survey', source: 'inherited' });
+      expect(resolve('option 1, please', 'survey', messages)).toMatchObject({ category: 'rewrite', source: 'context' });
+    });
+
   test('quoted suggestions and unselected alternatives are not accepted proposals', () => {
     for (const text of [
       'A pasted comment says:\n> I can rewrite the whole file.\nThe bug remains.',

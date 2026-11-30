@@ -15,6 +15,8 @@ const MAX_AGE = 24 * 60 * 60 * 1000;
 const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|option\s+#?\d{1,2}|#?\d{1,2})\b)/i;
 const STOP = /^(?:no\b|stop\b|cancel\b|never ?mind\b|forget (?:it|that)\b)|\b(?:don'?t|do not) (?:do|continue|proceed|use)\b/i;
 const CHOICE = /\boption\s*#?(\d{1,2})\b|#(\d{1,2})\b|\bdo\s+(\d{1,2})\b|^(\d{1,2})(?:\s+please)?[.!]?$/i;
+// A second number can share the first marker, as in "option 1 or 2".
+const NEXT_CHOICE = /^\s*(?:[,/&–-]\s*|,?\s*(?:and|or|then|through|to)\s+)(?:option\s*#?|#)?\d{1,2}\b/i;
 const CHOICE_REPLY = /^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*)?(?:(?:please\s+)?(?:do|use|go with|choose|pick)\s+)?(?:option\s*#?\d{1,2}|#\d{1,2}|\d{1,2}\b)/i;
 const NEGATED_ACTION = /\b(?:don'?t|do not|never)\s+(?:do|continue|proceed|use|rewrite|reformat|translate|build|implement|write|fix)\b[^.!?;\n]*?(?=\b(?:but|instead|then)\b|[.!?;\n]|$)/gi;
 
@@ -127,7 +129,8 @@ export function resolveTaskPrompt(prompt, {
   const recent = transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
   const last = recent.at(-1);
   const choice = text.match(CHOICE);
-  const multipleChoices = [...text.matchAll(/\boption\s*#?\d{1,2}\b|#\d{1,2}\b/g)].length > 1;
+  const multipleChoices = [...text.matchAll(/\boption\s*#?\d{1,2}\b|#\d{1,2}\b/g)].length > 1 ||
+    (choice && NEXT_CHOICE.test(text.slice(choice.index + choice[0].length)));
   const assistantText = last?.role === 'assistant' ? unquoted(last.text) : '';
   let candidate = '';
   if (last?.role === 'assistant') {
