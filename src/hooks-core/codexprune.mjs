@@ -379,24 +379,35 @@ export function parseConfig(text) {
   const end = begin >= 0 ? lines.findIndex((line, index) => index > begin && line.trim() === BLOCK_END) : -1;
   if (begin < 0 || end < 0) return { user: text, owned: [], eol };
   const block = lines.slice(begin + 1, end);
-  const owned = CODEX_CAPABILITIES.filter((cap) =>
-    cap.keys.every(([table, key]) => block.some((line) => line.trim() === `${table}.${key} = false`))
-  ).map((cap) => cap.id);
+  const entries = new Set(block.map((line) => line.trim()));
+  const owned = [];
+  const fragments = [];
+  for (const cap of CODEX_CAPABILITIES) {
+    const present = cap.keys.filter(([table, key]) => entries.has(`${table}.${key} = false`));
+    if (present.length === cap.keys.length) owned.push(cap.id);
+    else fragments.push(...present);
+  }
   // The block is followed by one separating blank line when there is user text.
   const rest = lines.slice(end + 1);
   if (begin === 0 && rest.length > 1 && rest[0] === '') rest.shift();
   const user = [...lines.slice(0, begin), ...rest].join(eol);
+  const conflictingFragments = fragments.filter(([table]) => conflictingTableNames(user, [table]).length > 0);
   function removeOwned(ids) {
-    const keys = new Set(ids.flatMap((id) => capabilityById.get(id).keys.map(([table, key]) => `${table}.${key} = false`)));
+    const removedKeys = [...conflictingFragments, ...ids.flatMap((id) => capabilityById.get(id).keys)];
+    const keys = new Set(removedKeys.map(([table, key]) => `${table}.${key} = false`));
     const kept = block.filter((line) => !keys.has(line.trim()));
     return kept.length ? [...lines.slice(0, begin + 1), ...kept, ...lines.slice(end)].join(eol) : user;
   }
-  return { user, owned, eol, removeOwned };
+  return { user, owned, eol, removeOwned, hasConflictingFragments: conflictingFragments.length > 0 };
 }
 
 /** The tables of `capIds` the user's own text already defines, if any. */
 export function conflictingTables(userText, capIds) {
   const tables = new Set(capIds.flatMap((id) => capabilityById.get(id)?.keys.map(([table]) => table) || []));
+  return conflictingTableNames(userText, tables);
+}
+
+function conflictingTableNames(userText, tables) {
   const hits = [];
   for (const table of tables) {
     const header = new RegExp(`^\\s*\\[\\s*${table}\\s*[\\].]`, 'm');
@@ -460,7 +471,7 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
   const note = skipped.length
     ? { reason: `.codex/config.toml already configures [${conflictingTables(parsed.user, skipped).join('], [')}]` }
     : {};
-  if (!added.length && !removed.length) return { ok: true, owned: ownedNow, added, removed, skipped, ...note };
+  if (!added.length && !removed.length && !parsed.hasConflictingFragments) return { ok: true, owned: ownedNow, added, removed, skipped, ...note };
   if (added.length && !isTrusted(root, { home })) return { ok: false, reason: 'Codex does not trust this project, so it would ignore .codex/config.toml' };
   if (existed && (!explicitRestore || added.length) && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
   // Root-level dotted keys must come before the first table header, so the

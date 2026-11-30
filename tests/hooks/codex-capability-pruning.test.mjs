@@ -264,6 +264,21 @@ describe('the config file', () => {
     expect(readFileSync(path, 'utf8')).toBe(renderBlock(['tool_suggest']));
   });
 
+  test('repairs a conflicting fragment of a manually edited legacy block', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '[features]\napps = true\n';
+    const block = renderBlock(['multi_agent', 'apps']).replace('agents.enabled = false\n', '# my note\n');
+    writeFileSync(path, block + '\n' + user);
+    fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE: 'propose' } });
+    const result = readFileSync(path, 'utf8');
+    expect(result).not.toContain('features.multi_agent = false');
+    expect(result).not.toContain('features.apps = false');
+    expect(result).toContain('# my note\n');
+    expect(result.endsWith(user)).toBe(true);
+  });
+
   test('a manual restore removes tracked overrides even when the ledger is missing', () => {
     const ctx = setup();
     mkdirSync(join(ctx.root, '.codex'));
