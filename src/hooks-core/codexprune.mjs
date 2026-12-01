@@ -377,28 +377,35 @@ export function parseConfig(text) {
   const lines = text.split(/\r?\n/);
   const begin = lines.findIndex((line) => line.startsWith(BLOCK_BEGIN.slice(0, 30)));
   const end = begin >= 0 ? lines.findIndex((line, index) => index > begin && line.trim() === BLOCK_END) : -1;
-  if (begin < 0 || end < 0) return { user: text, owned: [], eol };
+  if (begin < 0 || end < 0) return { user: text, owned: [], partial: [], eol };
   const block = lines.slice(begin + 1, end);
   const entries = new Set(block.map((line) => line.trim()));
   const owned = [];
+  // Capabilities with only some of their generated keys left (the rest deleted
+  // by hand): not owned, but what remains still switches them off, so an
+  // explicit restore must be able to take it out.
+  const partial = [];
   const fragments = [];
   for (const cap of CODEX_CAPABILITIES) {
     const present = cap.keys.filter(([table, key]) => entries.has(`${table}.${key} = false`));
     if (present.length === cap.keys.length) owned.push(cap.id);
-    else fragments.push(...present);
+    else if (present.length) {
+      partial.push(cap.id);
+      fragments.push(...present);
+    }
   }
   // The block is followed by one separating blank line when there is user text.
   const rest = lines.slice(end + 1);
   if (begin === 0 && rest.length > 1 && rest[0] === '') rest.shift();
   const user = [...lines.slice(0, begin), ...rest].join(eol);
   const conflictingFragments = fragments.filter(([table]) => conflictingTableNames(user, [table]).length > 0);
-  function removeOwned(ids) {
-    const removedKeys = [...conflictingFragments, ...ids.flatMap((id) => capabilityById.get(id).keys)];
+  function removeOwned(ids, partialIds = []) {
+    const removedKeys = [...conflictingFragments, ...[...ids, ...partialIds].flatMap((id) => capabilityById.get(id).keys)];
     const keys = new Set(removedKeys.map(([table, key]) => `${table}.${key} = false`));
     const kept = block.filter((line) => !keys.has(line.trim()));
     return kept.length ? [...lines.slice(0, begin + 1), ...kept, ...lines.slice(end)].join(eol) : user;
   }
-  return { user, owned, eol, removeOwned, hasConflictingFragments: conflictingFragments.length > 0 };
+  return { user, owned, partial, eol, removeOwned, hasConflictingFragments: conflictingFragments.length > 0 };
 }
 
 /** The tables of `capIds` the user's own text already defines, if any. */
@@ -434,7 +441,7 @@ export function renderBlock(capIds, eol = '\n') {
  * to retain without rewriting the rest of the block.
  * @returns {{ok: true, owned: string[], added: string[], removed: string[], skipped: string[], reason?: string} | {ok: false, reason: string}}
  */
-export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracked = isTracked, explicitRestore = false } = {}) {
+export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracked = isTracked, explicitRestore = false, restoreIds = null } = {}) {
   const path = configPath(root);
   // Launched from the home directory, the "project" file is the global one.
   // A block there would switch the capability off in every repository, on the
@@ -471,13 +478,20 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
   const note = skipped.length
     ? { reason: `.codex/config.toml already configures [${conflictingTables(parsed.user, skipped).join('], [')}]` }
     : {};
-  if (!added.length && !removed.length && !parsed.hasConflictingFragments) return { ok: true, owned: ownedNow, added, removed, skipped, ...note };
+  // An explicit restore also clears the leftover keys of the capabilities it
+  // gives back (all of them when restoreIds is empty), keeping everything else.
+  const cleared = explicitRestore && restoreIds
+    ? parsed.partial.filter((id) => !restoreIds.length || restoreIds.includes(id))
+    : [];
+  if (!added.length && !removed.length && !cleared.length && !parsed.hasConflictingFragments) {
+    return { ok: true, owned: ownedNow, added, removed, cleared, skipped, ...note };
+  }
   if (added.length && !isTrusted(root, { home })) return { ok: false, reason: 'Codex does not trust this project, so it would ignore .codex/config.toml' };
   if (existed && (!explicitRestore || added.length) && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
   // Root-level dotted keys must come before the first table header, so the
   // block always goes at the very top.
   const separator = target.length && parsed.user ? parsed.eol : '';
-  const next = added.length ? `${renderBlock(target, parsed.eol)}${separator}${parsed.user}` : parsed.removeOwned(removed);
+  const next = added.length ? `${renderBlock(target, parsed.eol)}${separator}${parsed.user}` : parsed.removeOwned(removed, cleared);
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeAtomically(path, next);
@@ -485,7 +499,7 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
     return { ok: false, reason: `could not write .codex/config.toml (${error?.code || 'error'})` };
   }
   if (!existed) excludeFromGit(root, CONFIG_RELATIVE);
-  return { ok: true, owned: target, added, removed, skipped, ...note };
+  return { ok: true, owned: target, added, removed, cleared, skipped, ...note };
 }
 
 // ---------------------------------------------------------------------------
@@ -560,9 +574,9 @@ export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessi
 export function restoreCodex({ dir, root, ids = [], home = codexHome() }) {
   const store = loadStore(dir, CODEX_STORE_FILE);
   const retain = (owned) => ids.length ? owned.filter((id) => !ids.includes(id)) : [];
-  const result = writeCodexConfig(root, retain, { home, explicitRestore: true });
+  const result = writeCodexConfig(root, retain, { home, explicitRestore: true, restoreIds: ids });
   if (!result.ok) return result;
-  const giveBack = [...new Set([...result.removed, ...store.applied.filter((id) => !ids.length || ids.includes(id))])];
+  const giveBack = [...new Set([...result.removed, ...(result.cleared || []), ...store.applied.filter((id) => !ids.length || ids.includes(id))])];
   store.applied = result.owned;
   store.restored = [...new Set([...store.restored, ...giveBack, ...ids])];
   store.pending = store.pending.filter((id) => !store.restored.includes(id));

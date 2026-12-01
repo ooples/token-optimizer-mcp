@@ -279,6 +279,34 @@ describe('the config file', () => {
     expect(result.endsWith(user)).toBe(true);
   });
 
+  test('an explicit restore clears what is left of a hand-edited capability', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '# mine\nmodel = "o3"\n';
+    // The user deleted only agents.enabled; features.multi_agent = false still switches it off.
+    writeFileSync(path, renderBlock(['multi_agent', 'sleep_tool']).replace('agents.enabled = false\n', '') + '\n' + user);
+    expect(parseConfig(readFileSync(path, 'utf8')).partial).toEqual(['multi_agent']);
+    const result = restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home, ids: ['multi_agent'] });
+    expect(result).toEqual({ ok: true, restored: ['multi_agent'] });
+    const text = readFileSync(path, 'utf8');
+    expect(text).not.toContain('features.multi_agent = false');
+    expect(parseConfig(text).owned).toEqual(['sleep_tool']);
+    expect(text.endsWith(user)).toBe(true);
+  });
+
+  test('restore-all clears a hand-edited capability as well as the owned ones', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '# mine\n';
+    writeFileSync(path, renderBlock(['multi_agent', 'sleep_tool']).replace('agents.enabled = false\n', '') + '\n' + user);
+    const result = restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home });
+    expect(result.ok).toBe(true);
+    expect([...result.restored].sort()).toEqual(['multi_agent', 'sleep_tool']);
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
   test('a manual restore removes tracked overrides even when the ledger is missing', () => {
     const ctx = setup();
     mkdirSync(join(ctx.root, '.codex'));
