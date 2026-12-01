@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  BLOCK_END,
   belongsTo,
   capabilityOfCall,
   codexSessionUsage,
@@ -277,6 +278,22 @@ describe('the config file', () => {
     expect(result).not.toContain('features.apps = false');
     expect(result).toContain('# my note\n');
     expect(result.endsWith(user)).toBe(true);
+  });
+
+  test('adding a capability keeps hand-written lines inside the block', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '# mine\nmodel = "o3"\n';
+    const block = renderBlock(['sleep_tool']).replace(BLOCK_END, 'features.apps = false # manual policy\n# keep me\n' + BLOCK_END);
+    writeFileSync(path, block + '\n' + user);
+    const written = writeCodexConfig(ctx.root, ['sleep_tool', 'multi_agent'], { home: ctx.home, checkTracked: () => false });
+    expect(written.ok).toBe(true);
+    expect(written.added).toEqual(['multi_agent']);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('features.apps = false # manual policy\n# keep me\n');
+    expect(parseConfig(text).owned.sort()).toEqual(['multi_agent', 'sleep_tool']);
+    expect(text.endsWith('\n' + user)).toBe(true);
   });
 
   test('an explicit restore clears what is left of a hand-edited capability', () => {

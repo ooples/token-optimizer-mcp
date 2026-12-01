@@ -377,7 +377,13 @@ export function parseConfig(text) {
   const lines = text.split(/\r?\n/);
   const begin = lines.findIndex((line) => line.startsWith(BLOCK_BEGIN.slice(0, 30)));
   const end = begin >= 0 ? lines.findIndex((line, index) => index > begin && line.trim() === BLOCK_END) : -1;
-  if (begin < 0 || end < 0) return { user: text, owned: [], partial: [], eol };
+  if (begin < 0 || end < 0) {
+    const withTargets = (ids) => {
+      const separator = ids.length && text ? eol : '';
+      return `${renderBlock(ids, eol)}${separator}${text}`;
+    };
+    return { user: text, owned: [], partial: [], eol, withTargets };
+  }
   const block = lines.slice(begin + 1, end);
   const entries = new Set(block.map((line) => line.trim()));
   const owned = [];
@@ -405,7 +411,16 @@ export function parseConfig(text) {
     const kept = block.filter((line) => !keys.has(line.trim()));
     return kept.length ? [...lines.slice(0, begin + 1), ...kept, ...lines.slice(end)].join(eol) : user;
   }
-  return { user, owned, partial, eol, removeOwned, hasConflictingFragments: conflictingFragments.length > 0 };
+  // Adding capabilities rewrites the block's generated lines and keeps every
+  // other line in it (a hand-written `features.apps = false # policy`, a
+  // comment) where the user put it, as a removal does.
+  const generated = new Set(CODEX_CAPABILITIES.flatMap((cap) => cap.keys.map(([table, key]) => `${table}.${key} = false`)));
+  function withTargets(ids) {
+    const kept = block.filter((line) => !generated.has(line.trim()));
+    const fresh = renderBlock(ids, eol).split(eol).slice(1, -2);
+    return [...lines.slice(0, begin + 1), ...fresh, ...kept, ...lines.slice(end)].join(eol);
+  }
+  return { user, owned, partial, eol, removeOwned, withTargets, hasConflictingFragments: conflictingFragments.length > 0 };
 }
 
 /** The tables of `capIds` the user's own text already defines, if any. */
@@ -490,8 +505,7 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
   if (existed && (!explicitRestore || added.length) && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
   // Root-level dotted keys must come before the first table header, so the
   // block always goes at the very top.
-  const separator = target.length && parsed.user ? parsed.eol : '';
-  const next = added.length ? `${renderBlock(target, parsed.eol)}${separator}${parsed.user}` : parsed.removeOwned(removed, cleared);
+  const next = added.length ? parsed.withTargets(target) : parsed.removeOwned(removed, cleared);
   try {
     mkdirSync(dirname(path), { recursive: true });
     writeAtomically(path, next);
