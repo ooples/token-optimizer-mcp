@@ -89,7 +89,14 @@ function readModel(path) {
     const read = readSync(fd, buffer, 0, buffer.length, 0);
     if (read !== buffer.length) throw new Error('Task-classifier model changed while reading');
     const raw = buffer.toString('utf8');
-    return { model: validateTaskModel(JSON.parse(raw)), id: createHash('sha256').update(raw).digest('hex').slice(0, 12) };
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      // The parser's error can quote tokens from a private model in doctor/inspect output.
+      throw new Error('Task-classifier model contains invalid JSON');
+    }
+    return { model: validateTaskModel(parsed), id: createHash('sha256').update(raw).digest('hex').slice(0, 12) };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }

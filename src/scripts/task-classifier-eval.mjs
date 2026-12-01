@@ -74,6 +74,8 @@ export function prepareEvaluation({ input, manifest, model, output }) {
   if (!local.ok || !local.classify || local.id !== modelHash.slice(0, 12)) throw new Error('The frozen local model could not be loaded.');
   const publicTraining = jsonl(readFileSync(new URL('./task-classifier-examples.jsonl', import.meta.url), 'utf8'));
   const excludedPrompts = new Set(publicTraining.map(row => promptHash(row.prompt)));
+  const augmentation = JSON.parse(readFileSync(new URL('./task-classifier-augmentation.json', import.meta.url), 'utf8'));
+  for (const prompt of [augmentation.approval, ...augmentation.acknowledgments]) excludedPrompts.add(promptHash(prompt));
   const knownHashes = provenance.excludedPromptHashes ?? [];
   if (!Array.isArray(knownHashes) || !knownHashes.every(x => /^[a-f0-9]{64}$/.test(x)))
     throw new Error('Invalid excludedPromptHashes.');

@@ -52,10 +52,11 @@ def train(private_path=None):
     except ImportError as error:
         raise RuntimeError('Training requires scikit-learn: install it in your chosen Python environment with python -m pip install scikit-learn') from error
     public = records(Path(__file__).with_name('task-classifier-examples.jsonl'))
+    augmentation = json.loads(Path(__file__).with_name('task-classifier-augmentation.json').read_text(encoding='utf-8'))
     rows = list(public)
-    rows += [dict(prompt='yes, do that', before='My proposed next action is: ' + r['prompt'], label=r['label'], weight=.5)
+    rows += [dict(prompt=augmentation['approval'], before='My proposed next action is: ' + r['prompt'], label=r['label'], weight=.5)
              for r in public if r['label'] != 'unknown']
-    for text in ['thanks', 'thank you', 'that was intentional', 'correct', 'that is the right workspace', 'good to know', 'nothing else', 'never mind', 'stop']:
+    for text in augmentation['acknowledgments']:
         rows.append(dict(prompt=text, before='The bug is repaired and all tests pass.', label='unknown', weight=1.0))
     private = records(private_path) if private_path else []
     rows += private

@@ -33,8 +33,8 @@ try {
     const { prepareEvaluation, scoreEvaluation } = await import('./task-classifier-eval.mjs');
     console.log(JSON.stringify(command === 'prepare-eval' ? prepareEvaluation(config) : scoreEvaluation(config), null, 2));
   } else if (command === 'inspect') {
-    const path = value('--model') || process.env[TASK_CLASSIFIER_ENV];
-    const status = localTaskClassifier(path ? { [TASK_CLASSIFIER_ENV]: resolve(path) } : {});
+    const path = value('--model');
+    const status = localTaskClassifier(path ? { [TASK_CLASSIFIER_ENV]: resolve(path) } : process.env);
     const { classify, ...diagnostic } = status;
     console.log(JSON.stringify(diagnostic, null, 2));
     if (!status.ok) process.exitCode = 1;

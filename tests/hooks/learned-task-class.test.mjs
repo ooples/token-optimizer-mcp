@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
@@ -140,6 +140,13 @@ test('a private blind packet excludes contaminated sessions and commits both arm
   const config = { input, manifest, model: classifier, output };
   const mismatchedCases = save({ ...JSON.parse(readFileSync(manifest)), caseFileSha256: '0'.repeat(64) });
   expect(() => prepareEvaluation({ ...config, manifest: mismatchedCases })).toThrow(/Input cases differ/);
+  // Twenty-nine fresh cases cannot form a blind cohort by borrowing any generated training prompt.
+  const fresh = entries.filter(entry => entry.session !== 'session-0').slice(0, 29);
+  for (const trained of ['yes,   do that', 'that is the right workspace']) {
+    const contaminated = [...fresh, { id: 'augmented', session: 'new-session', before: '', prompt: trained }];
+    expect(() => prepareEvaluation({ ...config, input: save(contaminated.map(row => JSON.stringify(row)).join('\n')) }))
+      .toThrow(/30 unique eligible cases/);
+  }
   const result = prepareEvaluation(config);
   expect(result.cases).toBe(30);
   expect(result.sessions).toBeGreaterThanOrEqual(17);
@@ -165,9 +172,16 @@ test('the CLI rejects misspelled options and reports an unusable model', () => {
   const typo = spawnSync(process.execPath, [script, 'inspect', '--modle', 'missing.json'], { encoding: 'utf8' });
   expect(typo.status).toBe(1);
   expect(typo.stderr).toContain('Unknown or duplicate option');
-  const invalid = spawnSync(process.execPath, [script, 'inspect', '--model', save('{broken')], { encoding: 'utf8' });
+  const invalid = spawnSync(process.execPath, [script, 'inspect', '--model', save('PRIVATEWORD BROKEN')], { encoding: 'utf8' });
   expect(invalid.status).toBe(1);
   expect(JSON.parse(invalid.stdout)).toMatchObject({ enabled: true, ok: false });
+  expect(invalid.stdout + invalid.stderr).not.toContain('PRIVATEWORD');
+  const relative = basename(save(model()));
+  const options = { cwd: dir, env: { ...process.env, TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: relative }, encoding: 'utf8' };
+  const envInspect = spawnSync(process.execPath, [script, 'inspect'], options);
+  expect(envInspect.status).toBe(1);
+  expect(JSON.parse(envInspect.stdout)).toMatchObject({ ok: false, error: expect.stringMatching(/absolute/) });
+  expect(spawnSync(process.execPath, [script, 'inspect', '--model', relative], options).status).toBe(0);
 });
 
 test('shipped hook applies the opted-in model, respects overrides, and stores no input text', () => {
