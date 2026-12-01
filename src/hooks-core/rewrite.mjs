@@ -463,7 +463,11 @@ export function boundedRewrite(
   // it has its bytes and SIGPIPEs the producer, which under pipefail turns a
   // successful command into exit 141 -- the exact status-masking this wrapper
   // exists to avoid. `cat >/dev/null` consumes the rest and emits nothing.
-  const tailStage = tailBytes === 0 ? 'cat >/dev/null' : `tail -c ${tailBytes}`;
+  // Ubuntu 26.04's uutils tail can emit more than N bytes from a pipe.
+  // That image also ships GNU tail as gnutail. Other hosts keep their native tail.
+  const tailStage = tailBytes === 0
+    ? 'cat >/dev/null'
+    : `if command -v gnutail >/dev/null; then gnutail -c ${tailBytes}; else tail -c ${tailBytes}; fi`;
   // ASK FOR NO COLOUR, RATHER THAN STRIPPING IT AFTERWARDS.
   //
   // Colour is not a rounding error and it does not go away on its own. Measured
