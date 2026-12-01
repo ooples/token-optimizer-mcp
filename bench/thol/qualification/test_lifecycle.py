@@ -2,12 +2,13 @@ import json
 import hashlib
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import tarfile
 import unittest
 
 from lifecycle import Lifecycle
-from workspace_evidence import retain, verify_archive
+from workspace_evidence import restore, retain, verify_archive
 
 
 class GuardTests(unittest.TestCase):
@@ -88,6 +89,32 @@ class GuardTests(unittest.TestCase):
     def test_evidence_cannot_archive_itself(self):
         with self.assertRaises(ValueError):
             retain(self.root, self.root / 'evidence')
+
+    def test_restored_workspace_preserves_empty_directories_and_git_repository(self):
+        workspace = self.root / 'workspace'
+        subprocess.run(['git', 'init', '-q', str(workspace)], check=True)
+        (workspace / 'nested' / 'empty').mkdir(parents=True)
+        evidence = self.root / 'evidence'
+        receipt = retain(workspace, evidence)
+        self.assertIn('nested/empty', receipt['directories'])
+
+        restored = self.root / 'restored'
+        self.assertEqual(restore(evidence, restored), receipt)
+        self.assertEqual(list((restored / 'nested' / 'empty').iterdir()), [])
+        git_root = subprocess.check_output(
+            ['git', '-C', str(restored), 'rev-parse', '--show-toplevel'], text=True).strip()
+        self.assertEqual(Path(git_root).resolve(), restored.resolve())
+
+        receipt['directories'].remove('nested/empty')
+        (evidence / 'workspace.json').write_text(json.dumps(receipt))
+        with self.assertRaisesRegex(ValueError, 'do not match'):
+            verify_archive(evidence)
+
+    def test_legacy_archive_without_directory_manifest_restores_file_parents(self):
+        evidence = self.link_archive({})
+        restored = self.root / 'restored'
+        self.assertNotIn('directories', restore(evidence, restored))
+        self.assertEqual((restored / 'lib' / 'source.py').read_bytes(), b'answer = 42\n')
 
     def link_archive(self, links):
         destination = self.root / 'links'

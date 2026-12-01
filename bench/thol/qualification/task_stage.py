@@ -8,10 +8,9 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import tarfile
 import tempfile
 
-from workspace_evidence import retain, verify_archive
+from workspace_evidence import restore, retain, verify_archive
 
 
 def runner():
@@ -58,27 +57,9 @@ def grade(task_id, answer_path='/prepared/answer.txt', emit_output=True):
     rig = runner()
     task = rig.load_tasks()[task_id]
     retained = Path('/retained')
-    receipt = verify_archive(retained)
     with tempfile.TemporaryDirectory(prefix='independent-grade-', dir='/home/bench') as temporary:
         workspace = Path(temporary) / 'workspace'
-        workspace.mkdir()
-        with tarfile.open(retained / 'workspace.tar') as package:
-            links = []
-            for member in package.getmembers():
-                relative = Path(member.name)
-                if relative.is_absolute() or '..' in relative.parts:
-                    raise ValueError('Unsafe retained member')
-                target = workspace / relative
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if member.issym():
-                    links.append((target, member.linkname))
-                    continue
-                if not member.isfile():
-                    raise ValueError('Unsupported retained member')
-                target.write_bytes(package.extractfile(member).read())
-                target.chmod(member.mode & 0o777)
-            for target, linkname in links:
-                target.symlink_to(linkname)
+        receipt = restore(retained, workspace)
         env = dict(os.environ, WORKSPACE=str(workspace), ANSWER_FILE=str(answer_path), TRUTH_DIR=str(rig.TRUTH_DIR))
         result = subprocess.run(['python3', str(task['_dir'] / 'verify.py')], env=env,
                                 capture_output=True, text=True, timeout=600)

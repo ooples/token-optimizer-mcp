@@ -17,20 +17,21 @@ def retain(workspace, destination):
     destination.mkdir(parents=True, exist_ok=False)
     manifest = {}
     links = {}
+    directories = []
     with tarfile.open(destination / 'workspace.tar', 'w') as archive:
         for path in sorted(workspace.rglob('*')):
+            relative = path.relative_to(workspace).as_posix()
             if path.is_symlink():
                 target = os.readlink(path)
                 if Path(target).is_absolute() or not path.resolve().is_relative_to(workspace):
                     raise ValueError('Workspace link escapes the workspace or is absolute')
-                relative = path.relative_to(workspace).as_posix()
                 links[relative] = target
                 archive.add(path, arcname=relative, recursive=False)
                 continue
-            if not (path.is_dir() or path.is_file()):
-                raise ValueError('Workspace special file requires explicit handling')
-            if path.is_file():
-                relative = path.relative_to(workspace).as_posix()
+            if path.is_dir():
+                directories.append(relative)
+                archive.add(path, arcname=relative, recursive=False)
+            elif path.is_file():
                 manifest[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
                 info = archive.gettarinfo(str(path), arcname=relative)
                 # Materialize hard-linked files; do not create implicit link members.
@@ -39,8 +40,10 @@ def retain(workspace, destination):
                 info.size = path.stat().st_size
                 with path.open('rb') as stream:
                     archive.addfile(info, stream)
+            else:
+                raise ValueError('Workspace special file requires explicit handling')
     digest = hashlib.sha256((destination / 'workspace.tar').read_bytes()).hexdigest()
-    result = {'archiveSha256': digest, 'files': manifest, 'links': links}
+    result = {'archiveSha256': digest, 'files': manifest, 'links': links, 'directories': sorted(directories)}
     (destination / 'workspace.json').write_text(json.dumps(result, indent=2) + '\n')
     return result
 
@@ -53,12 +56,17 @@ def verify_archive(destination):
         raise ValueError('Workspace archive hash changed')
     observed = {}
     links = {}
+    directories = set()
+    members = set()
     with tarfile.open(archive) as package:
         for member in package.getmembers():
             path = Path(member.name)
-            if path.is_absolute() or '..' in path.parts or member.name in observed or member.name in links:
+            if path.is_absolute() or '..' in path.parts or member.name in members:
                 raise ValueError('Unsafe or duplicate workspace member')
-            if member.issym():
+            members.add(member.name)
+            if member.isdir():
+                directories.add(member.name)
+            elif member.issym():
                 links[member.name] = member.linkname
             elif member.isfile():
                 observed[member.name] = hashlib.sha256(package.extractfile(member).read()).hexdigest()
@@ -81,10 +89,43 @@ def verify_archive(destination):
         return normalized
     for name in links:
         resolve(name)
-    for name in list(observed) + list(links):
+    for name in members:
         parents = name.split('/')[:-1]
         if any('/'.join(parents[:end]) in links for end in range(1, len(parents) + 1)):
             raise ValueError('Archive member beneath a symlink')
-    if observed != receipt['files'] or links != receipt.get('links', {}):
+    if (observed != receipt['files'] or links != receipt.get('links', {})
+            or sorted(directories) != receipt.get('directories', [])):
         raise ValueError('Workspace contents do not match manifest')
+    return receipt
+
+
+def restore(destination, workspace):
+    """Verify a retained archive and restore it into a new directory for grading."""
+    receipt = verify_archive(destination)
+    workspace = Path(workspace)
+    workspace.mkdir()
+    with tarfile.open(Path(destination) / 'workspace.tar') as package:
+        links = []
+        directories = []
+        for member in package.getmembers():
+            relative = Path(member.name)
+            if relative.is_absolute() or '..' in relative.parts:
+                raise ValueError('Unsafe retained member')
+            target = workspace / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if member.isdir():
+                target.mkdir(exist_ok=True)
+                directories.append((target, member.mode))
+            elif member.issym():
+                links.append((target, member.linkname))
+            elif member.isfile():
+                target.write_bytes(package.extractfile(member).read())
+                target.chmod(member.mode & 0o777)
+            else:
+                raise ValueError('Unsupported retained member')
+        for target, linkname in links:
+            target.symlink_to(linkname)
+        # Restrictive permissions may only be applied after restoring all descendants.
+        for target, mode in sorted(directories, key=lambda item: len(item[0].parts), reverse=True):
+            target.chmod(mode & 0o777)
     return receipt
