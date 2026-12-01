@@ -182,9 +182,11 @@ const IMPORT_PATTERNS = {
  * span that is too tight would MISS a real change, which is the dangerous
  * direction.
  *
- * @returns {Array<{name: string, line: number, endLine: number, indent: number}>}
+ * Requested qualified Python aliases are included alongside the legacy names.
+ * Their optional startLine includes decorators; line remains the declaration.
+ * @returns {Array<{name: string, line: number, startLine?: number, endLine: number, indent: number}>}
  */
-export function extractSymbols(path, text) {
+export function extractSymbols(path, text, requestedSymbols = []) {
   const family = languageOf(path);
   if (!family) return [];
 
@@ -249,12 +251,19 @@ export function extractSymbols(path, text) {
     if (index > 0) symbol.name = `${symbol.name}~${index}`;
   }
 
+  if (family === 'py') {
+    const names = new Set();
+    for (const name of requestedSymbols) {
+      if (typeof name === 'string' && name.includes('.')) names.add(name);
+    }
+    if (names.size) return found.concat(qualifiedPythonSymbols(lines, found, names));
+  }
   return found;
 }
 
 /** The source text of a symbol's span -- what gets snapshotted as its anchor. */
 export function spanText(text, symbol) {
-  return String(text).split('\n').slice(symbol.line - 1, symbol.endLine).join('\n');
+  return String(text).split('\n').slice((symbol.startLine ?? symbol.line) - 1, symbol.endLine).join('\n');
 }
 
 /** Start lines of logical Python statements. Indentation inside a string,
@@ -301,31 +310,43 @@ export function resolveSymbol(path, text, name, symbols = extractSymbols(path, t
   const direct = symbols.find((symbol) => symbol.name === name);
   if (direct) return direct;
   if (languageOf(path) !== 'py' || !String(name).includes('.')) return null;
-  const lines = String(text).split('\n');
+  return qualifiedPythonSymbols(String(text).split('\n'), symbols, new Set([name]))[0] ?? null;
+}
+
+// Resolve every requested alias in one pass over logical statements, including its decorators.
+function qualifiedPythonSymbols(lines, symbols, names) {
   const scopes = [];
-  const matches = [];
+  const matches = new Map();
+  let decorator = null;
   const declarations = new Map(symbols.filter((s) => !s.name.includes('.')).map((s) => [s.line, s]));
   for (const { line, indent } of pythonStatements(lines)) {
     while (scopes.length && scopes.at(-1).indent >= indent) {
       const ended = scopes.pop();
       if (ended.match) ended.match.endLine = line - 1;
     }
+    if (lines[line - 1].trimStart().startsWith('@')) {
+      if (decorator?.indent !== indent) decorator = { line, indent };
+      continue;
+    }
+    const startLine = decorator?.indent === indent ? decorator.line : line;
+    decorator = null;
     const symbol = declarations.get(line);
     if (!symbol) continue;
     const baseName = symbol.name.replace(/~\d+$/, '');
     const qualified = [...scopes.map((s) => s.name), baseName].join('.');
     // Raw declaration spans can stop at declaration-like text inside strings.
     // A qualified span ends at a logical dedent or the end of the file.
-    const match = qualified === name ? { ...symbol, name, endLine: lines.length } : null;
-    if (match) matches.push(match);
+    const match = names.has(qualified) ? { ...symbol, name: qualified, startLine, endLine: lines.length } : null;
+    if (match) matches.set(qualified, matches.has(qualified) ? null : match);
     scopes.push({ name: baseName, indent, match });
   }
-  if (matches.length !== 1) return null;
-  const resolved = { ...matches[0], name };
   // Moving a method to EOF must not change its hash solely by adding the
   // file's trailing blank line. Keep legacy span semantics unchanged.
-  while (resolved.endLine > resolved.line && !lines[resolved.endLine - 1]?.trim()) resolved.endLine--;
-  return resolved;
+  const unique = [...matches.values()].filter(Boolean);
+  for (const resolved of unique) {
+    while (resolved.endLine > resolved.line && !lines[resolved.endLine - 1]?.trim()) resolved.endLine--;
+  }
+  return unique;
 }
 
 /** Stable key for a symbol node, so the same function is one node across runs. */

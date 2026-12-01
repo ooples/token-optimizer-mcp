@@ -55,7 +55,7 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { putNode, putEdge, contentHash, nodeId, load } from './wiki.mjs';
 import { hasOutstandingContradiction } from './curate.mjs';
-import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports } from './symbols.mjs';
+import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports, languageOf } from './symbols.mjs';
 import { canonicalPath, resolvableCandidates, isFsSafePath } from './paths.mjs';
 import { safeRecord } from './safe-text.mjs';
 
@@ -180,13 +180,7 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
     snapshot,
   });
 
-  const symbols = extractSymbols(path, source);
-  // Materialize exact qualified aliases only when a caller requests them.
-  for (const name of new Set(requestedSymbols)) {
-    if (symbols.some((s) => s.name === name)) continue;
-    const resolved = resolveSymbol(path, source, name);
-    if (resolved) symbols.push(resolved);
-  }
+  const symbols = extractSymbols(path, source, requestedSymbols);
   for (const symbol of symbols) {
     const body = spanText(source, symbol);
     const symbolNode = putNode(dir, {
@@ -954,9 +948,10 @@ export function invalidateOnWrite(dir, graph, rawPath, beforeText, afterText) {
   // permanently, because the eager mark is a stored flag that the lazy check
   // never clears. That is worse than the file-level staleness symbols were
   // introduced to avoid.
-  const before = new Map(extractSymbols(path, beforeText ?? '')
+  const requestedSymbols = trackedQualifiedNames(graph, path);
+  const before = new Map(extractSymbols(path, beforeText ?? '', requestedSymbols)
     .map((s) => [s.name, hash(spanText(beforeText ?? '', s))]));
-  const after = new Map(extractSymbols(path, afterText ?? '')
+  const after = new Map(extractSymbols(path, afterText ?? '', requestedSymbols)
     .map((s) => [s.name, hash(spanText(afterText ?? '', s))]));
 
   const changedSymbols = new Set();
@@ -1009,7 +1004,7 @@ export function invalidateOnWrite(dir, graph, rawPath, beforeText, afterText) {
 
   // Re-index so the anchors carry the new hashes; otherwise the lazy path would
   // report the same change again on every future retrieval.
-  indexFile(dir, path, afterText);
+  indexFile(dir, path, afterText, { requestedSymbols });
   return marked;
 }
 
@@ -1066,10 +1061,11 @@ export function invalidateChangedAnchors(dir, graph, rawPath) {
     changed.push({ node: fileNode, from: fileNode.hash, to: fileDigest });
   }
 
+  const requestedSymbols = trackedQualifiedNames(graph, path);
   const current = new Map(
     source === null
       ? []
-      : extractSymbols(path, source).map((s) => [s.name, hash(spanText(source, s))])
+      : extractSymbols(path, source, requestedSymbols).map((s) => [s.name, hash(spanText(source, s))])
   );
   for (const node of graph.nodes.values()) {
     if (node.kind !== 'symbol' || node.file !== path) continue;
@@ -1122,8 +1118,17 @@ export function invalidateChangedAnchors(dir, graph, rawPath) {
 
   // Re-index for the same reason the diff path does: otherwise every future
   // retrieval re-reports a change that has already been accounted for.
-  if (source !== null) indexFile(dir, path, source);
+  if (source !== null) indexFile(dir, path, source, { requestedSymbols });
   return marked;
+}
+
+function trackedQualifiedNames(graph, path) {
+  if (languageOf(path) !== 'py') return [];
+  const names = [];
+  for (const node of graph.nodes.values()) {
+    if (node.kind === 'symbol' && node.file === path && node.name?.includes('.')) names.push(node.name);
+  }
+  return names;
 }
 
 /**

@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { extractSymbols, resolveSymbol } from '../../src/hooks-core/symbols.mjs';
 import { writeHarvested } from '../../src/hooks-core/harvest-write.mjs';
 import { load, nodeId } from '../../src/hooks-core/wiki.mjs';
-import { checkAnchor } from '../../src/hooks-core/staleness.mjs';
+import { checkAnchor, invalidateChangedAnchors, invalidateOnWrite } from '../../src/hooks-core/staleness.mjs';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
 
 let workspace;
@@ -67,6 +67,49 @@ test('moving a method to another class invalidates its old qualified anchor', ()
   const anchor = load(graph).nodes.get(nodeId('symbol', `${canonicalPath(file)}#Money.convert`));
   writeFileSync(file, 'class Other:\n    def convert(self):\n        return 1\n');
   expect(checkAnchor(anchor)).toMatchObject({ fresh: false, reason: 'symbol no longer found' });
+});
+
+const decorated = [
+  'class Money:',
+  '    @staticmethod',
+  '    # Dispatch metadata',
+  '',
+  '    @scale(',
+  '        10,',
+  '    )',
+  '    def convert(value):',
+  '        return value',
+  '    @other(1)',
+  '    def sibling(self):',
+  '        return self',
+].join('\n');
+
+test('qualified snapshots include all decorators and retain the declaration location', () => {
+  writeFileSync(file, decorated);
+  writeHarvested(graph, [finding('Money.convert')], { projectRoot: workspace });
+  const anchor = load(graph).nodes.get(nodeId('symbol', `${canonicalPath(file)}#Money.convert`));
+  expect(anchor.line).toBe(8);
+  writeFileSync(file, decorated.replace('@other(1)', '@other(2)'));
+  expect(checkAnchor(anchor)).toEqual({ fresh: true });
+  for (const after of [decorated.replace('@staticmethod', '@classmethod'), decorated.replace('10,', '20,')]) {
+    writeFileSync(file, after);
+    expect(checkAnchor(anchor)).toMatchObject({ fresh: false, reason: 'symbol body changed' });
+  }
+});
+
+test.each(['paired', 'after-only'])('%s write invalidation checks the exact qualified span', mode => {
+  writeFileSync(file, decorated);
+  writeHarvested(graph, [finding('Money.convert')], { projectRoot: workspace });
+  const change = (before, after) => {
+    writeFileSync(file, after);
+    return mode === 'paired' ? invalidateOnWrite(graph, load(graph), file, before, after)
+      : invalidateChangedAnchors(graph, load(graph), file);
+  };
+  const siblingEdit = decorated.replace('@other(1)', '@other(2)');
+  expect(change(decorated, siblingEdit)).toEqual([]);
+  expect(change(siblingEdit, siblingEdit.replace('@staticmethod', '@classmethod'))).toHaveLength(1);
+  const refreshed = load(graph).nodes.get(nodeId('symbol', `${canonicalPath(file)}#Money.convert`));
+  expect(checkAnchor(refreshed)).toEqual({ fresh: true });
 });
 
 test('a dedented conditional ends a class and its last method', () => {
