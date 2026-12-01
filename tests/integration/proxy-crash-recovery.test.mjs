@@ -1,14 +1,16 @@
 import { describe, it, expect } from '@jest/globals';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
+import { once } from 'node:events';
 
 /**
  * One route window per jest worker, so a parallel run cannot have two supervisors deriving from
  * the same thousand ports. 18000 upward leaves the 17000 default to production, and the top
  * worker stays below 31768 -- the window has to END beneath the 32768 ephemeral floor.
  */
+const ROUTE_WINDOW_SIZE = 1000;
 const ROUTE_BASE_FOR_WORKER =
-  18000 + (Number(process.env.JEST_WORKER_ID || '1') - 1) * 1000;
+  18000 + (Number(process.env.JEST_WORKER_ID || '1') - 1) * ROUTE_WINDOW_SIZE;
 import {
   mkdtempSync,
   writeFileSync,
@@ -108,11 +110,32 @@ const liveness = (pid) => {
     return `dead`;
   }
 };
-async function listen(server) {
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+async function listen(server, port = 0) {
+  const listening = once(server, 'listening');
+  server.listen(port, '127.0.0.1');
+  await listening;
   return server.address().port;
 }
 const close = (server) => new Promise((done) => server.close(done));
+
+async function freeSavedRoutePort(clientIndex) {
+  for (let offset = 0; offset < ROUTE_WINDOW_SIZE; offset++) {
+    const port =
+      ROUTE_BASE_FOR_WORKER + ((clientIndex + offset) % ROUTE_WINDOW_SIZE);
+    const probe = createServer();
+    try {
+      await listen(probe, port);
+    } catch (error) {
+      if (error.code === 'EADDRINUSE') continue;
+      throw error;
+    }
+    await close(probe);
+    return port;
+  }
+  throw new Error(
+    `No free saved route port in worker window at ${ROUTE_BASE_FOR_WORKER}`
+  );
+}
 
 /**
  * rmSync's OWN RETRY DOES NOT REACH THIS ONE.
@@ -162,11 +185,11 @@ describe('a connected MCP session survives a dead background proxy', () => {
       signal: 'SIGKILL',
       client,
       hasClaude: false,
-      savedRoutePort: ROUTE_BASE_FOR_WORKER + index,
+      clientIndex: index,
     })),
   ])(
     '$client recovers after $signal without reconnecting MCP (Claude settings: $hasClaude)',
-    async ({ signal, client, hasClaude, savedRoutePort }) => {
+    async ({ signal, client, hasClaude, clientIndex }) => {
       const home = mkdtempSync(join(tmpdir(), 'proxy-crash-'));
       const upstream = createServer((req, res) => {
         req.resume();
@@ -211,8 +234,9 @@ describe('a connected MCP session survives a dead background proxy', () => {
         rmSync(settings);
         rmSync(join(home, 'default-routing.json'));
         // A persisted route must keep the same port across supervisor restarts.
-        // Use a distinct slot in the worker's route window. A released ephemeral
-        // port can be reused for the control listener before the route is restored.
+        // A released ephemeral port can be reused for the control listener
+        // before the route is restored. Probe only the worker's reserved window.
+        const savedRoutePort = await freeSavedRoutePort(clientIndex);
         writeFileSync(
           join(home, 'proxy-supervisor.json'),
           JSON.stringify({
