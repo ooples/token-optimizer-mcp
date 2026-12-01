@@ -158,14 +158,15 @@ describe('a connected MCP session survives a dead background proxy', () => {
       client: 'codex',
       hasClaude: true,
     })),
-    ...Object.keys(CLIENT_CAPABILITIES).map((client) => ({
+    ...Object.keys(CLIENT_CAPABILITIES).map((client, index) => ({
       signal: 'SIGKILL',
       client,
       hasClaude: false,
+      savedRoutePort: ROUTE_BASE_FOR_WORKER + index,
     })),
   ])(
     '$client recovers after $signal without reconnecting MCP (Claude settings: $hasClaude)',
-    async ({ signal, client, hasClaude }) => {
+    async ({ signal, client, hasClaude, savedRoutePort }) => {
       const home = mkdtempSync(join(tmpdir(), 'proxy-crash-'));
       const upstream = createServer((req, res) => {
         req.resume();
@@ -209,9 +210,9 @@ describe('a connected MCP session survives a dead background proxy', () => {
       if (!hasClaude) {
         rmSync(settings);
         rmSync(join(home, 'default-routing.json'));
-        const routeProbe = createServer();
-        const routePort = await listen(routeProbe);
-        await close(routeProbe);
+        // A persisted route must keep the same port across supervisor restarts.
+        // Use a distinct slot in the worker's route window. A released ephemeral
+        // port can be reused for the control listener before the route is restored.
         writeFileSync(
           join(home, 'proxy-supervisor.json'),
           JSON.stringify({
@@ -222,8 +223,8 @@ describe('a connected MCP session survives a dead background proxy', () => {
               {
                 upstream: upstreamUrl,
                 project: null,
-                port: routePort,
-                url: `http://127.0.0.1:${routePort}`,
+                port: savedRoutePort,
+                url: `http://127.0.0.1:${savedRoutePort}`,
               },
             ],
           })
