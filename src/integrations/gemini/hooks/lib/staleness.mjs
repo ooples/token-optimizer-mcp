@@ -121,7 +121,7 @@ function symbolSnapshotLimit() {
  * bounded: only regions that findings actually anchor to are stored, and a
  * function is orders of magnitude smaller than the file containing it.
  */
-export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbols = [] } = {}) {
+export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null } = {}) {
   // This reads rawPath through its own loop rather than readAnySpelling, so it
   // needs the same guard: an unsafe path aborts libuv instead of throwing, and
   // the per-candidate try/catch below cannot catch that.
@@ -186,6 +186,10 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
     ? [...new Set([...requestedSymbols, ...trackedQualifiedNames(load(dir), path)])]
     : requestedSymbols;
   const symbols = extractSymbols(path, source, requested);
+  // The names this pass found in the current source. A symbol node outlives its
+  // declaration for staleness checks, so its presence in the graph does not mean
+  // the name still resolves.
+  if (indexedSymbols) for (const symbol of symbols) indexedSymbols.add(symbol.name);
   for (const symbol of symbols) {
     const body = spanText(source, symbol);
     const symbolNode = putNode(dir, {

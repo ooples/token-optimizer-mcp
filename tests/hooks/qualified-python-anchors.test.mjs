@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { extractSymbols, resolveSymbol } from '../../src/hooks-core/symbols.mjs';
+import { extractSymbols, resolveSymbol, spanText } from '../../src/hooks-core/symbols.mjs';
 import { writeHarvested } from '../../src/hooks-core/harvest-write.mjs';
 import { load, nodeId } from '../../src/hooks-core/wiki.mjs';
 import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite } from '../../src/hooks-core/staleness.mjs';
@@ -182,3 +182,50 @@ test.each(['', '\n    def other(self):\n        return 0'])(
     writeFileSync(file, body.replace('return 5', 'return 6') + sibling);
     expect(checkAnchor(anchor)).toMatchObject({ fresh: false, reason: 'symbol body changed' });
   });
+
+test('a renamed class cannot take a new claim through the historical node', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  expect(create(graph, { claim: 'Conversion rounds.', anchors: [`${file}#Money.from_float`] })).not.toBeNull();
+  writeFileSync(file, 'class Other:\n    def from_float(cls, v):\n        return v\n');
+  expect(load(graph).nodes.has(nodeId('symbol', `${canonicalPath(file)}#Money.from_float`))).toBe(true);
+  expect(create(graph, { claim: 'Conversion truncates.', anchors: [`${file}#Money.from_float`] })).toBeNull();
+  expect(writeHarvested(graph, [finding('Money.from_float')], { projectRoot: workspace })).toHaveLength(0);
+});
+
+test.each([
+  ['a 3.12 f-string field quoting its own delimiter', '    print(f"{data["#"]}")'],
+  ['a nested format spec with a quote fill', "    print(f\"{v:'>{width}}\", rf'{d[\"}\"]}')"],
+  ['an ordinary comment outside any string (control)', '    x = 1  # (not code'],
+])('%s does not hide later declarations', (_, line) => {
+  const source = `class Money:\n    def before(self):\n${line}\n    def from_float(self):\n        return 1\n`;
+  expect(resolveSymbol(file, source, 'Money.from_float')).toMatchObject({ line: 4, endLine: 5 });
+});
+
+test('identifiers are read whole and NFKC-normalized as Python does', () => {
+  const source = 'class Money:\n    def café(self):\n        return 1\n';
+  expect(resolveSymbol(file, source, 'Money.caf')).toBeNull();
+  expect(resolveSymbol(file, source, 'Money.café')).toMatchObject({ name: 'Money.café', line: 2 });
+  expect(resolveSymbol(file, source, 'Money.cafe\u0301')).toMatchObject({ name: 'Money.cafe\u0301', line: 2 });
+  expect(resolveSymbol(file, 'class Money:\n    def ﬁx(self):\n        return 1\n', 'Money.fix')).toMatchObject({ line: 2 });
+});
+
+test.each([
+  ['backslash-continued', 'class Money:\n    def \\\n        from_float(self):\n        return 1\n'],
+  ['one-line (control)', 'class Money:\n    def from_float(self):\n        return 1\n'],
+])('a %s declaration header resolves at its first physical line', (_, source) => {
+  const found = resolveSymbol(file, source, 'Money.from_float');
+  expect(found).toMatchObject({ line: 2 });
+  expect(spanText(source, found).split('\n')[0]).toBe(source.split('\n')[1]);
+});
+
+test('a section comment after a method is not part of its hash', () => {
+  const method = 'class Money:\n    def from_float(self):\n        # inside the suite\n        x = 1\n        return x\n';
+  const span = (comment) => {
+    const source = `${method}\n# ${comment}\nclass Tax:\n    pass\n`;
+    return spanText(source, resolveSymbol(file, source, 'Money.from_float'));
+  };
+  expect(span('Tax helpers')).toBe(method.trimEnd().split('\n').slice(1).join('\n'));
+  expect(span('Tax helpers, renamed')).toBe(span('Tax helpers'));
+  const docstring = 'class Money:\n    def from_float(self):\n        """\n# not a comment\n"""\n';
+  expect(resolveSymbol(file, docstring, 'Money.from_float')).toMatchObject({ endLine: 5 });
+});

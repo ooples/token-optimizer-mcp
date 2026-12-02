@@ -426,8 +426,11 @@ function resolveAnchor(dir, anchor, projectRoot, storeFailures = null) {
   // Indexing creates the file node and its symbols with hashes and spans, which
   // is what makes the claim checkable later.
   const before = lastRejection();
-  indexFile(dir, path, undefined, { requestedSymbols: symbol ? [symbol] : [] });
+  // A symbol must resolve in this pass, not merely survive as a historical node.
+  const indexedSymbols = new Set();
+  indexFile(dir, path, undefined, { requestedSymbols: symbol ? [symbol] : [], indexedSymbols });
 
+  if (symbol && !indexedSymbols.has(symbol)) return null;
   if (load(dir).nodes.has(target)) return target;
   // A VALID ANCHOR THE STORE WOULD NOT TAKE (#542). The path passed every check
   // above; if indexing it produced a new store rejection, the node is missing

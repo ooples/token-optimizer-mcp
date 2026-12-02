@@ -354,7 +354,12 @@ export function create(dir, { claim, anchors, type = 'finding', confidence = 0.9
     const path = canonicalPath(rawPath);
     // Indexing creates the file node and its symbols with their hashes and
     // snapshots, which is what makes the claim checkable later.
-    indexFile(dir, path, undefined, { requestedSymbols: symbol ? [symbol] : [] });
+    // A symbol must resolve in THIS pass: a renamed or deleted declaration keeps
+    // its node (staleness needs it), and anchoring a new claim to that node
+    // would store it against a historical hash.
+    const indexedSymbols = new Set();
+    indexFile(dir, path, undefined, { requestedSymbols: symbol ? [symbol] : [], indexedSymbols });
+    if (symbol && !indexedSymbols.has(symbol)) continue;
     const target = symbol ? nodeId('symbol', symbolKey(path, symbol)) : nodeId('file', path);
     if (loadGraph(dir).nodes.has(target)) resolved.push(target);
   }
