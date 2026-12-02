@@ -145,6 +145,18 @@ describe('an in-repo store beside an existing per-user store', () => {
   });
 });
 
+// projectStore for `root` in a process whose PATH finds no git: the lookup fails to spawn, as a timeout leaves it
+// unanswered. A child process, because the test's process.env is not the one child_process spawns with.
+function withoutGit(root) {
+  const url = pathToFileURL(join(ROOT, 'src', 'hooks-core', 'maintenance.mjs')).href;
+  const run = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', `const m = await import(${JSON.stringify(url)}); m.projectStore(${JSON.stringify(root)}, ${JSON.stringify(env)});`],
+    { encoding: 'utf8', env: { PATH: '', SystemRoot: process.env.SystemRoot ?? '' } }
+  );
+  expect(run.status).toBe(0);
+}
+
 describe('a store is only adopted by its own repository', () => {
   test('a subdirectory of another repository does not inherit its first commit', () => {
     const outer = join(work, 'outer');
@@ -264,5 +276,56 @@ describe('a store is only adopted by its own repository', () => {
     symlinkSync(b, link, 'junction');
     expect(projectStore(link, env)).toBe(store);
     expect(JSON.parse(readFileSync(metaPath, 'utf8')).rootCommit).toBe(firstCommit(b));
+  });
+
+  test('a git lookup that cannot run is retried, and a retargeted record drops its old commit meanwhile', () => {
+    const init = (dir, text) => {
+      mkdirSync(dir, { recursive: true });
+      const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'a.txt'), text);
+      git('add', 'a.txt');
+      git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', text);
+    };
+    const a = join(work, 'a');
+    const b = join(work, 'b');
+    init(a, 'a');
+    init(b, 'b');
+    const firstCommit = (dir) =>
+      spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    const link = join(work, 'link');
+    symlinkSync(a, link, 'junction');
+    const store = projectStore(link, env);
+    const metaPath = join(store, '..', 'meta.json');
+    const meta = () => JSON.parse(readFileSync(metaPath, 'utf8'));
+    const recordedTarget = meta().physicalRoot;
+    if (process.platform === 'win32') rmdirSync(link);
+    else unlinkSync(link);
+    symlinkSync(b, link, 'junction');
+    withoutGit(link);
+    // Not a confirmed answer: the old target stays recorded, so the lookup is asked again, and A's commit is gone.
+    expect(meta().physicalRoot).toBe(recordedTarget);
+    expect(meta().rootCommit).toBeNull();
+    projectStore(link, env);
+    expect(meta().rootCommit).toBe(firstCommit(b));
+    expect(meta().physicalRoot).not.toBe(recordedTarget);
+  });
+
+  test('a git lookup that cannot run leaves the recorded commit alone on a first refresh', () => {
+    const real = join(work, 'real');
+    mkdirSync(real, { recursive: true });
+    const git = (...args) => spawnSync('git', args, { cwd: real, encoding: 'utf8' });
+    git('init', '-q');
+    writeFileSync(join(real, 'a.txt'), 'a');
+    git('add', 'a.txt');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'root');
+    const store = projectStore(real, env);
+    const metaPath = join(store, '..', 'meta.json');
+    const { physicalRoot, ...withoutTarget } = JSON.parse(readFileSync(metaPath, 'utf8'));
+    expect(physicalRoot).toBeTruthy();
+    expect(withoutTarget.rootCommit).toMatch(/^[0-9a-f]{40}/);
+    writeFileSync(metaPath, JSON.stringify(withoutTarget));
+    withoutGit(real);
+    expect(JSON.parse(readFileSync(metaPath, 'utf8')).rootCommit).toBe(withoutTarget.rootCommit);
   });
 });

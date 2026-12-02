@@ -325,7 +325,15 @@ function refreshPhysicalRoot(metaPath, root) {
     const physicalRoot = canonicalPath(realpathSync.native(root));
     if (meta.physicalRoot === physicalRoot) return;
     // The target changed, so the repository may have too: both identity fields are written together.
-    writeFileSync(metaPath, JSON.stringify({ ...meta, physicalRoot, rootCommit: repositoryRootCommit(root) }));
+    const rootCommit = repositoryRootCommit(root, TRANSIENT);
+    if (rootCommit === TRANSIENT) {
+      // Git could not answer (a timeout, git missing): nothing is confirmed, so the recorded target stays and the next
+      // call asks again. A first refresh keeps its commit; after a retarget the old target's commit no longer names
+      // this repository and is dropped.
+      if (meta.physicalRoot && meta.rootCommit) writeFileSync(metaPath, JSON.stringify({ ...meta, rootCommit: null }));
+      return;
+    }
+    writeFileSync(metaPath, JSON.stringify({ ...meta, physicalRoot, rootCommit }));
   } catch {
     // The record names the project for dashboards; a store works without it.
   }
@@ -340,8 +348,14 @@ function physicalPath(path) {
   }
 }
 
-/** The repository's first commit, or null when it is not a git repository. */
-function repositoryRootCommit(root) {
+/** A lookup git could not answer, as opposed to one it answered with "not a repository". */
+const TRANSIENT = Symbol('transient');
+
+/**
+ * The repository's first commit, or null when it is not a git repository. A failure git did not answer with an exit
+ * status (a timeout, a missing git) is reported as `onTransient`, null unless the caller asks to tell the two apart.
+ */
+function repositoryRootCommit(root, onTransient = null) {
   try {
     // THE REPOSITORY'S OWN TOP LEVEL ONLY (review). From a subdirectory -- or
     // a project inside a dotfiles repository around the home directory -- git
@@ -369,8 +383,10 @@ function repositoryRootCommit(root) {
     // smallest, so every clone agrees on it.
     const roots = out.split(/\s+/).filter((h) => /^[0-9a-f]{40,64}$/.test(h)).sort();
     return roots[0] ?? null;
-  } catch {
-    return null;
+  } catch (error) {
+    // git exits with a status for a directory that is not a repository or has no commit yet; a timeout kills it (a
+    // signal, no status) and a missing git fails to spawn.
+    return typeof error?.status === 'number' ? null : onTransient;
   }
 }
 
