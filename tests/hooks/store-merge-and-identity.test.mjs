@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -153,5 +153,21 @@ describe('a store is only adopted by its own repository', () => {
     expect(JSON.parse(readFileSync(join(top, '..', 'meta.json'), 'utf8')).rootCommit).toMatch(/^[0-9a-f]{40}/);
     expect(existsSync(join(sub, '.token-optimizer'))).toBe(false);
     expect(statSync(work).isDirectory()).toBe(true);
+  });
+
+  test('a repository opened through another spelling of its path still records its first commit', () => {
+    // git reports the physical top level; the project may be reached through a symlink (or a Windows 8.3 short name,
+    // as os.tmpdir() gives for a long user name), and is still that repository's own top level.
+    const real = join(work, 'real');
+    mkdirSync(real, { recursive: true });
+    const git = (...args) => spawnSync('git', args, { cwd: real, encoding: 'utf8' });
+    git('init', '-q');
+    writeFileSync(join(real, 'a.txt'), 'a');
+    git('add', 'a.txt');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'root');
+    const link = join(work, 'link');
+    symlinkSync(real, link, 'junction');
+    const store = projectStore(link, env);
+    expect(JSON.parse(readFileSync(join(store, '..', 'meta.json'), 'utf8')).rootCommit).toMatch(/^[0-9a-f]{40}/);
   });
 });

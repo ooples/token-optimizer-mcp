@@ -36,6 +36,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   statSync,
   renameSync,
   unlinkSync,
@@ -315,8 +316,17 @@ function repositoryRootCommit(root) {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     }).trim();
-    const fold = (p) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
-    if (!top || fold(canonicalPath(top)) !== fold(canonicalPath(root))) return null;
+    // Compared physically: git reports the long, symlink-resolved path, while the root may be spelled through a
+    // Windows 8.3 short name (C:\Users\RUNNER~1, as os.tmpdir() can give) or through a symlink.
+    const physical = (p) => {
+      let resolved = p;
+      try {
+        resolved = realpathSync.native(p);
+      } catch {}
+      const c = canonicalPath(resolved);
+      return process.platform === 'win32' || process.platform === 'darwin' ? c.toLowerCase() : c;
+    };
+    if (!top || physical(top) !== physical(root)) return null;
     const out = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], {
       cwd: root,
       encoding: 'utf8',
