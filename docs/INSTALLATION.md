@@ -404,6 +404,23 @@ Any stdio-capable MCP client can launch Token Optimizer with:
 
 Additional ready-made integration files are available for [Claude Desktop](../bench/examples/claude_desktop_config.json), [Codex](../src/integrations/codex/config.toml), [Gemini CLI](../src/integrations/gemini/), [OpenCode](../src/integrations/opencode/), and [GitHub Copilot](../src/integrations/copilot/mcp-config.json).
 
+### Existing npm project lockfiles
+
+When an application installs `@ooples/token-optimizer-mcp` as a dependency, npm uses the application's lockfile and root overrides. If its audit still reports the cross-spawn or qs advisories, update the application's dependencies with `npm update cross-spawn qs`. To pin the reviewed versions for this package's dependency tree, merge this entry into the application's root `package.json`:
+
+```json
+{
+  "overrides": {
+    "@ooples/token-optimizer-mcp": {
+      "cross-spawn@^7": "7.1.2",
+      "qs@^6": "6.16.2"
+    }
+  }
+}
+```
+
+Run `npm install` to refresh the application lockfile, then `npm audit --omit=dev` to check the installed production dependency tree. Commit the updated lockfile with the application.
+
 ## Requirements and data
 
 - Node.js 22.18.0+ on Node 22, or 24.11.0+ (Node 23 is not supported)
