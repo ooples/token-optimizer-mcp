@@ -276,7 +276,9 @@ function newStoreDir(root, env) {
   const dir = movedStoreDir(id, env);
   const meta = join(controlDir(id, env), 'meta.json');
   try {
-    if (!existsSync(meta)) {
+    if (existsSync(meta)) {
+      refreshPhysicalRoot(meta, root);
+    } else {
       // Writable first: where the record cannot be kept (a sandbox that may
       // not write the home directory), every hook call would otherwise spawn
       // git again, since the missing record is what triggers this.
@@ -308,6 +310,21 @@ function newStoreDir(root, env) {
     // The record names the project for dashboards; a store works without it.
   }
   return dir;
+}
+
+/**
+ * Keep the record's physical root on where the repository is now. A link the project is opened through can be pointed
+ * elsewhere; a record still naming the old target would, once the link is removed, make a live store look orphaned.
+ */
+function refreshPhysicalRoot(metaPath, root) {
+  try {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    const physicalRoot = physicalPath(root);
+    if (meta.physicalRoot === physicalRoot || !existsSync(root)) return;
+    writeFileSync(metaPath, JSON.stringify({ ...meta, physicalRoot }));
+  } catch {
+    // The record names the project for dashboards; a store works without it.
+  }
 }
 
 /** `path` with symlinks, junctions and Windows 8.3 short names resolved; as given when it cannot be resolved. */

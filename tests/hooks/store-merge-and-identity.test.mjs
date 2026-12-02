@@ -206,4 +206,36 @@ describe('a store is only adopted by its own repository', () => {
     expect(readFileSync(join(store, 'wiki', 'graph.jsonl'), 'utf8')).toContain('file:kept');
     expect(existsSync(join(cloneStore, 'wiki', 'graph.jsonl'))).toBe(false);
   });
+
+  test('a link pointed at another checkout keeps the record on the repository it now opens', () => {
+    const init = (dir) => {
+      mkdirSync(dir, { recursive: true });
+      const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'a.txt'), 'a');
+      git('add', 'a.txt');
+      git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'root');
+    };
+    const first = join(work, 'first');
+    init(first);
+    const second = join(work, 'second');
+    spawnSync('git', ['clone', '-q', first, second], { encoding: 'utf8' });
+    const link = join(work, 'link');
+    const unlink = () => (process.platform === 'win32' ? rmdirSync(link) : unlinkSync(link));
+    symlinkSync(first, link, 'junction');
+    const store = projectStore(link, env);
+    mkdirSync(join(store, 'wiki'), { recursive: true });
+    writeFileSync(join(store, 'wiki', 'graph.jsonl'), '{"t":"n","id":"file:kept"}\n');
+    // The link now opens the second checkout, and the first one is deleted.
+    unlink();
+    symlinkSync(second, link, 'junction');
+    expect(projectStore(link, env)).toBe(store);
+    rmSync(first, { recursive: true, force: true });
+    // Then the link goes too: the second checkout is live, so a third clone does not take its store.
+    unlink();
+    const third = join(work, 'third');
+    spawnSync('git', ['clone', '-q', second, third], { encoding: 'utf8' });
+    expect(projectStore(third, env)).not.toBe(store);
+    expect(readFileSync(join(store, 'wiki', 'graph.jsonl'), 'utf8')).toContain('file:kept');
+  });
 });
