@@ -367,6 +367,23 @@ describe('through the Claude Code hooks', () => {
     return file ? JSON.parse(readFileSync(join(stateDir, file), 'utf8')).taskClass?.category : undefined;
   };
 
+  test('pre-tool calls and prompts share state for each Claude subagent', () => {
+    const session = 'claude-scoped-hooks';
+    const shared = { session_id: session, cwd: workspace, transcript_path: join(workspace, 'shared.jsonl') };
+    for (const [agent_id, prompt] of [['first', 'Fix the failing tests.'], ['second', 'Rewrite the entire file.']]) {
+      const payload = { ...shared, agent_id };
+      expect(run('user-prompt-submit.mjs', { ...payload, prompt }).status).toBe(0);
+      expect(run('pretooluse-router.mjs', {
+        ...payload, tool_name: 'Read', tool_input: { file_path: bigLog, limit: 1 },
+      }).status).toBe(0);
+    }
+    const states = readdirSync(stateDir).filter((name) => name.startsWith(session) && name.endsWith('.json'))
+      .map((name) => JSON.parse(readFileSync(join(stateDir, name), 'utf8')));
+    expect(states).toHaveLength(2);
+    expect(states.map((state) => state.toolCalls)).toEqual([1, 1]);
+    expect(states.map((state) => state.taskClass.category).sort()).toEqual([TaskCategory.FIX, TaskCategory.REWRITE]);
+  });
+
   test('SessionStart leaves the block to the prompt', () => {
     const out = run('session-start.mjs', { hook_event_name: 'SessionStart', cwd: workspace, session_id: `s${++seq}` }).stdout;
     expect(out).toContain('Token optimization is active');
@@ -548,6 +565,20 @@ describe('Copilot CLI: the block at SessionStart, the prompt hook only classifie
 });
 
 describe('Cline: the prompt is read against its workspace', () => {
+  test.each(['taskId', 'task_id'])('resumes the task named by %s', (field) => {
+    const taskId = 'cline-resumed-' + field;
+    const entry = join(HERE, '..', '..', 'src', 'integrations', 'cline', 'hooks', 'token-optimizer', 'session-start.mjs');
+    const result = spawnSync(process.execPath, [entry], {
+      input: JSON.stringify({ [field]: taskId, workspaceRoots: [workspace] }),
+      encoding: 'utf8',
+      env: { ...process.env, TOKEN_OPTIMIZER_MODE: 'assist', TOKEN_OPTIMIZER_STATE_DIR: stateDir,
+        TOKEN_OPTIMIZER_WIKI_DIR: stateDir, TOKEN_OPTIMIZER_SHARED_DIR: stateDir },
+    });
+    expect(result.status).toBe(0);
+    const state = JSON.parse(readFileSync(join(stateDir, taskId + '.json'), 'utf8'));
+    expect(state.contextStartedAt).toBeGreaterThan(0);
+  });
+
   test('a file named relative to workspaceRoots is sized there, not where the hook started', () => {
     const state = mkdtempSync(join(tmpdir(), 'task-cline-'));
     const elsewhere = mkdtempSync(join(tmpdir(), 'task-cline-cwd-'));

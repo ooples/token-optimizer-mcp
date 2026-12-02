@@ -1533,7 +1533,8 @@ async function runHook(clientName, event, invocation) {
       raw.session_id ??
       raw.sessionId ??
       raw.conversation_id ??
-      raw.conversationId;
+      raw.conversationId ??
+      (clientName === 'cline' ? raw.taskId ?? raw.task_id : undefined);
     let deferredToolContext = null;
     if (sessionId) {
       const scope = stateScope(
