@@ -54,9 +54,9 @@ const MIN_SCORE = 2;
 const MIN_LEAD = 1;
 
 /*
- * A HIGHER BAR WHERE A WRONG ANSWER COSTS SOMETHING. Survey and rewrite are the
- * only categories whose settings differ from UNKNOWN's (task-settings.mjs), so
- * a false survey turns output discipline off on a debugging session. On 1,063
+ * A HIGHER BAR WHERE A WRONG ANSWER COSTS SOMETHING. Survey's row once turned
+ * output discipline off (task-settings.mjs; only rewrite differs now), so a
+ * false survey changed a debugging session's settings. On 1,063
  * real prompts labelled by two judge models (2026-11-16), survey at the plain
  * bar fired on 122 fix/build prompts: precision 0.15. Every other category
  * runs UNKNOWN's settings, so for them a weak guess is free.
@@ -164,8 +164,18 @@ function namedPaths(text) {
   return [...found].filter((p) => /\.[A-Za-z0-9]{1,8}$/.test(p) && !/\s/.test(p));
 }
 
+/*
+ * A path that starts with two separators names another machine (\\host\share,
+ * //host/share) or a Windows device namespace (\\?\, \\.\). Text a user pasted
+ * chooses these paths, and a stat of a UNC path opens an SMB session, which sends
+ * the user's NTLM credentials to that host and can block the hook for seconds.
+ * Size is only weak evidence, so such paths are never looked at.
+ */
+const REMOTE_OR_DEVICE = /^[\\/]{2}/;
+
 function sizeOf(path, cwd) {
   try {
+    if (REMOTE_OR_DEVICE.test(path)) return -1;
     const full = isAbsolute(path) || !cwd ? path : join(cwd, path);
     // A path carrying U+10FFFF aborts libuv instead of throwing (paths.mjs),
     // and this runs on whatever path a prompt or a tool call names.
@@ -247,7 +257,7 @@ export function categoryFromToolCall(call, { cwd } = {}) {
     const out = typeof call.tool_response === 'string'
       ? call.tool_response
       : JSON.stringify(call.tool_response || '');
-    if (TEST_COMMAND.test(command) && /\b(?:FAILED|FAIL|failures?=|[1-9]\d* failed|AssertionError)\b/.test(out.slice(0, 20000)))
+    if (TEST_COMMAND.test(command) && /\b(?:FAILED|FAIL|failures?=[1-9]\d*|[1-9]\d* failed|AssertionError)\b/.test(out.slice(0, 20000)))
       return TaskCategory.FIX;
   }
   return null;

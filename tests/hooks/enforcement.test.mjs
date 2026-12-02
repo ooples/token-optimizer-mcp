@@ -42,6 +42,16 @@ const ISOLATED_GRAPH = mkdtempSync(join(tmpdir(), 'enforcement-graph-'));
  */
 const ISOLATED_UCR = mkdtempSync(join(tmpdir(), 'enforcement-ucr-'));
 
+/**
+ * ISOLATED SESSION STATE. The default state directory is one shared folder in
+ * the temp dir, and these cases use fixed session ids (bash-3, advise-1). A
+ * second run of this suite -- another checkout, another worker -- wrote and
+ * read the same files at the same time, so whether a call was a first read or
+ * a repeat depended on that other run: "cat of a SMALL file is untouched"
+ * failed intermittently only while two suites overlapped.
+ */
+const ISOLATED_STATE = mkdtempSync(join(tmpdir(), 'enforcement-state-'));
+
 let workspace;
 let big;
 let small;
@@ -57,7 +67,10 @@ beforeAll(() => {
   writeFileSync(small, 'x'.repeat(2_000));
 });
 
-afterAll(() => rmSync(workspace, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(workspace, { recursive: true, force: true });
+  rmSync(ISOLATED_STATE, { recursive: true, force: true });
+});
 
 /**
  * Runs the router with a payload and returns the parsed decision.
@@ -115,6 +128,7 @@ function run(payload, env = {}) {
       TOKEN_OPTIMIZER_WIKI_DIR: ISOLATED_GRAPH,
       TOKEN_OPTIMIZER_SHARED_DIR: ISOLATED_GRAPH,
       TOKEN_OPTIMIZER_UCR_DIR: ISOLATED_UCR,
+      TOKEN_OPTIMIZER_STATE_DIR: ISOLATED_STATE,
       ...env,
     },
   });
