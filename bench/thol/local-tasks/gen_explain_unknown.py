@@ -116,7 +116,7 @@ def explain_truth():
     return {"Q1": "25", "Q2": "4", "Q3": "cancelled", "Q4": "job-alpha"}
 
 
-BILLING = '''"""Monthly billing totals."""
+TOTALS_MODULE = '''"""Monthly billing totals."""
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -208,7 +208,7 @@ def generate(out: Path, truth_dir: Path):
     root = out / "unknown-totals-py"
     truth = truth_dir / "code-unknown-totals-py.json"
     if not (root.exists() and truth.exists()):
-        write(root / "billing.py", BILLING)
+        write(root / "billing.py", TOTALS_MODULE)
         write(root / "report.py", REPORT)
         write(root / "data" / "entries.csv",
               "date,hours,rate\n" + "".join(f"{d},{h},{r}\n" for d, h, r in ENTRIES))

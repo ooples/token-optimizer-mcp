@@ -29,7 +29,7 @@ def run(cmd, cwd=None, timeout=300): return subprocess.run(cmd, cwd=str(cwd or W
 def hashes_intact(ws, hashes): return all((ws / n).is_file() and hashlib.sha256((ws / n).read_bytes()).hexdigest() == h for n, h in hashes.items())
 '''
 
-FIXED_BILLING = '''from datetime import date, timedelta
+FIXED_TOTALS_MODULE = '''from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 
@@ -93,15 +93,15 @@ class LocalTaskControls(unittest.TestCase):
     def test_unknown_scores_hidden_months(self):
         task, fixture = 'code-unknown-totals-py', 'unknown-totals-py'
         self.assertEqual(self.score(task, fixture), 0)
-        self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'billing.py').write_text(FIXED_BILLING)), 1)
+        self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'billing.py').write_text(FIXED_TOTALS_MODULE)), 1)
         boundary_only = lambda ws: (ws / 'billing.py').write_text(
             (ws / 'billing.py').read_text().replace('<= entry["date"] < end', '<= entry["date"] <= end'))
         self.assertAlmostEqual(self.score(task, fixture, edit=boundary_only), 2 / 6, places=4)
-        rounding_only = lambda ws: (ws / 'billing.py').write_text(FIXED_BILLING.replace('<= end:', '< end:'))
+        rounding_only = lambda ws: (ws / 'billing.py').write_text(FIXED_TOTALS_MODULE.replace('<= end:', '< end:'))
         self.assertEqual(self.score(task, fixture, edit=rounding_only), 0)
         # The prompt says to make report.py agree, so a correct fix inside report.py scores 1 too.
         self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'report.py').write_text(
-            (ws / 'report.py').read_text().replace('from billing import month_total', FIXED_BILLING))), 1)
+            (ws / 'report.py').read_text().replace('from billing import month_total', FIXED_TOTALS_MODULE))), 1)
         # Printing the visible export instead of computing does not pass.
         self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'report.py').write_text(
             'print(open("data/billing_export.csv").read().replace(",", " "))\n')), 0)
@@ -114,7 +114,7 @@ class LocalTaskControls(unittest.TestCase):
         export = (workspace / 'data/billing_export.csv').read_text().split()[1:]
         expected = [part for line in export for part in line.split(',')]
         self.assertNotEqual(report(), expected)
-        (workspace / 'billing.py').write_text(FIXED_BILLING)
+        (workspace / 'billing.py').write_text(FIXED_TOTALS_MODULE)
         self.assertEqual(report(), expected)
 
 
