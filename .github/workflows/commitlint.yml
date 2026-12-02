@@ -40,16 +40,31 @@ jobs:
       - name: Validate PR commits
         if: github.event_name == 'pull_request'
         id: commitlint
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          # The range starts at the merge base with the base branch as it is now. The event's base.sha can lag the
+          # base branch (GitHub refreshes it only on some events), and a PR whose base moved by merge would then lint
+          # the base's own commits as if they were the PR's.
+          git fetch --quiet origin "+refs/heads/$BASE_REF:refs/remotes/origin/$BASE_REF"
+          BASE_SHA=$(git merge-base "origin/$BASE_REF" "$HEAD_SHA")
           echo "::group::Debug Information"
-          echo "Base SHA: ${{ github.event.pull_request.base.sha }}"
-          echo "Head SHA: ${{ github.event.pull_request.head.sha }}"
-          git log --oneline ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+          echo "Base: $BASE_REF at merge base $BASE_SHA"
+          echo "Head SHA: $HEAD_SHA"
+          git log --oneline "$BASE_SHA..$HEAD_SHA"
           echo "::endgroup::"
 
+          # Merge commits are skipped: branches take master by merge (never rebase), and a merge's header names the
+          # merge, not the change. commitlint's default ignores cover only git's stock "Merge branch ..." wording,
+          # so a merge with any other message failed the whole PR. Every non-merge commit is still linted.
           echo "::group::Running commitlint"
-          npx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }} --verbose
+          status=0
+          for sha in $(git rev-list --no-merges --reverse "$BASE_SHA..$HEAD_SHA"); do
+            git log -1 --format=%B "$sha" | npx commitlint --verbose || status=1
+          done
           echo "::endgroup::"
+          exit $status
 
       - name: Comment on PR with commit format guide
         # Fork PRs get a read-only token under pull_request, so commenting is

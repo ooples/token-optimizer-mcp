@@ -1269,6 +1269,15 @@ describe('what a cut hands back is still a value', () => {
       expect(() => JSON.parse(section.lines.join(''))).not.toThrow();
   });
 
+  test('a partial JavaScript array preserves the original source and its comma', () => {
+    const lines = ['[', ...Array.from({ length: 2500 }, () => '1234,'), '];'];
+    const body = JSON.stringify({ content: lines.join('\n'), metadata: { truncated: true } });
+    const out = disclose(dir, body, { ...remainderStore() });
+    const preview = out.kept.find((section) => section.partial && section.kind !== 'field');
+    expect(preview.lines).toEqual(lines.slice(0, preview.lines.length));
+    expect(preview.lines.at(-1)).toBe('1234,');
+  });
+
   test('a cut that is not JSON is handed back exactly as it was', () => {
     // A log has no containers to close, and closing it would corrupt it. Every
     // line of the cut is the body's own line, not one with a closer appended or

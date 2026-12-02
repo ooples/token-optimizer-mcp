@@ -9,18 +9,22 @@
  */
 
 import { afterAll, describe, expect, test } from '@jest/globals';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  BLOCK_END,
   belongsTo,
   capabilityOfCall,
   codexSessionUsage,
   configPath,
   isTrusted,
   parseConfig,
+  renderBlock,
   restoreCodex,
   runCodexFold,
+  scheduleCodexFold,
   writeCodexConfig,
 } from '../../src/hooks-core/codexprune.mjs';
 
@@ -155,12 +159,12 @@ describe('the decision', () => {
     rollout(ctx.sessions, 's1', ctx.root, { items: [{ type: 'ImageView', path: 'file:///a.png' }] });
     rollout(ctx.sessions, 's2', ctx.root);
     const summary = fold(ctx);
-    expect(summary.applied).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
+    expect(summary.applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
     const text = readFileSync(configPath(ctx.root), 'utf8');
     expect(text).toMatch(/^# >>> token-optimizer/);
     expect(text).toContain('features.multi_agent = false\nagents.enabled = false\n');
     expect(text).toContain('features.tool_suggest = false\n');
-    expect(text).toContain('features.apps = false\n');
+    expect(text).not.toContain('features.apps');
     expect(text).toContain('features.sleep_tool = false\n');
     expect(text).not.toContain('view_image');
     expect(readFileSync(join(ctx.root, '.git', 'info', 'exclude'), 'utf8')).toContain('.codex/config.toml');
@@ -184,7 +188,7 @@ describe('the decision', () => {
     const ctx = setup();
     rollout(ctx.sessions, 's1', ctx.root, { items: [IMAGE] });
     rollout(ctx.sessions, 's2', ctx.root);
-    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
+    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
     rollout(ctx.sessions, 's3', ctx.root, { prompts: 1, said: 'spawn sub-agents to do these in parallel' });
     const after = fold(ctx);
     expect(after.applied).not.toContain('multi_agent');
@@ -215,6 +219,123 @@ describe('the decision', () => {
 });
 
 describe('the config file', () => {
+  test.each(['off', 'propose', 'auto'])('repairs only the old managed apps line in %s mode without saved state', (mode) => {
+    const ctx = setup();
+    const path = configPath(ctx.root);
+    mkdirSync(join(ctx.root, '.codex'));
+    const user = '# personal config\r\nmodel = "x"\r\n';
+    writeFileSync(path, renderBlock(['apps', 'sleep_tool'], '\r\n') + '\r\n' + user);
+    const env = { TOKEN_OPTIMIZER_TOOLPRUNE: mode, CODEX_HOME: ctx.home };
+    const run = mode === 'off'
+      ? () => scheduleCodexFold({ dir: ctx.dir, root: ctx.root, env })
+      : () => fold(ctx, { env });
+    run();
+    const expected = renderBlock(['sleep_tool'], '\r\n') + '\r\n' + user;
+    expect(readFileSync(path, 'utf8')).toBe(expected);
+    run();
+    expect(readFileSync(path, 'utf8')).toBe(expected);
+  });
+
+  test('a legacy apps-only block disappears while an explicit user policy survives', () => {
+    const ctx = setup();
+    const path = configPath(ctx.root);
+    mkdirSync(join(ctx.root, '.codex'));
+    const user = 'features.apps = false\n';
+    writeFileSync(path, renderBlock(['apps']) + '\n' + user);
+    fold(ctx);
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test.each(['auto', 'propose', 'off'])('a user features table wins against a mixed legacy block in %s mode', (mode) => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '[features]\napps = false\n';
+    writeFileSync(path, renderBlock(['apps', 'multi_agent']) + '\n' + user);
+    fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE: mode } });
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test('an empty ledger still honors explicit keep settings', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['apps', 'sleep_tool', 'tool_suggest']));
+    fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE_KEEP: 'sleep_tool' } });
+    expect(readFileSync(path, 'utf8')).toBe(renderBlock(['tool_suggest']));
+  });
+
+  test('repairs a conflicting fragment of a manually edited legacy block', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '[features]\napps = true\n';
+    const block = renderBlock(['multi_agent', 'apps']).replace('agents.enabled = false\n', '# my note\n');
+    writeFileSync(path, block + '\n' + user);
+    fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE: 'propose' } });
+    const result = readFileSync(path, 'utf8');
+    expect(result).not.toContain('features.multi_agent = false');
+    expect(result).not.toContain('features.apps = false');
+    expect(result).toContain('# my note\n');
+    expect(result.endsWith(user)).toBe(true);
+  });
+
+  test('adding a capability keeps hand-written lines inside the block', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '# mine\nmodel = "o3"\n';
+    const block = renderBlock(['sleep_tool']).replace(BLOCK_END, 'features.apps = false # manual policy\n# keep me\n' + BLOCK_END);
+    writeFileSync(path, block + '\n' + user);
+    const written = writeCodexConfig(ctx.root, ['sleep_tool', 'multi_agent'], { home: ctx.home, checkTracked: () => false });
+    expect(written.ok).toBe(true);
+    expect(written.added).toEqual(['multi_agent']);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('features.apps = false # manual policy\n# keep me\n');
+    expect(parseConfig(text).owned.sort()).toEqual(['multi_agent', 'sleep_tool']);
+    expect(text.endsWith('\n' + user)).toBe(true);
+  });
+
+  test('an explicit restore clears what is left of a hand-edited capability', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '# mine\nmodel = "o3"\n';
+    // The user deleted only agents.enabled; features.multi_agent = false still switches it off.
+    writeFileSync(path, renderBlock(['multi_agent', 'sleep_tool']).replace('agents.enabled = false\n', '') + '\n' + user);
+    expect(parseConfig(readFileSync(path, 'utf8')).partial).toEqual(['multi_agent']);
+    const result = restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home, ids: ['multi_agent'] });
+    expect(result).toEqual({ ok: true, restored: ['multi_agent'] });
+    const text = readFileSync(path, 'utf8');
+    expect(text).not.toContain('features.multi_agent = false');
+    expect(parseConfig(text).owned).toEqual(['sleep_tool']);
+    expect(text.endsWith(user)).toBe(true);
+  });
+
+  test('restore-all clears a hand-edited capability as well as the owned ones', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = '# mine\n';
+    writeFileSync(path, renderBlock(['multi_agent', 'sleep_tool']).replace('agents.enabled = false\n', '') + '\n' + user);
+    const result = restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home });
+    expect(result.ok).toBe(true);
+    expect([...result.restored].sort()).toEqual(['multi_agent', 'sleep_tool']);
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test('a manual restore removes tracked overrides even when the ledger is missing', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['sleep_tool']));
+    execFileSync('git', ['init', '-q'], { cwd: ctx.root });
+    execFileSync('git', ['add', '-f', '.codex/config.toml'], { cwd: ctx.root });
+    const result = restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home });
+    expect(result).toEqual({ ok: true, restored: ['sleep_tool'] });
+    expect(readFileSync(path, 'utf8')).toBe('');
+  });
+
   test('the user’s text survives a write and a restore byte for byte, CRLF included', () => {
     const ctx = setup();
     const original = '# mine\r\n[shell_environment_policy]\r\ninherit = "core"\r\n';
@@ -246,6 +367,76 @@ describe('the config file', () => {
     const repaired = writeCodexConfig(ctx.root, ['multi_agent'], { home: ctx.home, checkTracked: () => false });
     expect(repaired.removed).toEqual(['multi_agent']);
     expect(readFileSync(configPath(ctx.root), 'utf8')).not.toContain('features.multi_agent');
+  });
+
+  test('a generated-looking line inside a hand-written multiline string is not an assignment', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const note = 'notes = """\nfeatures.apps = false\n"""\n';
+    writeFileSync(path, renderBlock(['sleep_tool']).replace(BLOCK_END, note + BLOCK_END));
+    expect(parseConfig(readFileSync(path, 'utf8')).owned).toEqual(['sleep_tool']);
+    const written = writeCodexConfig(ctx.root, [], { home: ctx.home, checkTracked: () => false });
+    expect(written.removed).toEqual(['sleep_tool']);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain(note);
+    expect(text).not.toContain('features.sleep_tool = false');
+  });
+
+  test('adding a capability keeps what is left of a hand-edited one it does not touch', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['multi_agent']).replace('agents.enabled = false\n', ''));
+    const written = writeCodexConfig(ctx.root, ['sleep_tool'], { home: ctx.home, checkTracked: () => false });
+    expect(written.added).toEqual(['sleep_tool']);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('features.multi_agent = false\n');
+    expect(parseConfig(text).partial).toEqual(['multi_agent']);
+  });
+
+  test('a key set by hand inside the block is not written a second time', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['multi_agent']).replace(BLOCK_END, 'features.sleep_tool = true # policy\n' + BLOCK_END));
+    const written = writeCodexConfig(ctx.root, ['multi_agent', 'sleep_tool', 'tool_suggest'], {
+      home: ctx.home,
+      checkTracked: () => false,
+    });
+    expect(written.skipped).toEqual(['sleep_tool']);
+    expect(written.added).toEqual(['tool_suggest']);
+    expect(written.reason).toContain('features.sleep_tool');
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('features.sleep_tool = true # policy\n');
+    expect(text).not.toContain('features.sleep_tool = false');
+  });
+
+  test.each(['auto', 'propose', 'off'])('a tracked config still loses the legacy apps override in %s mode', (mode) => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = 'model = "x"\n';
+    writeFileSync(path, renderBlock(['apps']) + '\n' + user);
+    rollout(ctx.sessions, 't1', ctx.root, { items: [IMAGE] });
+    rollout(ctx.sessions, 't2', ctx.root);
+    const env = { TOKEN_OPTIMIZER_TOOLPRUNE: mode, CODEX_HOME: ctx.home };
+    if (mode === 'off') scheduleCodexFold({ dir: ctx.dir, root: ctx.root, env, checkTracked: () => true });
+    else fold(ctx, { env, checkTracked: () => true });
+    // The override is gone, and the capabilities the fold wanted to add were not written to the team's file.
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test('the ledger forgets what the file no longer switches off after an interrupted repair', () => {
+    const ctx = setup();
+    rollout(ctx.sessions, 'r1', ctx.root, { items: [IMAGE] });
+    rollout(ctx.sessions, 'r2', ctx.root);
+    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
+    // A repair took multi_agent out of the file, but its ledger save failed.
+    writeFileSync(configPath(ctx.root), renderBlock(['tool_suggest', 'sleep_tool']));
+    const after = fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE: 'propose' } });
+    expect(after.applied).toEqual(['tool_suggest', 'sleep_tool']);
+    expect(after.pending).toContain('multi_agent');
   });
 
   test('a config tracked by git is the team’s and is left alone', () => {
@@ -280,8 +471,8 @@ describe('the config file', () => {
     const ctx = setup();
     rollout(ctx.sessions, 's1', ctx.root, { items: [IMAGE] });
     rollout(ctx.sessions, 's2', ctx.root);
-    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
-    expect(restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home }).restored).toEqual(['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']);
+    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
+    expect(restoreCodex({ dir: ctx.dir, root: ctx.root, home: ctx.home }).restored).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
     rollout(ctx.sessions, 's3', ctx.root);
     const again = fold(ctx).applied;
     for (const id of ['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']) expect(again).not.toContain(id);
