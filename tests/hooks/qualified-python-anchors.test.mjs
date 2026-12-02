@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { extractSymbols, resolveSymbol } from '../../src/hooks-core/symbols.mjs';
 import { writeHarvested } from '../../src/hooks-core/harvest-write.mjs';
 import { load, nodeId } from '../../src/hooks-core/wiki.mjs';
-import { checkAnchor, invalidateChangedAnchors, invalidateOnWrite } from '../../src/hooks-core/staleness.mjs';
+import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite } from '../../src/hooks-core/staleness.mjs';
+import { create } from '../../src/hooks-core/curate.mjs';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
 
 let workspace;
@@ -59,6 +60,44 @@ test('nested classes, async methods and tab indentation resolve exact lexical sc
   const source = 'class Outer:\n\tclass Inner:\n\t\tasync def load(self):\n\t\t\treturn 3\n';
   expect(resolveSymbol(file, source, 'Outer.Inner.load')).toMatchObject({ name: 'Outer.Inner.load', line: 3 });
   expect(resolveSymbol(file, source, 'Outer.load')).toBeNull();
+});
+
+test('async defs leave legacy names, ordinals and spans exactly as stored graphs know them', () => {
+  const source = 'class A:\n    async def handle(self):\n        return 1\nclass B:\n    def handle(self):\n        return 2\n';
+  expect(extractSymbols(file, source).map((s) => s.name)).toEqual(['A', 'B', 'handle']);
+  expect(resolveSymbol(file, source, 'handle')).toMatchObject({ line: 5 });
+  const before = 'def a():\n    return 1\nasync def b():\n    return 2\n';
+  expect(resolveSymbol(file, before, 'a')).toMatchObject({ line: 1, endLine: 5 });
+  expect(resolveSymbol(file, source, 'A.handle')).toMatchObject({ line: 2, endLine: 3 });
+});
+
+test('a function scope qualifies as name.<locals>, never as a class', () => {
+  const source = 'def Money():\n    def from_float(v):\n        return v\n    return from_float\n';
+  expect(resolveSymbol(file, source, 'Money.from_float')).toBeNull();
+  expect(resolveSymbol(file, source, 'Money.<locals>.from_float')).toMatchObject({ line: 2, endLine: 3 });
+});
+
+test('a qualified alias is no caller of its own plain name', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  writeHarvested(graph, [finding('Money.from_float')], { projectRoot: workspace });
+  const alias = nodeId('symbol', `${canonicalPath(file)}#Money.from_float`);
+  expect(load(graph).edges.filter((e) => e.from === alias && e.edge === 'calls')).toEqual([]);
+});
+
+test('a re-index that names no qualified symbol still refreshes the tracked ones', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  writeHarvested(graph, [finding('Money.from_float')], { projectRoot: workspace });
+  const id = nodeId('symbol', `${canonicalPath(file)}#Money.from_float`);
+  const changed = 'class Money:\n    def from_float(cls, v):\n        return round(v)\n';
+  writeFileSync(file, changed);
+  indexFile(graph, file, changed);
+  expect(checkAnchor(load(graph).nodes.get(id))).toEqual({ fresh: true });
+});
+
+test('a hand-curated qualified anchor is accepted like a harvested one', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  const created = create(graph, { claim: 'Conversion rounds.', anchors: [`${file}#Money.from_float`] });
+  expect(created).not.toBeNull();
 });
 
 test('moving a method to another class invalidates its old qualified anchor', () => {

@@ -178,7 +178,12 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
     snapshot,
   });
 
-  const symbols = extractSymbols(path, source, requestedSymbols);
+  // Qualified anchors the graph already tracks are re-indexed with the rest, so
+  // every re-index (capture, seed, curate) keeps them as fresh as plain names.
+  const requested = languageOf(path) === 'py'
+    ? [...new Set([...requestedSymbols, ...trackedQualifiedNames(load(dir), path)])]
+    : requestedSymbols;
+  const symbols = extractSymbols(path, source, requested);
   for (const symbol of symbols) {
     const body = spanText(source, symbol);
     const symbolNode = putNode(dir, {
@@ -198,7 +203,9 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
   }
 
   linkImports(dir, path, source, fileNode);
-  linkCalls(dir, path, source, symbols);
+  // A qualified alias repeats a declaration's span: as a caller it would "call"
+  // its own plain name. Call edges stay between the declarations themselves.
+  linkCalls(dir, path, source, symbols.filter((symbol) => !symbol.qualified));
   return fileNode;
 }
 

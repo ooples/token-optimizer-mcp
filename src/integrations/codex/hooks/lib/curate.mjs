@@ -356,7 +356,7 @@ export function create(dir, { claim, anchors, type = 'finding', confidence = 0.9
     const path = canonicalPath(rawPath);
     // Indexing creates the file node and its symbols with their hashes and
     // snapshots, which is what makes the claim checkable later.
-    indexFile(dir, path);
+    indexFile(dir, path, undefined, { requestedSymbols: symbol ? [symbol] : [] });
     const target = symbol ? nodeId('symbol', symbolKey(path, symbol)) : nodeId('file', path);
     if (loadGraph(dir).nodes.has(target)) resolved.push(target);
   }

@@ -36,7 +36,7 @@ const PATTERNS = {
     /^\s{2,}(?:public\s+|private\s+|protected\s+|static\s+|async\s+|\*)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{/,
   ],
   py: [
-    /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/,
+    /^\s*def\s+([A-Za-z_]\w*)/,
     /^\s*class\s+([A-Za-z_]\w*)/,
   ],
   go: [
@@ -313,12 +313,20 @@ export function resolveSymbol(path, text, name, symbols = extractSymbols(path, t
   return qualifiedPythonSymbols(String(text).split('\n'), symbols, new Set([name]))[0] ?? null;
 }
 
+/*
+ * A declaration at the start of a logical statement. Found here rather than
+ * taken from the legacy list: that list has no `async def` (adding it would
+ * renumber stored `name~N` keys and shorten stored spans), and its pattern
+ * also fires on declaration-like lines inside strings.
+ */
+const PY_DECLARATION = /^[\t ]*(?:async[\t ]+)?(def|class)[\t ]+([A-Za-z_]\w*)/;
+
 // Resolve every requested alias in one pass over logical statements, including its decorators.
+// Names follow Python's __qualname__: a function's own scope is `name.<locals>`.
 function qualifiedPythonSymbols(lines, symbols, names) {
   const scopes = [];
   const matches = new Map();
   let decorator = null;
-  const declarations = new Map(symbols.filter((s) => !s.name.includes('.')).map((s) => [s.line, s]));
   for (const { line, indent } of pythonStatements(lines)) {
     while (scopes.length && scopes.at(-1).indent >= indent) {
       const ended = scopes.pop();
@@ -330,15 +338,17 @@ function qualifiedPythonSymbols(lines, symbols, names) {
     }
     const startLine = decorator?.indent === indent ? decorator.line : line;
     decorator = null;
-    const symbol = declarations.get(line);
-    if (!symbol) continue;
-    const baseName = symbol.name.replace(/~\d+$/, '');
+    const declaration = lines[line - 1].match(PY_DECLARATION);
+    if (!declaration) continue;
+    const [, kind, baseName] = declaration;
     const qualified = [...scopes.map((s) => s.name), baseName].join('.');
     // Raw declaration spans can stop at declaration-like text inside strings.
     // A qualified span ends at a logical dedent or the end of the file.
-    const match = names.has(qualified) ? { ...symbol, name: qualified, startLine, endLine: lines.length } : null;
+    const match = names.has(qualified)
+      ? { name: qualified, line, startLine, endLine: lines.length, indent, qualified: true }
+      : null;
     if (match) matches.set(qualified, matches.has(qualified) ? null : match);
-    scopes.push({ name: baseName, indent, match });
+    scopes.push({ name: kind === 'def' ? `${baseName}.<locals>` : baseName, indent, match });
   }
   // Moving a method to EOF must not change its hash solely by adding the
   // file's trailing blank line. Keep legacy span semantics unchanged.
