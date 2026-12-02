@@ -5,12 +5,20 @@ import { once } from 'node:events';
 
 /**
  * One route window per jest worker, so a parallel run cannot have two supervisors deriving from
- * the same thousand ports. 18000 upward leaves the 17000 default to production, and the top
- * worker stays below 31768 -- the window has to END beneath the 32768 ephemeral floor.
+ * the same thousand ports. 18000 upward leaves the 17000 default to production, and every window
+ * has to END beneath the 32768 ephemeral floor: that leaves ROUTE_WINDOWS of them. maxWorkers is
+ * '50%', so a runner with more cores than that has workers share a window (wrapping by worker id);
+ * freeSavedRoutePort probes each port, so a shared window costs a retry, never a port above 65535.
  */
 const ROUTE_WINDOW_SIZE = 1000;
+const ROUTE_WINDOW_FLOOR = 18000;
+const ROUTE_WINDOWS = Math.floor(
+  (32768 - ROUTE_WINDOW_FLOOR) / ROUTE_WINDOW_SIZE
+);
 const ROUTE_BASE_FOR_WORKER =
-  18000 + (Number(process.env.JEST_WORKER_ID || '1') - 1) * ROUTE_WINDOW_SIZE;
+  ROUTE_WINDOW_FLOOR +
+  ((Number(process.env.JEST_WORKER_ID || '1') - 1) % ROUTE_WINDOWS) *
+    ROUTE_WINDOW_SIZE;
 import {
   mkdtempSync,
   writeFileSync,
@@ -126,7 +134,8 @@ async function freeSavedRoutePort(clientIndex) {
     try {
       await listen(probe, port);
     } catch (error) {
-      if (error.code === 'EADDRINUSE') continue;
+      // Windows reports an exclusively held or reserved port as EACCES rather than EADDRINUSE.
+      if (error.code === 'EADDRINUSE' || error.code === 'EACCES') continue;
       throw error;
     }
     await close(probe);
@@ -236,7 +245,16 @@ describe('a connected MCP session survives a dead background proxy', () => {
         // A persisted route must keep the same port across supervisor restarts.
         // A released ephemeral port can be reused for the control listener
         // before the route is restored. Probe only the worker's reserved window.
-        const savedRoutePort = await freeSavedRoutePort(clientIndex);
+        let savedRoutePort;
+        try {
+          savedRoutePort = await freeSavedRoutePort(clientIndex);
+        } catch (error) {
+          // Nothing below has started yet, so the cleanup in the finally never runs: release the
+          // upstream listener (it would keep jest from exiting) and the temp home here.
+          await close(upstream);
+          await removeHome(home);
+          throw error;
+        }
         writeFileSync(
           join(home, 'proxy-supervisor.json'),
           JSON.stringify({
