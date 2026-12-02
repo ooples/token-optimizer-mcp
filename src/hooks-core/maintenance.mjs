@@ -36,6 +36,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   statSync,
   renameSync,
   unlinkSync,
@@ -273,7 +274,9 @@ function newStoreDir(root, env) {
   const dir = movedStoreDir(id, env);
   const meta = join(controlDir(id, env), 'meta.json');
   try {
-    if (!existsSync(meta)) {
+    if (existsSync(meta)) {
+      refreshPhysicalRoot(meta, root);
+    } else {
       // Writable first: where the record cannot be kept (a sandbox that may
       // not write the home directory), every hook call would otherwise spawn
       // git again, since the missing record is what triggers this.
@@ -291,7 +294,13 @@ function newStoreDir(root, env) {
       // the second overwrite the first's record (and an adoption it recorded).
       writeFileSync(
         meta,
-        JSON.stringify({ root: canonicalPath(root), storeId: id, rootCommit, createdAt: new Date().toISOString() }),
+        JSON.stringify({
+          root: canonicalPath(root),
+          physicalRoot: physicalPath(root),
+          storeId: id,
+          rootCommit,
+          createdAt: new Date().toISOString(),
+        }),
         { flag: 'wx' }
       );
     }
@@ -301,8 +310,58 @@ function newStoreDir(root, env) {
   return dir;
 }
 
-/** The repository's first commit, or null when it is not a git repository. */
-function repositoryRootCommit(root) {
+/**
+ * Keep the record's identity on the repository the project opens now. A link it is opened through can be pointed
+ * elsewhere; a record still naming the old target would, once the link is removed, make a live store look orphaned,
+ * and one still naming the old repository's first commit would hand the store to that repository's clones.
+ */
+function refreshPhysicalRoot(metaPath, root) {
+  try {
+    const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
+    // Only a resolved location replaces the recorded one: a link missing for a moment must not write its own
+    // spelling over the repository's.
+    const physicalRoot = canonicalPath(realpathSync.native(root));
+    if (meta.physicalRoot === physicalRoot && !meta.rootCommitPending) return;
+    // The target changed (or an earlier lookup went unanswered), so the repository may have too: both identity fields
+    // are written together. Git runs in the resolved directory, not through the link, so a link retargeted meanwhile
+    // cannot pair one target's path with another's commit.
+    const rootCommit = repositoryRootCommit(physicalRoot, TRANSIENT);
+    if (rootCommit === TRANSIENT) {
+      // Git could not answer (a timeout, git missing): nothing is confirmed, so the lookup stays pending and every
+      // call asks again until it is answered, whatever the link points at by then. A first refresh keeps its commit;
+      // after a retarget the old target's commit no longer names this repository and is dropped.
+      const retargeted = Boolean(meta.physicalRoot) && meta.physicalRoot !== physicalRoot;
+      if (!meta.rootCommitPending || (retargeted && meta.rootCommit))
+        writeFileSync(
+          metaPath,
+          JSON.stringify({ ...meta, rootCommit: retargeted ? null : meta.rootCommit, rootCommitPending: true })
+        );
+      return;
+    }
+    const { rootCommitPending: _answered, ...settled } = meta;
+    writeFileSync(metaPath, JSON.stringify({ ...settled, physicalRoot, rootCommit }));
+  } catch {
+    // The record names the project for dashboards; a store works without it.
+  }
+}
+
+/** `path` with symlinks, junctions and Windows 8.3 short names resolved; as given when it cannot be resolved. */
+function physicalPath(path) {
+  try {
+    return canonicalPath(realpathSync.native(path));
+  } catch {
+    return canonicalPath(path);
+  }
+}
+
+/** A lookup git could not answer, as opposed to one it answered with "not a repository". */
+const TRANSIENT = Symbol('transient');
+
+/**
+ * The repository's first commit, or null when it is not a git repository. A failure git did not answer with an exit
+ * status (a timeout, a missing git) is reported as `onTransient`, null unless the caller asks to tell the two apart.
+ */
+function repositoryRootCommit(root, onTransient = null) {
   try {
     // THE REPOSITORY'S OWN TOP LEVEL ONLY (review). From a subdirectory -- or
     // a project inside a dotfiles repository around the home directory -- git
@@ -315,8 +374,10 @@ function repositoryRootCommit(root) {
       stdio: ['ignore', 'pipe', 'ignore'],
       windowsHide: true,
     }).trim();
+    // Compared physically: git reports the long, symlink-resolved path, while the root may be spelled through a
+    // Windows 8.3 short name (C:\Users\RUNNER~1, as os.tmpdir() can give) or through a symlink.
     const fold = (p) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
-    if (!top || fold(canonicalPath(top)) !== fold(canonicalPath(root))) return null;
+    if (!top || fold(physicalPath(top)) !== fold(physicalPath(root))) return null;
     const out = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], {
       cwd: root,
       encoding: 'utf8',
@@ -328,8 +389,10 @@ function repositoryRootCommit(root) {
     // smallest, so every clone agrees on it.
     const roots = out.split(/\s+/).filter((h) => /^[0-9a-f]{40,64}$/.test(h)).sort();
     return roots[0] ?? null;
-  } catch {
-    return null;
+  } catch (error) {
+    // git exits with a status for a directory that is not a repository or has no commit yet; a timeout kills it (a
+    // signal, no status) and a missing git fails to spawn.
+    return typeof error?.status === 'number' ? null : onTransient;
   }
 }
 
@@ -355,15 +418,24 @@ function adoptOrphanedStore(id, root, rootCommit, env) {
     // unmounted share also "does not exist"; adopting its store would take it
     // from that repository the next time the drive is back. Only a root whose
     // parent directory is present and which itself is not, was moved or deleted.
-    if (meta.rootCommit !== rootCommit || !meta.root || existsSync(meta.root) || !existsSync(dirname(meta.root)))
-      continue;
+    // A root opened through a symlink is judged by where the repository is: the
+    // link going away leaves a live repository, whose store stays its own.
+    if (meta.rootCommit !== rootCommit || !meta.root) continue;
+    const physical = meta.physicalRoot ?? meta.root;
+    if (existsSync(meta.root) || existsSync(physical) || !existsSync(dirname(physical))) continue;
     // A store in maintenance is never moved from under its migrator.
     if (readState(name, env).state !== NORMAL) continue;
     try {
       renameSync(join(projects, name), controlDir(id, env));
       writeFileSync(
         join(controlDir(id, env), 'meta.json'),
-        JSON.stringify({ ...meta, root: canonicalPath(root), storeId: id, adoptedFrom: { storeId: name, root: meta.root } })
+        JSON.stringify({
+          ...meta,
+          root: canonicalPath(root),
+          physicalRoot: physicalPath(root),
+          storeId: id,
+          adoptedFrom: { storeId: name, root: meta.root },
+        })
       );
       return true;
     } catch {
