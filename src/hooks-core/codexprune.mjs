@@ -385,7 +385,11 @@ export function parseConfig(text) {
     return { user: text, owned: [], partial: [], eol, withTargets };
   }
   const block = lines.slice(begin + 1, end);
-  const entries = new Set(block.map((line) => line.trim()));
+  // Only root-level lines are assignments: a hand-written multiline string in the block may contain a line that reads
+  // like a generated key without being one.
+  const assignment = assignmentLines(block);
+  const isGeneratedLine = (line, index, keys) => assignment[index] && keys.has(line.trim());
+  const entries = new Set(block.filter((_, index) => assignment[index]).map((line) => line.trim()));
   const owned = [];
   // Capabilities with only some of their generated keys left (the rest deleted
   // by hand): not owned, but what remains still switches them off, so an
@@ -408,19 +412,50 @@ export function parseConfig(text) {
   function removeOwned(ids, partialIds = []) {
     const removedKeys = [...conflictingFragments, ...[...ids, ...partialIds].flatMap((id) => capabilityById.get(id).keys)];
     const keys = new Set(removedKeys.map(([table, key]) => `${table}.${key} = false`));
-    const kept = block.filter((line) => !keys.has(line.trim()));
+    const kept = block.filter((line, index) => !isGeneratedLine(line, index, keys));
     return kept.length ? [...lines.slice(0, begin + 1), ...kept, ...lines.slice(end)].join(eol) : user;
   }
-  // Adding capabilities rewrites the block's generated lines and keeps every
-  // other line in it (a hand-written `features.apps = false # policy`, a
-  // comment) where the user put it, as a removal does.
-  const generated = new Set(CODEX_CAPABILITIES.flatMap((cap) => cap.keys.map(([table, key]) => `${table}.${key} = false`)));
+  // Adding capabilities rewrites the generated lines of the capabilities it writes and of the owned ones it drops, and
+  // keeps every other line in the block (a hand-written `features.apps = false # policy`, a comment, what is left of
+  // a hand-edited capability it does not touch) where the user put it, as a removal does.
+  const generatedKeys = (ids) =>
+    new Set(ids.flatMap((id) => capabilityById.get(id).keys).map(([table, key]) => `${table}.${key} = false`));
   function withTargets(ids) {
-    const kept = block.filter((line) => !generated.has(line.trim()));
+    const rewritten = generatedKeys([...new Set([...ids, ...owned])]);
+    for (const [table, key] of conflictingFragments) rewritten.add(`${table}.${key} = false`);
+    const kept = block.filter((line, index) => !isGeneratedLine(line, index, rewritten));
     const fresh = renderBlock(ids, eol).split(eol).slice(1, -2);
     return [...lines.slice(0, begin + 1), ...fresh, ...kept, ...lines.slice(end)].join(eol);
   }
-  return { user, owned, partial, eol, removeOwned, withTargets, hasConflictingFragments: conflictingFragments.length > 0 };
+  // A hand-written assignment in the block that sets one of a capability's keys (`features.sleep_tool = true #
+  // policy`): writing the generated line beside it would define the key twice, which Codex refuses to parse.
+  const allGenerated = generatedKeys(CODEX_CAPABILITIES.map((cap) => cap.id));
+  const handWritten = block.filter((line, index) => assignment[index] && !allGenerated.has(line.trim()));
+  function blockDefines(id) {
+    return capabilityById
+      .get(id)
+      .keys.filter(([table, key]) => handWritten.some((line) => new RegExp(`^\\s*${table}\\.${key}\\s*=`).test(line)))
+      .map(([table, key]) => `${table}.${key}`);
+  }
+  return { user, owned, partial, eol, removeOwned, withTargets, blockDefines, hasConflictingFragments: conflictingFragments.length > 0 };
+}
+
+/** For each line, whether it is at TOML root level rather than inside a multiline string. */
+function assignmentLines(block) {
+  let open = null;
+  return block.map((line) => {
+    if (open) {
+      if (line.split(open).length % 2 === 0) open = null;
+      return false;
+    }
+    for (const delimiter of ['"""', "'''"]) {
+      if (line.split(delimiter).length % 2 === 0) {
+        open = delimiter;
+        break;
+      }
+    }
+    return true;
+  });
 }
 
 /** The tables of `capIds` the user's own text already defines, if any. */
@@ -486,12 +521,24 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
   }
   const requested = typeof wanted === 'function' ? wanted(ownedNow) : wanted ?? ownedNow;
   const eligible = requested.filter((id) => id !== 'apps');
-  const skipped = eligible.filter((id) => conflictingTables(parsed.user, [id]).length);
+  const definedInBlock = (id) => parsed.blockDefines?.(id) ?? [];
+  const skipped = eligible.filter(
+    (id) => conflictingTables(parsed.user, [id]).length || (!ownedNow.includes(id) && definedInBlock(id).length)
+  );
   const target = CODEX_CAPABILITIES.map((cap) => cap.id).filter((id) => eligible.includes(id) && !skipped.includes(id));
   const added = target.filter((id) => !ownedNow.includes(id));
   const removed = ownedNow.filter((id) => !target.includes(id));
+  const userTables = conflictingTables(parsed.user, skipped);
+  const blockKeys = skipped.flatMap(definedInBlock);
   const note = skipped.length
-    ? { reason: `.codex/config.toml already configures [${conflictingTables(parsed.user, skipped).join('], [')}]` }
+    ? {
+        reason: [
+          userTables.length ? `.codex/config.toml already configures [${userTables.join('], [')}]` : null,
+          blockKeys.length ? `the managed block already sets ${blockKeys.join(', ')} by hand` : null,
+        ]
+          .filter(Boolean)
+          .join('; '),
+      }
     : {};
   // An explicit restore also clears the leftover keys of the capabilities it
   // gives back (all of them when restoreIds is empty), keeping everything else.
@@ -499,10 +546,13 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
     ? parsed.partial.filter((id) => !restoreIds.length || restoreIds.includes(id))
     : [];
   if (!added.length && !removed.length && !cleared.length && !parsed.hasConflictingFragments) {
-    return { ok: true, owned: ownedNow, added, removed, cleared, skipped, ...note };
+    return { ok: true, owned: ownedNow, partial: parsed.partial, added, removed, cleared, skipped, ...note };
   }
   if (added.length && !isTrusted(root, { home })) return { ok: false, reason: 'Codex does not trust this project, so it would ignore .codex/config.toml' };
-  if (existed && (!explicitRestore || added.length) && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
+  // A tracked file is the team's: nothing is added to it, and only an explicit restore or the legacy repair (a null
+  // target, which only removes our own entries: the apps override and anything a user table now conflicts with)
+  // takes something out.
+  if (existed && (added.length || (!explicitRestore && wanted !== null)) && checkTracked(root, CONFIG_RELATIVE)) return { ok: false, reason: '.codex/config.toml is tracked by git' };
   // Root-level dotted keys must come before the first table header, so the
   // block always goes at the very top.
   const next = added.length ? parsed.withTargets(target) : parsed.removeOwned(removed, cleared);
@@ -513,7 +563,7 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
     return { ok: false, reason: `could not write .codex/config.toml (${error?.code || 'error'})` };
   }
   if (!existed) excludeFromGit(root, CONFIG_RELATIVE);
-  return { ok: true, owned: target, added, removed, cleared, skipped, ...note };
+  return { ok: true, owned: target, partial: parseConfig(next).partial, added, removed, cleared, skipped, ...note };
 }
 
 // ---------------------------------------------------------------------------
@@ -522,11 +572,13 @@ export function writeCodexConfig(root, wanted, { home = codexHome(), checkTracke
 function repairLegacyApps(dir, root, options) {
   const result = writeCodexConfig(root, null, options);
   if (!result.ok) return;
+  // The file, not the ledger, says what is switched off. Reconciling on every successful read, a no-op included,
+  // also corrects a ledger an earlier repair could not save. Pending proposals are the fold's to recompute.
+  const switchedOff = new Set([...result.owned, ...(result.partial ?? [])]);
   const store = loadStore(dir, CODEX_STORE_FILE);
-  const removed = new Set(['apps', ...result.removed]);
-  if (store.applied.some((id) => removed.has(id)) || store.pending.some((id) => removed.has(id))) {
-    store.applied = store.applied.filter((id) => !removed.has(id));
-    store.pending = store.pending.filter((id) => !removed.has(id));
+  const applied = store.applied.filter((id) => id !== 'apps' && switchedOff.has(id));
+  if (applied.length !== store.applied.length) {
+    store.applied = applied;
     saveStore(dir, store, CODEX_STORE_FILE);
   }
 }
@@ -535,7 +587,9 @@ export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessi
   const settings = toolpruneSettings(env);
   // Connected apps must remain available for future prompts, regardless of past use.
   settings.keep.add('apps');
-  if (settings.mode !== 'auto') repairLegacyApps(dir, root, { home, checkTracked });
+  // In every mode: an auto fold that also adds capabilities to a tracked file is refused, and that must not leave the
+  // apps override behind.
+  repairLegacyApps(dir, root, { home, checkTracked });
   let store = loadStore(dir, CODEX_STORE_FILE);
   store.catalog = { tools: CODEX_CAPABILITIES.map((cap) => cap.id), probedAt: now, clientVersion: null };
   const folded = new Map(store.sessions.map((session) => [session.sessionId, session.endedAt || 0]));

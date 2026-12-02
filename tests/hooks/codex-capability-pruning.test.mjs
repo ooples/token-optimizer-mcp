@@ -369,6 +369,76 @@ describe('the config file', () => {
     expect(readFileSync(configPath(ctx.root), 'utf8')).not.toContain('features.multi_agent');
   });
 
+  test('a generated-looking line inside a hand-written multiline string is not an assignment', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const note = 'notes = """\nfeatures.apps = false\n"""\n';
+    writeFileSync(path, renderBlock(['sleep_tool']).replace(BLOCK_END, note + BLOCK_END));
+    expect(parseConfig(readFileSync(path, 'utf8')).owned).toEqual(['sleep_tool']);
+    const written = writeCodexConfig(ctx.root, [], { home: ctx.home, checkTracked: () => false });
+    expect(written.removed).toEqual(['sleep_tool']);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain(note);
+    expect(text).not.toContain('features.sleep_tool = false');
+  });
+
+  test('adding a capability keeps what is left of a hand-edited one it does not touch', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['multi_agent']).replace('agents.enabled = false\n', ''));
+    const written = writeCodexConfig(ctx.root, ['sleep_tool'], { home: ctx.home, checkTracked: () => false });
+    expect(written.added).toEqual(['sleep_tool']);
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('features.multi_agent = false\n');
+    expect(parseConfig(text).partial).toEqual(['multi_agent']);
+  });
+
+  test('a key set by hand inside the block is not written a second time', () => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    writeFileSync(path, renderBlock(['multi_agent']).replace(BLOCK_END, 'features.sleep_tool = true # policy\n' + BLOCK_END));
+    const written = writeCodexConfig(ctx.root, ['multi_agent', 'sleep_tool', 'tool_suggest'], {
+      home: ctx.home,
+      checkTracked: () => false,
+    });
+    expect(written.skipped).toEqual(['sleep_tool']);
+    expect(written.added).toEqual(['tool_suggest']);
+    expect(written.reason).toContain('features.sleep_tool');
+    const text = readFileSync(path, 'utf8');
+    expect(text).toContain('features.sleep_tool = true # policy\n');
+    expect(text).not.toContain('features.sleep_tool = false');
+  });
+
+  test.each(['auto', 'propose', 'off'])('a tracked config still loses the legacy apps override in %s mode', (mode) => {
+    const ctx = setup();
+    mkdirSync(join(ctx.root, '.codex'));
+    const path = configPath(ctx.root);
+    const user = 'model = "x"\n';
+    writeFileSync(path, renderBlock(['apps']) + '\n' + user);
+    rollout(ctx.sessions, 't1', ctx.root, { items: [IMAGE] });
+    rollout(ctx.sessions, 't2', ctx.root);
+    const env = { TOKEN_OPTIMIZER_TOOLPRUNE: mode, CODEX_HOME: ctx.home };
+    if (mode === 'off') scheduleCodexFold({ dir: ctx.dir, root: ctx.root, env, checkTracked: () => true });
+    else fold(ctx, { env, checkTracked: () => true });
+    // The override is gone, and the capabilities the fold wanted to add were not written to the team's file.
+    expect(readFileSync(path, 'utf8')).toBe(user);
+  });
+
+  test('the ledger forgets what the file no longer switches off after an interrupted repair', () => {
+    const ctx = setup();
+    rollout(ctx.sessions, 'r1', ctx.root, { items: [IMAGE] });
+    rollout(ctx.sessions, 'r2', ctx.root);
+    expect(fold(ctx).applied).toEqual(['multi_agent', 'tool_suggest', 'sleep_tool']);
+    // A repair took multi_agent out of the file, but its ledger save failed.
+    writeFileSync(configPath(ctx.root), renderBlock(['tool_suggest', 'sleep_tool']));
+    const after = fold(ctx, { env: { TOKEN_OPTIMIZER_TOOLPRUNE: 'propose' } });
+    expect(after.applied).toEqual(['tool_suggest', 'sleep_tool']);
+    expect(after.pending).toContain('multi_agent');
+  });
+
   test('a config tracked by git is the team’s and is left alone', () => {
     const ctx = setup();
     mkdirSync(join(ctx.root, '.codex'), { recursive: true });
