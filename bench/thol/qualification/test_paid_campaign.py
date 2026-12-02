@@ -5,7 +5,8 @@ import unittest
 
 from docker_stage import execute
 from lifecycle import Lifecycle
-from paid_campaign import CREDITS_PER_USD, RESERVATION_CREDITS, credits_for, order, segments, spent_before
+from paid_campaign import (CREDITS_PER_USD, RESERVATION_CREDITS, block_fits, cap_credits, credits_for, order,
+                           segments, spent_before)
 
 RATES = {'uncached': 50, 'cached': 2.5, 'output': 250}
 
@@ -63,6 +64,30 @@ class PaidCampaignTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ledger.begin('two', 'agent', RESERVATION_CREDITS)
             self.assertEqual(ledger.state, 'stopped')
+
+    def test_the_cap_is_the_plans_and_a_run_cannot_raise_it(self):
+        frozen = {'budgetUSD': 100, 'creditsPerUSD': CREDITS_PER_USD}
+        self.assertEqual(cap_credits(frozen), 2500)
+        self.assertEqual(cap_credits(frozen, 100), 2500)
+        for other in [300, 99.5]:
+            with self.assertRaises(ValueError):
+                cap_credits(frozen, other)
+
+    def test_a_block_starts_only_when_every_remaining_arm_can_be_reserved(self):
+        arms = ['control', 'candidate', 'rtk']
+        todo = order(arms, ['a', 'b'], 1, 'seed')
+        with tempfile.TemporaryDirectory() as temporary:
+            ledger = Lifecycle(temporary, RESERVATION_CREDITS * 3.5)
+            self.assertTrue(block_fits(todo, 0, ledger))
+            for row in todo[:3]:
+                ledger.begin(row['key'], 'agent', RESERVATION_CREDITS)
+                ledger.finish(RESERVATION_CREDITS / 4)
+            # 0.75 reservations spent: the next three-arm block needs 3 more, and 3.75 > 3.5.
+            self.assertFalse(block_fits(todo, 3, ledger))
+            # Mid-block rows are never cut off here; the ledger's own per-turn check governs them.
+            self.assertTrue(block_fits(todo, 4, ledger))
+            # A resumed segment needs only the block's remaining arms.
+            self.assertTrue(block_fits(todo[4:], 0, ledger))
 
     def test_network_rules_hold_before_dispatch(self):
         with tempfile.TemporaryDirectory() as temporary:

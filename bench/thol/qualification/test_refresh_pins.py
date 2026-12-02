@@ -33,6 +33,32 @@ class RefreshPinsTests(unittest.TestCase):
         self.assertEqual(matrix['entries'][0]['release'], 'v1.0.0')
         self.assertEqual(locks['native-assets.json'][0]['tag'], 'v1.0.0')
         self.assertEqual(docker, dockerfile)
+        # A failed relock leaves the product's qualification and check time alone too.
+        matrix['entries'][0].update(codexQualified=True, checkedAt='before')
+        refresh(rows, matrix, locks, dockerfile, fetch=lambda url: release('v1.1.0', digest=None), now='t')
+        self.assertEqual((matrix['entries'][0]['codexQualified'], matrix['entries'][0]['checkedAt']), (True, 'before'))
+        del matrix['entries'][0]['checkedAt']
+        refresh(rows, matrix, locks, dockerfile, fetch=lambda url: release('v1.1.0', digest=None), now='t')
+        self.assertNotIn('checkedAt', matrix['entries'][0])
+
+    def test_only_the_products_own_pin_moves_in_the_dockerfile(self):
+        matrix = {'entries': [
+            {'name': 'token-optimizer', 'latestPackage': '0.2.2', 'versionSource': 'https://registry.npmjs.org/token-optimizer/latest'},
+            {'name': 'tokenade', 'latestPackage': '2.0.14', 'versionSource': 'https://registry.npmjs.org/@tokenade%2fcli/latest'},
+            {'name': 'code-review-graph', 'latestPackage': '2.4.0', 'versionSource': 'https://pypi.org/pypi/code-review-graph/json'},
+            {'name': 'codegraph', 'release': 'v2.4.0', 'versionSource': 'https://github.com/o/codegraph/releases/latest'}]}
+        docker = chr(10).join(['RUN npm install -g token-optimizer@0.2.2 tokenjuice@0.2.2 claude-token-optimizer@0.2.2',
+                            'RUN npm install -g @tokenade/cli@2.0.14 tokenade-extra@2.0.14',
+                            'RUN pip install code-review-graph==2.4.0',
+                            'RUN fetch codegraph v2.4.0 # code-review-graph 2.4.0'])
+        rows = [{'name': n, 'drifted': True, 'current': c} for n, c in
+                [('token-optimizer', '0.2.3'), ('tokenade', '2.0.15'), ('code-review-graph', '2.5.0'), ('codegraph', 'v2.6.0')]]
+        changes, after = refresh(rows, matrix, {}, docker, fetch=None, now='t')
+        self.assertEqual(after.split(chr(10)), [
+            'RUN npm install -g token-optimizer@0.2.3 tokenjuice@0.2.2 claude-token-optimizer@0.2.2',
+            'RUN npm install -g @tokenade/cli@2.0.15 tokenade-extra@2.0.14',
+            'RUN pip install code-review-graph==2.5.0',
+            'RUN fetch codegraph v2.6.0 # code-review-graph 2.4.0'])
 
     def test_a_refreshed_product_moves_its_matrix_lock_and_dockerfile_pin_together(self):
         matrix = {'entries': [{'name': 'tool', 'release': 'v1.0.0', 'latestObserved': 'v1.0.0', 'codexQualified': True,

@@ -90,10 +90,13 @@ def plan(args):
     arms = args.arms.split(',')
     if len(set(arms)) != len(arms) or 'control' not in arms or 'candidate' not in arms:
         raise ValueError('Arms must be distinct and include control and candidate')
+    if not args.budget_usd > 0:
+        raise ValueError('The plan needs a positive --budget-usd')
     frozen = {'schema': 'paid-codex-campaign/1', 'createdUTC': datetime.now(timezone.utc).isoformat(),
               'arms': arms, 'tasks': tasks, 'repetitions': args.reps, 'seed': args.seed,
               'model': 'gpt-6.1-sol', 'effort': 'high', 'client': 'codex-cli 0.169.0',
               'reservationCredits': RESERVATION_CREDITS, 'creditsPerUSD': CREDITS_PER_USD,
+              'budgetUSD': args.budget_usd,
               'images': {'agent': args.agent_image, 'grader': args.grader_image},
               'mounts': {'native': str(Path(args.native).resolve()), 'nativeBuilt': str(Path(args.native_built).resolve())},
               'identities': identities(args), 'order': order(arms, tasks, args.reps, args.seed)}
@@ -131,13 +134,13 @@ def run(args):
         changed = [k for k in current if current[k] != frozen['identities'].get(k)]
         raise ValueError(f'Campaign inputs changed since planning: {changed}')
     paid = not args.rehearsal
-    if paid and (not args.auth or args.budget_usd is None or args.budget_usd <= 0):
-        raise ValueError('A paid run needs --auth and a positive --budget-usd')
+    if paid and not args.auth:
+        raise ValueError('A paid run needs --auth')
     if not paid and args.auth:
         raise ValueError('A rehearsal never mounts credentials')
     rates = frozen['identities']['rateCard']['creditsPerMillion']
     spent, attempted = spent_before(output)
-    cap = args.budget_usd * frozen['creditsPerUSD'] if paid else 0
+    cap = cap_credits(frozen, args.budget_usd) if paid else 0
     if paid and spent >= cap:
         raise RuntimeError('No budget left')
     prefix = 'segment' if paid else 'rehearsal'
@@ -169,20 +172,26 @@ def run(args):
     if args.max_attempts:
         todo = todo[:args.max_attempts]
     completed = 0
+    live = []
     try:
-        for row in todo:
+        for index, row in enumerate(todo):
             key = row['key']
+            if paid and not block_fits(todo, index, ledger):
+                ledger.stop('Remaining budget cannot reserve the next whole paired block')
+                print(json.dumps({'stopped': 'budget for the next whole block', 'completed': completed}), flush=True)
+                break
             directory = segment / 'runs' / key
             prepared = directory / 'prepared'
             evidence = directory / 'agent'
             prepared.mkdir(parents=True)
             evidence.mkdir()
-            suffix = hashlib.sha256((str(output) + key).encode()).hexdigest()[:20]
+            suffix = hashlib.sha256(f'{output}\0{segment.name}\0{key}'.encode()).hexdigest()[:20]
             volumes = {'workspace': 'campaign-workspace-' + suffix, 'home': 'campaign-home-' + suffix}
             for volume in volumes.values():
                 if subprocess.run(['docker', 'volume', 'inspect', volume], capture_output=True).returncode == 0:
                     raise ValueError('Attempt volume already exists')
                 subprocess.run(['docker', 'volume', 'create', volume], check=True, capture_output=True)
+                live.append(volume)
             stage = lambda phase, command, **kw: execute(ledger, segment, f'{key}:{phase}', 'agent' if phase == 'turn' else
                                                        ('grading' if phase.startswith('grade') else 'setup'), command, **kw)
             staging = ['--mount', f'type=volume,source={volumes["workspace"]},target=/staging']
@@ -230,8 +239,8 @@ def run(args):
                 scores.append(graded['score'])
             if scores[0] != scores[1]:
                 raise ValueError('Independent regrading disagrees')
-            for volume in volumes.values():
-                subprocess.run(['docker', 'volume', 'rm', volume], check=True, capture_output=True)
+            while live:
+                subprocess.run(['docker', 'volume', 'rm', live.pop()], check=True, capture_output=True)
             credits = credits_for(turn['usage'], rates) if paid else 0
             hooks = [json.loads(line) for line in (evidence / 'hooks.jsonl').read_text().splitlines()] \
                 if (evidence / 'hooks.jsonl').exists() else []
@@ -254,12 +263,36 @@ def run(args):
         print(json.dumps({'stopped': str(error)[:500], 'completed': completed}), flush=True)
         return 2
     finally:
+        # A failed attempt's volumes go too; its evidence is already under the segment.
+        for volume in live:
+            subprocess.run(['docker', 'volume', 'rm', '-f', volume], capture_output=True)
         if paid:
             refreshed = (private_auth / 'auth.json').read_bytes()
             if refreshed != Path(args.auth).read_bytes():
                 Path(args.auth).write_bytes(refreshed)
             (private_auth / 'auth.json').unlink()
     return 0
+
+
+def cap_credits(frozen, budget_usd=None):
+    """The plan's cap in credits. The cap is the plan's for every segment; a resumed run cannot raise it."""
+    if budget_usd is not None and budget_usd != frozen['budgetUSD']:
+        raise ValueError(f'The plan fixed the budget at ${frozen["budgetUSD"]:g}; --budget-usd may only restate it')
+    return frozen['budgetUSD'] * frozen['creditsPerUSD']
+
+
+def block_fits(todo, index, ledger):
+    """At the first row of a (rep, task) block, whether every remaining arm in it can still be reserved."""
+    block = (todo[index]['rep'], todo[index]['task'])
+    if index and (todo[index - 1]['rep'], todo[index - 1]['task']) == block:
+        return True
+    needed = sum(1 for r in todo[index:] if (r['rep'], r['task']) == block) * RESERVATION_CREDITS
+    return ledger_committed(ledger) + needed <= ledger.limit
+
+
+def ledger_committed(ledger):
+    """What the ledger counts against its limit: known credits, reservations for the rest."""
+    return sum(a['credits'] if nonnegative(a.get('credits')) else a['reservation'] for a in ledger.attempts)
 
 
 def ledger_known(ledger):
@@ -275,10 +308,11 @@ def main():
     p.add_argument('--reps', type=int, default=2)
     p.add_argument('--seed', default='614-paid-v1')
     p.add_argument('--agent-image', default='thol-agent:v2')
-    p.add_argument('--grader-image', default='thol-codex:pr610')
-    p.add_argument('--fixture-volume', default='thol-614-fixtures-v1')
+    p.add_argument('--grader-image', default='thol-codex:614-grader-v2')
+    p.add_argument('--fixture-volume', default='thol-614-fixtures-v2')
     p.add_argument('--native', required=True)
     p.add_argument('--native-built', required=True)
+    p.add_argument('--budget-usd', type=float, required=True)
     r = sub.add_parser('run')
     r.add_argument('--output', required=True)
     r.add_argument('--rehearsal', action='store_true')

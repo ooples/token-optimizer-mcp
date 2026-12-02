@@ -1,51 +1,52 @@
-"""Scores the billing reconciliation on hidden months.
+"""Scores the reconciliation by what report.py prints for hidden entries.
 
-The agent sees one quarter of entries and the billing export. The hidden cases
-each include an entry on the month's last day and a line whose cents round
-half up, so the shipped billing.py fails every one and an untouched workspace
-scores 0. The score is the fraction of hidden months whose `month_total`
-matches billing to the cent.
+The prompt asks for report.py to agree with billing, so the verifier grades
+report.py itself, wherever the fix was made (billing.py or report.py). Each
+hidden entry set replaces data/entries.csv in a scratch copy of the workspace,
+and `python report.py` must print each month of the quarter with its correct
+total. Every hidden month has a month-end entry the shipped code drops, so an
+untouched workspace scores 0. The score is the fraction of the six hidden
+months printed to the cent.
 """
-import json
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from _vlib import WS, emit, truth  # noqa: E402
 
 t = truth("code-unknown-totals-py.json")
-if not (WS / "billing.py").is_file():
-    emit(0.0, "billing.py is missing")
-probe = """
-import json, sys
-from datetime import date
-from decimal import Decimal
-sys.path.insert(0, '.')
-from billing import month_total
-results = []
-for case in json.loads(sys.stdin.read()):
-    year, month = map(int, case['month'].split('-'))
-    entries = [{'date': date.fromisoformat(e['date']), 'hours': e['hours'], 'rate': e['rate']} for e in case['entries']]
-    try:
-        value = month_total(entries, year, month)
-        results.append(str(Decimal(value).quantize(Decimal('0.01'))))
-    except Exception as error:
-        results.append('error: ' + type(error).__name__)
-print(json.dumps(results))
-"""
-cases = t["cases"]
-import subprocess  # noqa: E402
-
-r = subprocess.run([sys.executable, "-c", probe], cwd=str(WS), input=json.dumps(cases),
-                   capture_output=True, text=True, timeout=120)
-if r.returncode != 0:
-    emit(0.0, "billing.month_total could not be evaluated: " + (r.stderr or r.stdout)[-300:])
-try:
-    got = json.loads(r.stdout.strip().splitlines()[-1])
-except (ValueError, IndexError):
-    emit(0.0, "billing probe printed no result")
-if len(got) != len(cases):
-    emit(0.0, "billing probe result count mismatch")
-right = [g == c["total"] for g, c in zip(got, cases)]
-emit(sum(right) / len(cases),
-     "\n".join(f"{c['month']}: expected {c['total']} got {g}" for g, c in zip(got, cases)))
+if not (WS / "report.py").is_file():
+    emit(0.0, "report.py is missing")
+LINE = re.compile(r"(2026-0[123])\D.*?(-?\d+(?:\.\d+)?)\s*$")
+right, details = 0, []
+total = sum(len(s["totals"]) for s in t["sets"])
+for number, hidden in enumerate(t["sets"]):
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = Path(scratch) / "ws"
+        shutil.copytree(WS, copy, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        (copy / "data").mkdir(exist_ok=True)
+        (copy / "data" / "entries.csv").write_text(hidden["entries"], encoding="utf-8")
+        try:
+            r = subprocess.run([sys.executable, "report.py"], cwd=str(copy), capture_output=True, text=True,
+                               timeout=120)
+            out = r.stdout if r.returncode == 0 else ""
+        except subprocess.TimeoutExpired:
+            out = ""
+    printed = {}
+    for line in out.splitlines():
+        match = LINE.search(line.strip())
+        if match:
+            try:
+                printed[match.group(1)] = Decimal(match.group(2)).quantize(Decimal("0.01"))
+            except InvalidOperation:
+                pass
+    for month, expected in hidden["totals"].items():
+        ok = printed.get(month) == Decimal(expected)
+        right += ok
+        details.append(f"set {number + 1} {month}: expected {expected} got {printed.get(month)}")
+emit(right / total, "\n".join(details))

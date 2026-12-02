@@ -96,8 +96,15 @@ class LocalTaskControls(unittest.TestCase):
         self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'billing.py').write_text(FIXED_BILLING)), 1)
         boundary_only = lambda ws: (ws / 'billing.py').write_text(
             (ws / 'billing.py').read_text().replace('<= entry["date"] < end', '<= entry["date"] <= end'))
-        self.assertLess(self.score(task, fixture, edit=boundary_only), 1)
-        self.assertGreater(self.score(task, fixture, edit=boundary_only), 0)
+        self.assertAlmostEqual(self.score(task, fixture, edit=boundary_only), 2 / 6, places=4)
+        rounding_only = lambda ws: (ws / 'billing.py').write_text(FIXED_BILLING.replace('<= end:', '< end:'))
+        self.assertEqual(self.score(task, fixture, edit=rounding_only), 0)
+        # The prompt says to make report.py agree, so a correct fix inside report.py scores 1 too.
+        self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'report.py').write_text(
+            (ws / 'report.py').read_text().replace('from billing import month_total', FIXED_BILLING))), 1)
+        # Printing the visible export instead of computing does not pass.
+        self.assertEqual(self.score(task, fixture, edit=lambda ws: (ws / 'report.py').write_text(
+            'print(open("data/billing_export.csv").read().replace(",", " "))\n')), 0)
 
     def test_the_visible_quarter_disagrees_until_fixed(self):
         workspace = self.root / 'visible'

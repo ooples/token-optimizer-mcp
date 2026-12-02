@@ -29,8 +29,12 @@ first-party arms use the package's `install-client-hooks.mjs`, MCP launcher and
 AGENTS.md, as the 610 campaign did. Each serves its own packed build from a
 runtime seeded in the image, pinned with `TOKEN_OPTIMIZER_VERSION` and passed to
 the MCP server through its config `env` table (Codex gives MCP servers a
-whitelisted environment), so no turn installs or refreshes from the registry. Every installed command hook is wrapped by
-`audit_command.py`, which records its input and output and forwards both unchanged.
+whitelisted environment), so no turn installs or refreshes from the registry.
+Every installed command hook is wrapped by `audit_command.py`, which records its
+input and output and forwards both unchanged. The hook keeps its own manifest
+`timeout` (Codex's 600 s default when it sets none), only its own exit is
+awaited, and a worker or daemon it starts in the background is left running, as
+under native Codex.
 
 ## Tasks
 
@@ -40,19 +44,21 @@ added for the categories the 17 lack (`local-tasks/README.md`):
 - `code-explain-scheduler-py` (EXPLAIN): four questions whose answers span five
   modules; files must stay unchanged.
 - `code-unknown-totals-py` (UNKNOWN): a deliberately vague request, classified
-  UNKNOWN by #610's classifier; two bugs scored on six hidden months.
+  UNKNOWN by #610's classifier; two bugs. The verifier runs `report.py` on two
+  hidden entry sets and scores its six printed month totals, so a fix in either
+  `billing.py` or `report.py` counts, as the prompt allows.
 
 Both verifiers have known-positive and known-negative controls
 (`local-tasks/test_explain_unknown.py`): an untouched workspace scores 0 and a
 correct solution 1. Fixtures and truth are generated deterministically into the
-`thol-614-fixtures-v1` volume (THOL selftest PASSED), which only the grader mounts.
+`thol-614-fixtures-v2` volume (THOL selftest PASSED), which only the grader mounts.
 
 ## Fixed conditions
 
 - Codex CLI `0.169.0`, model `gpt-6.1-sol`, reasoning effort `high`, passed on the
   command line so no product can change them.
 - Agent image `thol-agent:v2`: no THOL rig, verifiers or generators. Grader image
-  `thol-codex:pr610`. Both image IDs, the native artifact receipts and every
+  `thol-codex:614-grader-v2` (the 610 grader recipe on the current rig). Both image IDs, the native artifact receipts and every
   campaign script are fingerprinted in `plan.json`; a run refuses changed inputs.
 - Fresh workspace and HOME volumes per attempt. The login is mounted read-only
   and copied into the HOME only for the turn, then deleted; it never reaches evidence.
@@ -62,12 +68,14 @@ correct solution 1. Fixtures and truth are generated deterministically into the
 
 Two repetitions: 18 x 19 x 2 = 684 turns. Each repetition is a seeded order of
 (task) blocks, and each block runs all 18 arms in a seeded order. Repetition 1
-completes before repetition 2, so a cap stop leaves whole paired blocks.
+completes before repetition 2. A block starts only if the ledger can reserve
+every remaining arm in it, so a cap stop leaves whole paired blocks.
 
 Spending is estimated with the frozen GPT-6.1 Sol rate card (50 / 2.5 / 250
 credits per million uncached-input / cached-input / output tokens). The same page
 lists $2 / $0.10 / $10 per million, which is 25 credits per dollar, so the cap is
-**2,500 estimated credits**. Every turn reserves 12 credits before dispatch (2.4x
+**2,500 estimated credits**. The budget is fixed in `plan.json`; a resumed run
+cannot raise it. Every turn reserves 12 credits before dispatch (2.4x
 the largest of the 170 measured 610 turns), and the ledger refuses a turn whose
 reservation would cross the remaining cap. An attempt with unknown usage is
 charged its full reservation. The 610 turns averaged 2.23 credits, so the two

@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, '/agent')
-from arms import INSTALL, SETUP_IS_PROBE, extract_native, prepare_home, product_env, setup_commands  # noqa: E402
+from arms import CODEX_HOOK_TIMEOUT_SECONDS, INSTALL, SETUP_IS_PROBE, extract_native, prepare_home, product_env, setup_commands  # noqa: E402
 from local_process import run as run_local  # noqa: E402
 
 ROOT = Path('/agent-home')
@@ -90,7 +90,10 @@ def instrument():
                     for hook in group.get('hooks', []):
                         if hook.get('type') == 'command':
                             encoded = base64.b64encode(hook['command'].encode()).decode()
-                            hook['command'] = f'python3 /agent/audit_command.py {shlex.quote(encoded)} {shlex.quote(str(AUDIT))}'
+                            # The hook keeps its own timeout; Codex's default applies when it sets none.
+                            limit = hook.get('timeout') or CODEX_HOOK_TIMEOUT_SECONDS
+                            hook['command'] = (f'python3 /agent/audit_command.py {shlex.quote(encoded)} '
+                                               f'{shlex.quote(str(AUDIT))} {float(limit):g}')
             path.write_text(json.dumps(manifest))
             receipts.append({'path': str(path), 'originalSha256': original, 'instrumentedSha256': digest(path)})
     return receipts

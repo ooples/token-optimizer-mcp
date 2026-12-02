@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import urllib.request
 
 parser = argparse.ArgumentParser()
@@ -14,14 +15,24 @@ args.output.mkdir(parents=True, exist_ok=True)
 selected = {'squeez': 'squeez-linux-x86_64', 'edgee': 'edgee.x86_64-unknown-linux-musl',
             'lean-ctx': 'lean-ctx-x86_64-unknown-linux-musl.tar.gz',
             'cartoon': 'cartoon-x86_64-unknown-linux-musl.tar.gz',
-            'lm-resizer': 'lm-resizer-0.2.6-linux-x86_64.tar.gz',
+            'lm-resizer': 'lm-resizer-{version}-linux-x86_64.tar.gz',
             'trs': 'trs-linux-x64', 'memphis': 'pyra-linux-amd64',
-            'tokf': 'tokf-v0.2.54-x86_64-unknown-linux-gnu.tar.gz'}
+            'tokf': 'tokf-v{version}-x86_64-unknown-linux-gnu.tar.gz'}
+# {version} stands for the release's own version, so a relocked lock (refresh_pins
+# renames versioned assets) still selects the same platform asset.
+VERSION = r'\d+(?:\.\d+)*'
+
+
+def wanted(name):
+    return re.compile(re.escape(selected[name]).replace(re.escape('{version}'), VERSION))
 rows = []
 for product in json.loads(args.lock.read_text(encoding='utf-8')):
     if product['name'] not in selected:
         continue
-    asset = next(a for a in product['assets'] if a['name'] == selected[product['name']])
+    matches = [a for a in product['assets'] if wanted(product['name']).fullmatch(a['name'])]
+    if len(matches) != 1:
+        raise ValueError(f"{product['name']}: expected one {selected[product['name']]} asset, found {len(matches)}")
+    asset = matches[0]
     if not asset.get('digest'):
         raise ValueError('No official release digest; separate provenance review required')
     if asset['size'] > 150 * 1024 * 1024:

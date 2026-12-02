@@ -71,7 +71,7 @@ See [the follow-up review](REVIEW.md) for remaining admission gaps.
 ## Paid campaign runner
 
 `paid_campaign.py` integrates the pieces above into the replacement runner.
-`plan` freezes the arms, the 19 tasks, a seeded block order and the fingerprints
+`plan` freezes the arms, the 19 tasks, the budget (`--budget-usd`), a seeded block order and the fingerprints
 of both images, the native artifacts and every script it mounts. `run` refuses
 changed inputs. Each attempt is supervised Docker stages under the lifecycle
 ledger: workspace preparation and two independent gradings in the grader image,
@@ -79,7 +79,9 @@ arm setup (network-denied, `agent/arm_setup.py` with the admission recipes in
 `arms.py`) and the agent turn (`agent/agent_turn.py`) in an agent image without
 the THOL rig. Only the paid turn gets a network route. It reserves 12 credits
 before dispatch, and its measured usage is priced with the frozen rate card; the
-ledger refuses a reservation past the cap and stops on unknown usage. `--rehearsal`
+ledger refuses a reservation past the cap, starts a paired block only when every
+remaining arm in it can be reserved, and stops on unknown usage. Attempt volumes
+are per segment and removed even when an attempt fails. `--rehearsal`
 runs the same stages with the turn answered by the loopback fixture and no
 credentials. `Agent.Dockerfile` builds the agent image from the qualification
 image plus the packed candidate and master. Unit checks: `test_paid_campaign.py`.

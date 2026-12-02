@@ -86,6 +86,28 @@ class GuardTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_archive(evidence)
 
+    @unittest.skipUnless(hasattr(__import__('socket'), 'AF_UNIX') and __import__('os').name != 'nt', 'needs Unix sockets')
+    def test_a_daemon_socket_is_recorded_not_archived_and_a_fifo_is_still_refused(self):
+        import os
+        import socket
+        workspace = self.root / 'workspace'
+        (workspace / '.codegraph').mkdir(parents=True)
+        (workspace / 'answer.py').write_text('answer = 42\n')
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(str(workspace / '.codegraph' / 'daemon.sock'))
+        try:
+            receipt = retain(workspace, self.root / 'evidence')
+        finally:
+            server.close()
+        self.assertEqual(receipt['sockets'], ['.codegraph/daemon.sock'])
+        self.assertEqual(list(receipt['files']), ['answer.py'])
+        self.assertEqual(verify_archive(self.root / 'evidence'), receipt)
+        restore(self.root / 'evidence', self.root / 'restored')
+        self.assertFalse((self.root / 'restored' / '.codegraph' / 'daemon.sock').exists())
+        os.mkfifo(workspace / 'pipe')
+        with self.assertRaises(ValueError):
+            retain(workspace, self.root / 'evidence-2')
+
     def test_evidence_cannot_archive_itself(self):
         with self.assertRaises(ValueError):
             retain(self.root, self.root / 'evidence')

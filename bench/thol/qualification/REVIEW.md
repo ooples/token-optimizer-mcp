@@ -1,9 +1,10 @@
-# Adversarial follow-up: admission remains closed
+# Adversarial follow-up: from closed admission to a pre-registered paid campaign
 
-The completed paid study still fails its original cost gate. These free repairs
-do not change its 170 rows, success thresholds, estimated credits or candidate
-identity. No new paid comparison ran. The amended candidate and Python-anchor fix
-have not acquired a passing cost measurement from this work.
+The completed paid study still fails its original cost gate, and its 170 rows,
+success thresholds, estimated credits and candidate identity are unchanged. The
+conditions below were the reasons admission stayed closed; each now has a
+recorded disposition, and the maintainer authorized a new paid campaign capped at
+$100 (2026-12-02), pre-registered in [PAID-PREREGISTRATION.md](PAID-PREREGISTRATION.md).
 
 ## Findings addressed in this follow-up
 
@@ -56,42 +57,41 @@ have not acquired a passing cost measurement from this work.
    and must fail. Routing/model/effort changes and no reduction must also fail.
    Wrapper persistence is reported, and disposable Docker teardown bounds it.
 
-## Conditions still unmet before paid dispatch
+## Pre-dispatch conditions and their dispositions
 
-- Finish cohort-specific free admission and publish explicit dispositions for
-  every remaining entry. Sources, research, IDE integrations, standalone
-  libraries, Claude adapters and OpenCode plugins are not interchangeable arms.
-  [The full matrix](results-v1/STATUS.md) preserves all 47 entries, including
-  unresolved and not-yet-activated entries. No upstream badge excludes a product.
-- Resolve Claude-mem's offline tree-sitter/npm dependency preparation; its Bun
-  runtime and Bun package cache now work. The native token-saving-hooks-codex
-  installer writes a legacy `[[hooks]]` format rejected by Codex 0.169.0. Preserve
-  this failure until a supported configuration is established; do not silently
-  patch it and describe the result as the unmodified latest product.
-- Carry the now-tested full-suite preparation/archival/regrading boundary into
-  the model-equipped production agent image and replacement runner. Extend
-  known-positive/negative grader controls beyond the single calibrated task.
-  Git initialization and containment are preserved. Relative project symlinks
-  are archived as links; external/absolute/cyclic links remain rejected.
-- Integrate the lifecycle ledger, strict reporter, live usage accounting,
-  process/container shutdown, provider hard limits and real progress/terminal
-  delivery into a replacement runner. Rehearse interruption, unknown exposure,
-  failed setup, stale status and teardown without a model service. The historical
-  runner is frozen and is not the replacement.
-- Pre-register product-specific required evidence for hookless, MCP, proxy,
-  instruction and other-client arms. The historical candidate's hook contract is
-  not a universal competitor contract. Freeze dependency closures and actual
-  image/Git/artifact identities before any paid smoke.
-- Include a true no-optimizer control and the amended product. Decide whether
-  shipped master is a separate third first-party arm. Keep cohorts matched by
-  client/model/reasoning/task/grader and separate exploration from confirmation.
-  The current 17 tasks omit explain/unknown task categories and provide just one
-  rewrite and one locate task; they do not validate every category equally.
-- Review scope and exposure before spending. The literal 47-product field plus
-  candidate/control at 17 tasks and five repetitions is 4,165 attempts, about
-  9,289 estimated credits under a naive old-rate extrapolation, before overhead.
-  That exceeds the old 1,750-credit cap and is not an invoice or reliable forecast.
-  No smaller field or larger cap has been silently adopted.
+- **Field admission.** Network-denied real-Codex requalification (v10/v11
+  activation evidence) admitted 15 products: code-review-graph, codegraph,
+  graphify, lean-ctx, lm-resizer, memphis, ponytail, rtk, squeez, talk-tight,
+  token-optimizer (npm), tokenade, tokenjuice, tokf, trs. graphify and headroom
+  first failed as the bench user because uv kept its Pythons under /root; the rig
+  now installs them to /usr/local/uv-python. trs's release binary needs GLIBC
+  2.43, so it is built from source with a recorded receipt. Every other entry
+  keeps its reason in [the full matrix](results-v1/STATUS.md) and the
+  pre-registration; no upstream badge excludes a product.
+- **Claude-mem and token-saving-hooks-codex** stay unadmitted with their recorded
+  failures (offline tree-sitter preparation; legacy `[[hooks]]` rejected by Codex
+  0.169.0). Neither was patched into a different product.
+- **Production agent image and runner.** `Agent.Dockerfile` (`thol-agent:v2`)
+  holds no rig, verifier or generator; `paid_campaign.py` runs every attempt as
+  supervised, network-scoped Docker stages with retained-workspace double grading.
+  The lifecycle ledger reserves credits before dispatch, charges unknown usage at
+  the reservation, refuses a turn past the cap, and blocks a new segment while an
+  attempt is unreconciled.
+- **Rehearsal without a model service.** `--rehearsal` runs the same pipeline
+  against `mock_codex.py` with the network denied. It found and fixed a real
+  defect before any spend: Codex gives MCP servers a whitelisted environment, so
+  the first-party launcher never saw its runtime and npm-installed the published
+  package. A rehearsal turn that does not complete now ends the segment.
+- **Arm evidence.** Every installed command hook is wrapped by
+  `audit_command.py`; setup failures, hook calls and hook failures are per-row
+  fields. Product-specific evidence is the arm's own documented installer recipe
+  in `arms.py`, the same as admission.
+- **Arms and tasks.** A true no-optimizer `control`, the amended `candidate`, and
+  shipped `master` as a third first-party arm. Two local tasks add the EXPLAIN and
+  UNKNOWN categories, with known-positive/negative verifier controls.
+- **Scope and exposure.** 18 arms x 19 tasks x 2 repetitions (684 turns) under a
+  2,500-credit cap. The rate-card estimate is about 1,500-1,600 credits; the cap
+  is binding and the estimate is not an invoice.
 
 ## Product and independent-label status
 

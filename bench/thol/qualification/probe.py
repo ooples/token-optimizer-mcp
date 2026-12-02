@@ -14,7 +14,7 @@ import select
 import signal
 import time
 from local_process import run as run_local
-from arms import PROBES, extract_native, prepare_home, product_env, setup_commands
+from arms import CODEX_HOOK_TIMEOUT_SECONDS, PROBES, extract_native, prepare_home, product_env, setup_commands
 
 
 def mcp_probe(server, workspace, environment, product):
@@ -216,7 +216,9 @@ for product in PROBES:
                     for hook in group.get('hooks', []):
                         if hook.get('type') == 'command':
                             encoded = base64.b64encode(hook['command'].encode()).decode()
-                            hook['command'] = f'python3 /qualification/audit_command.py {shlex.quote(encoded)} {shlex.quote(str(audit_file))}'
+                            limit = float(hook.get('timeout') or CODEX_HOOK_TIMEOUT_SECONDS)
+                            hook['command'] = (f'python3 /qualification/audit_command.py {shlex.quote(encoded)} '
+                                               f'{shlex.quote(str(audit_file))} {limit:g}')
             path.write_text(json.dumps(manifest))
             instrumentation.append({'path': record['path'], 'originalSha256': record['sha256'],
                                     'instrumentedSha256': hashlib.sha256(path.read_bytes()).hexdigest()})

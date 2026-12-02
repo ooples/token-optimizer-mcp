@@ -168,15 +168,17 @@ ENTRIES = [
     ("2026-03-09", "2.5", "45.45"), ("2026-03-21", "1.75", "88.88"), ("2026-03-31", "0.5", "150.00"),
 ]
 
-# Every hidden case has an entry on the month's last day and a line whose cents
-# need rounding up, so the shipped code fails each one.
-HIDDEN = [
-    ("2027-04", [("2027-04-01", "1.5", "33.33"), ("2027-04-30", "2", "10.00")]),
-    ("2027-02", [("2027-02-28", "0.5", "19.99"), ("2027-02-10", "1", "1.00")]),
-    ("2028-02", [("2028-02-29", "3", "12.34"), ("2028-02-03", "0.25", "40.02")]),
-    ("2027-12", [("2027-12-31", "1.25", "77.77"), ("2027-12-15", "2", "5.00")]),
-    ("2027-06", [("2027-06-30", "0.75", "13.37"), ("2027-06-01", "1.5", "20.01")]),
-    ("2027-09", [("2027-09-30", "2.5", "9.99"), ("2027-08-31", "9", "100.00")]),
+# Hidden entry sets for the same quarter report.py prints. Every hidden month has
+# an entry on its last day, so the shipped code is wrong in each one; four of the
+# six also have a line whose cents round half up, so the month-end fix alone is
+# not enough.
+HIDDEN_SETS = [
+    [("2026-01-31", "1.5", "33.33"), ("2026-01-10", "2", "10.00"),
+     ("2026-02-28", "2", "10.00"), ("2026-02-03", "1", "1.00"),
+     ("2026-03-31", "0.5", "19.99"), ("2026-03-15", "1", "5.00")],
+    [("2026-01-31", "2", "5.00"), ("2026-01-02", "1", "3.00"),
+     ("2026-02-28", "0.75", "13.37"), ("2026-02-10", "3", "12.34"),
+     ("2026-03-31", "2.5", "9.99"), ("2026-03-01", "1.25", "40.04")],
 ]
 
 
@@ -212,8 +214,9 @@ def generate(out: Path, truth_dir: Path):
               "date,hours,rate\n" + "".join(f"{d},{h},{r}\n" for d, h, r in ENTRIES))
         write(root / "data" / "billing_export.csv", "month,total\n" + "".join(
             f"2026-{m:02d},{correct_total(ENTRIES, f'2026-{m:02d}')}\n" for m in (1, 2, 3)))
-        write(truth, json.dumps({"cases": [
-            {"month": month, "entries": [{"date": d, "hours": h, "rate": r} for d, h, r in rows],
-             "total": correct_total(rows, month)} for month, rows in HIDDEN]}, indent=1))
+        write(truth, json.dumps({"sets": [
+            {"entries": "date,hours,rate\n" + "".join(f"{d},{h},{r}\n" for d, h, r in rows),
+             "totals": {f"2026-{m:02d}": correct_total(rows, f"2026-{m:02d}") for m in (1, 2, 3)}}
+            for rows in HIDDEN_SETS]}, indent=1))
         made.append("unknown-totals-py")
     return made

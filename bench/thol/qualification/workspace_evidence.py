@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import posixpath
+import stat
 from pathlib import Path
 import tarfile
 
@@ -18,6 +19,7 @@ def retain(workspace, destination):
     manifest = {}
     links = {}
     directories = []
+    sockets = []
     with tarfile.open(destination / 'workspace.tar', 'w') as archive:
         for path in sorted(workspace.rglob('*')):
             relative = path.relative_to(workspace).as_posix()
@@ -40,10 +42,15 @@ def retain(workspace, destination):
                 info.size = path.stat().st_size
                 with path.open('rb') as stream:
                     archive.addfile(info, stream)
+            elif stat.S_ISSOCK(path.lstat().st_mode):
+                # A daemon's socket (codegraph leaves .codegraph/daemon.sock) has no
+                # bytes to grade and cannot be archived; it is recorded by path only.
+                sockets.append(relative)
             else:
                 raise ValueError('Workspace special file requires explicit handling')
     digest = hashlib.sha256((destination / 'workspace.tar').read_bytes()).hexdigest()
-    result = {'archiveSha256': digest, 'files': manifest, 'links': links, 'directories': sorted(directories)}
+    result = {'archiveSha256': digest, 'files': manifest, 'links': links, 'directories': sorted(directories),
+              'sockets': sockets}
     (destination / 'workspace.json').write_text(json.dumps(result, indent=2) + '\n')
     return result
 

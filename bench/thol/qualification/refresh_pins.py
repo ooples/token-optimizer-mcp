@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+import urllib.parse
 
 from version_drift import fetch_json, version_of
 
@@ -44,6 +45,27 @@ def relock(lock, tag, fetch):
     return {**lock, 'tag': tag, 'assets': assets}
 
 
+def recorded(before, absent):
+    return {k: (None if v is absent else v) for k, v in before.items()}
+
+
+def pin_pattern(entry, name, old_version):
+    """The Dockerfile pin of exactly this product at old_version.
+
+    A registry product is pinned as `<package>@<version>` or `<package>==<version>`,
+    with the package taken from its version source. Any other product's line must
+    name it as a whole token; a shared prefix (token-optimizer, tokenade) is not it.
+    """
+    source = entry.get('versionSource') or ''
+    version = re.escape(old_version) + r'(?![\d.])'
+    package = re.search(r'registry\.npmjs\.org/([^/]+)/', source) or re.search(r'pypi\.org/pypi/([^/]+)/', source)
+    if package:
+        spec = re.escape(urllib.parse.unquote(package.group(1)))
+        return re.compile(rf'((?<![\w./-]){spec}(?:@|==)){version}')
+    token = r'(?<![\w-])' + re.escape(name) + r'(?![\w-])'
+    return re.compile(rf'(^(?=.*{token}).*?(?<![\d.])){version}', re.IGNORECASE)
+
+
 def refresh(drift_rows, matrix, locks, dockerfile, fetch=fetch_json, now=None):
     now = now or datetime.now(timezone.utc).isoformat()
     changes = []
@@ -53,7 +75,9 @@ def refresh(drift_rows, matrix, locks, dockerfile, fetch=fetch_json, now=None):
             continue
         name, current = row['name'], row['current']
         entry = entries[name]
-        before = {k: entry.get(k) for k in ['latestPackage', 'release', 'head', 'latestObserved']}
+        moved = ['latestPackage', 'release', 'head', 'latestObserved', 'checkedAt', 'codexQualified']
+        absent = object()
+        before = {k: entry.get(k, absent) for k in moved}
         if entry.get('latestPackage'):
             entry['latestPackage'] = current
         elif 'commits?per_page=1' in (entry.get('versionSource') or ''):
@@ -71,21 +95,25 @@ def refresh(drift_rows, matrix, locks, dockerfile, fetch=fetch_json, now=None):
         except ValueError as error:
             # Nothing of this product moves: a half-refreshed product is worse than a stale one.
             for key, value in before.items():
-                entry[key] = value
-            changes.append({'name': name, 'before': before, 'after': current, 'error': str(error)})
+                if value is absent:
+                    entry.pop(key, None)
+                else:
+                    entry[key] = value
+            changes.append({'name': name, 'before': recorded(before, absent), 'after': current, 'error': str(error)})
             continue
         for lock_list, index, lock, lock_name in updates:
             lock_list[index] = lock
             relocked.append(lock_name)
+        before = recorded(before, absent)
         old_version = version_of(before['latestPackage'] or before['release'] or '')
         new_version = version_of(current)
-        pinned = re.compile(rf'(?<![\d.]){re.escape(old_version)}(?![\d.])') if old_version and old_version != new_version else None
         docker_lines = []
-        if pinned:
+        if old_version and old_version != new_version:
+            pin = pin_pattern(entry, name, old_version)
             lines = dockerfile.split('\n')
             for i, line in enumerate(lines):
-                if name.split('-')[0] in line.lower() and pinned.search(line):
-                    lines[i] = pinned.sub(new_version, line)
+                if pin.search(line):
+                    lines[i] = pin.sub(lambda m: m.group(1) + new_version, line)
                     docker_lines.append(lines[i].strip())
             dockerfile = '\n'.join(lines)
         changes.append({'name': name, 'before': before, 'after': current, 'relocked': relocked, 'dockerfile': docker_lines})

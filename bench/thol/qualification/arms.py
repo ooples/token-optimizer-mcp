@@ -11,6 +11,9 @@ import shutil
 import subprocess
 import tarfile
 
+# Codex's own limit for a command hook that sets no `timeout`; the audit wrapper keeps either.
+CODEX_HOOK_TIMEOUT_SECONDS = 600
+
 # Version/help probes run before installation during qualification only.
 PROBES = {
     'cartoon': [['--version'], ['--help'], ['setup', '--help']],
