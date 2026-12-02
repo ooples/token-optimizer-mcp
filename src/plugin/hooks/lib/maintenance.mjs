@@ -294,7 +294,13 @@ function newStoreDir(root, env) {
       // the second overwrite the first's record (and an adoption it recorded).
       writeFileSync(
         meta,
-        JSON.stringify({ root: canonicalPath(root), storeId: id, rootCommit, createdAt: new Date().toISOString() }),
+        JSON.stringify({
+          root: canonicalPath(root),
+          physicalRoot: physicalPath(root),
+          storeId: id,
+          rootCommit,
+          createdAt: new Date().toISOString(),
+        }),
         { flag: 'wx' }
       );
     }
@@ -302,6 +308,15 @@ function newStoreDir(root, env) {
     // The record names the project for dashboards; a store works without it.
   }
   return dir;
+}
+
+/** `path` with symlinks, junctions and Windows 8.3 short names resolved; as given when it cannot be resolved. */
+function physicalPath(path) {
+  try {
+    return canonicalPath(realpathSync.native(path));
+  } catch {
+    return canonicalPath(path);
+  }
 }
 
 /** The repository's first commit, or null when it is not a git repository. */
@@ -320,15 +335,8 @@ function repositoryRootCommit(root) {
     }).trim();
     // Compared physically: git reports the long, symlink-resolved path, while the root may be spelled through a
     // Windows 8.3 short name (C:\Users\RUNNER~1, as os.tmpdir() can give) or through a symlink.
-    const physical = (p) => {
-      let resolved = p;
-      try {
-        resolved = realpathSync.native(p);
-      } catch {}
-      const c = canonicalPath(resolved);
-      return process.platform === 'win32' || process.platform === 'darwin' ? c.toLowerCase() : c;
-    };
-    if (!top || physical(top) !== physical(root)) return null;
+    const fold = (p) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
+    if (!top || fold(physicalPath(top)) !== fold(physicalPath(root))) return null;
     const out = execFileSync('git', ['rev-list', '--max-parents=0', 'HEAD'], {
       cwd: root,
       encoding: 'utf8',
@@ -367,15 +375,24 @@ function adoptOrphanedStore(id, root, rootCommit, env) {
     // unmounted share also "does not exist"; adopting its store would take it
     // from that repository the next time the drive is back. Only a root whose
     // parent directory is present and which itself is not, was moved or deleted.
-    if (meta.rootCommit !== rootCommit || !meta.root || existsSync(meta.root) || !existsSync(dirname(meta.root)))
-      continue;
+    // A root opened through a symlink is judged by where the repository is: the
+    // link going away leaves a live repository, whose store stays its own.
+    if (meta.rootCommit !== rootCommit || !meta.root) continue;
+    const physical = meta.physicalRoot ?? meta.root;
+    if (existsSync(meta.root) || existsSync(physical) || !existsSync(dirname(physical))) continue;
     // A store in maintenance is never moved from under its migrator.
     if (readState(name, env).state !== NORMAL) continue;
     try {
       renameSync(join(projects, name), controlDir(id, env));
       writeFileSync(
         join(controlDir(id, env), 'meta.json'),
-        JSON.stringify({ ...meta, root: canonicalPath(root), storeId: id, adoptedFrom: { storeId: name, root: meta.root } })
+        JSON.stringify({
+          ...meta,
+          root: canonicalPath(root),
+          physicalRoot: physicalPath(root),
+          storeId: id,
+          adoptedFrom: { storeId: name, root: meta.root },
+        })
       );
       return true;
     } catch {

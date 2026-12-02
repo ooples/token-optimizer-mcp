@@ -5,7 +5,18 @@
 
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -169,5 +180,30 @@ describe('a store is only adopted by its own repository', () => {
     symlinkSync(real, link, 'junction');
     const store = projectStore(link, env);
     expect(JSON.parse(readFileSync(join(store, '..', 'meta.json'), 'utf8')).rootCommit).toMatch(/^[0-9a-f]{40}/);
+  });
+
+  test('removing the link a live repository was opened through does not hand its store to a clone', () => {
+    const real = join(work, 'real');
+    mkdirSync(real, { recursive: true });
+    const git = (...args) => spawnSync('git', args, { cwd: real, encoding: 'utf8' });
+    git('init', '-q');
+    writeFileSync(join(real, 'a.txt'), 'a');
+    git('add', 'a.txt');
+    git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'root');
+    const link = join(work, 'link');
+    symlinkSync(real, link, 'junction');
+    const store = projectStore(link, env);
+    mkdirSync(join(store, 'wiki'), { recursive: true });
+    writeFileSync(join(store, 'wiki', 'graph.jsonl'), '{"t":"n","id":"file:kept"}\n');
+    // The link goes; the repository it pointed at does not.
+    if (process.platform === 'win32') rmdirSync(link);
+    else unlinkSync(link);
+    expect(existsSync(real)).toBe(true);
+    const clone = join(work, 'clone');
+    spawnSync('git', ['clone', '-q', real, clone], { encoding: 'utf8' });
+    const cloneStore = projectStore(clone, env);
+    expect(cloneStore).not.toBe(store);
+    expect(readFileSync(join(store, 'wiki', 'graph.jsonl'), 'utf8')).toContain('file:kept');
+    expect(existsSync(join(cloneStore, 'wiki', 'graph.jsonl'))).toBe(false);
   });
 });
