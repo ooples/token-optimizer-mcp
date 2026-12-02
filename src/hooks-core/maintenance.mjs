@@ -311,15 +311,19 @@ function newStoreDir(root, env) {
 }
 
 /**
- * Keep the record's physical root on where the repository is now. A link the project is opened through can be pointed
- * elsewhere; a record still naming the old target would, once the link is removed, make a live store look orphaned.
+ * Keep the record's identity on the repository the project opens now. A link it is opened through can be pointed
+ * elsewhere; a record still naming the old target would, once the link is removed, make a live store look orphaned,
+ * and one still naming the old repository's first commit would hand the store to that repository's clones.
  */
 function refreshPhysicalRoot(metaPath, root) {
   try {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'));
-    const physicalRoot = physicalPath(root);
-    if (meta.physicalRoot === physicalRoot || !existsSync(root)) return;
-    writeFileSync(metaPath, JSON.stringify({ ...meta, physicalRoot }));
+    // Only a resolved location replaces the recorded one: a link missing for a moment must not write its own
+    // spelling over the repository's.
+    const physicalRoot = canonicalPath(realpathSync.native(root));
+    if (meta.physicalRoot === physicalRoot) return;
+    // The target changed, so the repository may have too: both identity fields are written together.
+    writeFileSync(metaPath, JSON.stringify({ ...meta, physicalRoot, rootCommit: repositoryRootCommit(root) }));
   } catch {
     // The record names the project for dashboards; a store works without it.
   }

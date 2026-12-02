@@ -238,4 +238,31 @@ describe('a store is only adopted by its own repository', () => {
     expect(projectStore(third, env)).not.toBe(store);
     expect(readFileSync(join(store, 'wiki', 'graph.jsonl'), 'utf8')).toContain('file:kept');
   });
+
+  test('a link pointed at another repository moves the record to that repository', () => {
+    const init = (dir, text) => {
+      mkdirSync(dir, { recursive: true });
+      const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'a.txt'), text);
+      git('add', 'a.txt');
+      git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', text);
+    };
+    const a = join(work, 'a');
+    const b = join(work, 'b');
+    init(a, 'a');
+    init(b, 'b');
+    const firstCommit = (dir) =>
+      spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    const link = join(work, 'link');
+    symlinkSync(a, link, 'junction');
+    const store = projectStore(link, env);
+    const metaPath = join(store, '..', 'meta.json');
+    expect(JSON.parse(readFileSync(metaPath, 'utf8')).rootCommit).toBe(firstCommit(a));
+    if (process.platform === 'win32') rmdirSync(link);
+    else unlinkSync(link);
+    symlinkSync(b, link, 'junction');
+    expect(projectStore(link, env)).toBe(store);
+    expect(JSON.parse(readFileSync(metaPath, 'utf8')).rootCommit).toBe(firstCommit(b));
+  });
 });
