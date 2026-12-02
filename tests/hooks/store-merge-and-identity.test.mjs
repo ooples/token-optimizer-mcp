@@ -311,6 +311,41 @@ describe('a store is only adopted by its own repository', () => {
     expect(meta().physicalRoot).not.toBe(recordedTarget);
   });
 
+  test('a lookup left pending is still asked after the link returns to its earlier target', () => {
+    const init = (dir, text) => {
+      mkdirSync(dir, { recursive: true });
+      const git = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+      git('init', '-q');
+      writeFileSync(join(dir, 'a.txt'), text);
+      git('add', 'a.txt');
+      git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', text);
+    };
+    const a = join(work, 'a');
+    const b = join(work, 'b');
+    init(a, 'a');
+    init(b, 'b');
+    const firstCommit = (dir) =>
+      spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { cwd: dir, encoding: 'utf8' }).stdout.trim();
+    const link = join(work, 'link');
+    const point = (target) => {
+      if (process.platform === 'win32') rmdirSync(link);
+      else unlinkSync(link);
+      symlinkSync(target, link, 'junction');
+    };
+    symlinkSync(a, link, 'junction');
+    const store = projectStore(link, env);
+    const metaPath = join(store, '..', 'meta.json');
+    const meta = () => JSON.parse(readFileSync(metaPath, 'utf8'));
+    point(b);
+    withoutGit(link);
+    expect(meta().rootCommit).toBeNull();
+    // Back to A, whose path the record still names: the pending lookup is asked anyway, and settles.
+    point(a);
+    projectStore(link, env);
+    expect(meta().rootCommit).toBe(firstCommit(a));
+    expect(meta().rootCommitPending).toBeUndefined();
+  });
+
   test('a git lookup that cannot run leaves the recorded commit alone on a first refresh', () => {
     const real = join(work, 'real');
     mkdirSync(real, { recursive: true });

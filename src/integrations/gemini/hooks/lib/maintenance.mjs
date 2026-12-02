@@ -323,17 +323,25 @@ function refreshPhysicalRoot(metaPath, root) {
     // Only a resolved location replaces the recorded one: a link missing for a moment must not write its own
     // spelling over the repository's.
     const physicalRoot = canonicalPath(realpathSync.native(root));
-    if (meta.physicalRoot === physicalRoot) return;
-    // The target changed, so the repository may have too: both identity fields are written together.
-    const rootCommit = repositoryRootCommit(root, TRANSIENT);
+    if (meta.physicalRoot === physicalRoot && !meta.rootCommitPending) return;
+    // The target changed (or an earlier lookup went unanswered), so the repository may have too: both identity fields
+    // are written together. Git runs in the resolved directory, not through the link, so a link retargeted meanwhile
+    // cannot pair one target's path with another's commit.
+    const rootCommit = repositoryRootCommit(physicalRoot, TRANSIENT);
     if (rootCommit === TRANSIENT) {
-      // Git could not answer (a timeout, git missing): nothing is confirmed, so the recorded target stays and the next
-      // call asks again. A first refresh keeps its commit; after a retarget the old target's commit no longer names
-      // this repository and is dropped.
-      if (meta.physicalRoot && meta.rootCommit) writeFileSync(metaPath, JSON.stringify({ ...meta, rootCommit: null }));
+      // Git could not answer (a timeout, git missing): nothing is confirmed, so the lookup stays pending and every
+      // call asks again until it is answered, whatever the link points at by then. A first refresh keeps its commit;
+      // after a retarget the old target's commit no longer names this repository and is dropped.
+      const retargeted = Boolean(meta.physicalRoot) && meta.physicalRoot !== physicalRoot;
+      if (!meta.rootCommitPending || (retargeted && meta.rootCommit))
+        writeFileSync(
+          metaPath,
+          JSON.stringify({ ...meta, rootCommit: retargeted ? null : meta.rootCommit, rootCommitPending: true })
+        );
       return;
     }
-    writeFileSync(metaPath, JSON.stringify({ ...meta, physicalRoot, rootCommit }));
+    const { rootCommitPending: _answered, ...settled } = meta;
+    writeFileSync(metaPath, JSON.stringify({ ...settled, physicalRoot, rootCommit }));
   } catch {
     // The record names the project for dashboards; a store works without it.
   }
