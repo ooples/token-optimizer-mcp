@@ -359,9 +359,10 @@ export function create(dir, { claim, anchors, type = 'finding', confidence = 0.9
     // A symbol must resolve in THIS pass: a renamed or deleted declaration keeps
     // its node (staleness needs it), and anchoring a new claim to that node
     // would store it against a historical hash.
-    const indexedSymbols = new Set();
+    // A rejected refresh leaves the previous node and hash: not current either.
+    const indexedSymbols = new Map();
     indexFile(dir, path, undefined, { requestedSymbols: symbol ? [symbol] : [], indexedSymbols });
-    if (symbol && !indexedSymbols.has(symbol)) continue;
+    if (symbol && indexedSymbols.get(symbol) !== true) continue;
     const target = symbol ? nodeId('symbol', symbolKey(path, symbol)) : nodeId('file', path);
     if (loadGraph(dir).nodes.has(target)) resolved.push(target);
   }

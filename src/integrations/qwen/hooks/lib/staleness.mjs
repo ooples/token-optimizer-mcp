@@ -121,7 +121,7 @@ function symbolSnapshotLimit() {
  * bounded: only regions that findings actually anchor to are stored, and a
  * function is orders of magnitude smaller than the file containing it.
  */
-export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null } = {}) {
+export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null, qualifiedIndex = null } = {}) {
   // This reads rawPath through its own loop rather than readAnySpelling, so it
   // needs the same guard: an unsafe path aborts libuv instead of throwing, and
   // the per-candidate try/catch below cannot catch that.
@@ -182,14 +182,17 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
 
   // Qualified anchors the graph already tracks are re-indexed with the rest, so
   // every re-index (capture, seed, curate) keeps them as fresh as plain names.
-  const requested = languageOf(path) === 'py'
-    ? [...new Set([...requestedSymbols, ...trackedQualifiedNames(load(dir), path)])]
-    : requestedSymbols;
+  // A bulk pass hands in `qualifiedIndex` (qualifiedNameIndex) so the graph log
+  // is folded once per pass, not once per Python file.
+  const tracked = languageOf(path) !== 'py' ? []
+    : qualifiedIndex ? [...(qualifiedIndex.get(path) ?? [])]
+      : trackedQualifiedNames(load(dir), path);
+  const requested = tracked.length ? [...new Set([...requestedSymbols, ...tracked])] : requestedSymbols;
   const symbols = extractSymbols(path, source, requested);
-  // The names this pass found in the current source. A symbol node outlives its
-  // declaration for staleness checks, so its presence in the graph does not mean
-  // the name still resolves.
-  if (indexedSymbols) for (const symbol of symbols) indexedSymbols.add(symbol.name);
+  // The names this pass found in the current source, each with whether its
+  // node write was accepted. A symbol node outlives its declaration for
+  // staleness checks, so its presence in the graph does not mean the name still
+  // resolves -- nor, after a rejected refresh, that it holds the current hash.
   for (const symbol of symbols) {
     const body = spanText(source, symbol);
     const symbolNode = putNode(dir, {
@@ -205,6 +208,10 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
       snapshot:
         snapshots && body.length <= symbolSnapshotLimit() ? body : undefined,
     });
+    indexedSymbols?.set(symbol.name, Boolean(symbolNode));
+    if (symbolNode && symbol.qualified && qualifiedIndex) {
+      qualifiedIndex.set(path, new Set([...(qualifiedIndex.get(path) ?? []), symbol.name]));
+    }
     putEdge(dir, fileNode, 'contains', symbolNode);
   }
 
@@ -1131,6 +1138,16 @@ export function invalidateChangedAnchors(dir, graph, rawPath) {
   // retrieval re-reports a change that has already been accounted for.
   if (source !== null) indexFile(dir, path, source, { requestedSymbols });
   return marked;
+}
+
+/** Tracked qualified Python names per file, for a bulk pass over many files. */
+export function qualifiedNameIndex(graph) {
+  const index = new Map();
+  for (const node of graph.nodes.values()) {
+    if (node.kind !== 'symbol' || !node.name?.includes('.') || languageOf(node.file) !== 'py') continue;
+    index.set(node.file, new Set([...(index.get(node.file) ?? []), node.name]));
+  }
+  return index;
 }
 
 function trackedQualifiedNames(graph, path) {

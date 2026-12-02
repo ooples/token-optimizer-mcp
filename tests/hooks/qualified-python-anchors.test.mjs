@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { extractSymbols, resolveSymbol, spanText } from '../../src/hooks-core/symbols.mjs';
 import { writeHarvested } from '../../src/hooks-core/harvest-write.mjs';
 import { load, nodeId } from '../../src/hooks-core/wiki.mjs';
-import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite } from '../../src/hooks-core/staleness.mjs';
+import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite, qualifiedNameIndex } from '../../src/hooks-core/staleness.mjs';
 import { create } from '../../src/hooks-core/curate.mjs';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
 
@@ -228,4 +228,68 @@ test('a section comment after a method is not part of its hash', () => {
   expect(span('Tax helpers, renamed')).toBe(span('Tax helpers'));
   const docstring = 'class Money:\n    def from_float(self):\n        """\n# not a comment\n"""\n';
   expect(resolveSymbol(file, docstring, 'Money.from_float')).toMatchObject({ endLine: 5 });
+});
+
+test('a rejected refresh of an existing symbol is reported as not current', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  const first = new Map();
+  indexFile(graph, file, undefined, { requestedSymbols: ['Money.from_float'], indexedSymbols: first });
+  expect(first.get('Money.from_float')).toBe(true);
+  const key = nodeId('symbol', `${canonicalPath(file)}#Money.from_float`);
+  const before = load(graph).nodes.get(key).hash;
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return round(v)\n');
+  const second = new Map();
+  process.env.TOKEN_OPTIMIZER_WIKI_DISABLED = '1';
+  try {
+    indexFile(graph, file, undefined, { requestedSymbols: ['Money.from_float'], indexedSymbols: second });
+  } finally {
+    delete process.env.TOKEN_OPTIMIZER_WIKI_DISABLED;
+  }
+  expect(second.get('Money.from_float')).toBe(false);
+  expect(load(graph).nodes.get(key).hash).toBe(before);
+});
+
+test('a bulk pass reuses one qualified-name index across files', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  writeHarvested(graph, [finding('Money.from_float')], { projectRoot: workspace });
+  const index = qualifiedNameIndex(load(graph));
+  expect([...index.get(canonicalPath(file))]).toEqual(['Money.from_float']);
+  const names = new Map();
+  indexFile(graph, file, undefined, { qualifiedIndex: index, indexedSymbols: names });
+  expect(names.get('Money.from_float')).toBe(true);
+  const other = join(workspace, 'other.py');
+  writeFileSync(other, 'class Tax:\n    def rate(self):\n        return 1\n');
+  indexFile(graph, other, undefined, { requestedSymbols: ['Tax.rate'], qualifiedIndex: index });
+  expect([...index.get(canonicalPath(other))]).toEqual(['Tax.rate']);
+});
+
+test('an initial BOM, CRLF continuations and form feeds do not hide declarations', () => {
+  expect(resolveSymbol(file, '\uFEFFclass Money:\n    def from_float(self):\n        return 1\n', 'Money.from_float'))
+    .toMatchObject({ line: 2 });
+  const crlf = 'class Money:\r\n    def \\\r\n        from_float(self):\r\n        return 1\r\n';
+  expect(resolveSymbol(file, crlf, 'Money.from_float')).toMatchObject({ line: 2, endLine: 4 });
+  expect(resolveSymbol(file, '\fclass C:\n    def m(self):\n        return 1\n', 'C.m')).toMatchObject({ line: 2 });
+});
+
+test.each([
+  ['a raw f-string field after a backslash', String.raw`    print(rf"\{data["#"]}")`],
+  ['a field after an escaped backslash', String.raw`    print(f"\\{data["#"]}")`],
+  ['a named unicode escape (not a field)', String.raw`    print(f"\N{BULLET} {data["#"]}")`],
+])('%s does not hide later declarations', (_, line) => {
+  const source = `class Money:\n    def before(self):\n${line}\n    def from_float(self):\n        return 1\n`;
+  expect(resolveSymbol(file, source, 'Money.from_float')).toMatchObject({ line: 4, endLine: 5 });
+});
+
+test('every tracked spelling of one declaration resolves to the same span', () => {
+  const source = 'class Money:\n    def café(self):\n        return 1\n';
+  const found = extractSymbols(file, source, ['Money.café', 'Money.cafe\u0301']).filter((s) => s.qualified);
+  expect(found.map((s) => s.name).sort()).toEqual(['Money.cafe\u0301', 'Money.café'].sort());
+  expect(new Set(found.map((s) => `${s.line}-${s.endLine}`)).size).toBe(1);
+});
+
+test('a rebound owner class makes its methods ambiguous', () => {
+  const source = 'class Money:\n    def from_float(self):\n        return 1\n\nclass Money:\n    pass\n';
+  expect(resolveSymbol(file, source, 'Money.from_float')).toBeNull();
+  expect(resolveSymbol(file, source.replace('class Money:\n    pass', 'class Other:\n    pass'), 'Money.from_float'))
+    .toMatchObject({ line: 2 });
 });

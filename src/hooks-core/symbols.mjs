@@ -266,9 +266,11 @@ export function spanText(text, symbol) {
   return String(text).split('\n').slice((symbol.startLine ?? symbol.line) - 1, symbol.endLine).join('\n');
 }
 
+// Columns of a line's indentation. A form feed resets the count, as CPython's
+// tokenizer does.
 function pythonIndent(prefix) {
   let indent = 0;
-  for (const c of prefix) indent += c === '\t' ? 8 - indent % 8 : 1;
+  for (const c of prefix) indent = c === '\f' ? 0 : indent + (c === '\t' ? 8 - indent % 8 : 1);
   return indent;
 }
 
@@ -294,7 +296,7 @@ function* pythonStatements(lines, free = []) {
   let pending = null;
   for (let line = 0; line < lines.length; line++) {
     const source = lines[line];
-    const prefix = source.match(/^[\t ]*/)[0];
+    const prefix = source.match(/^[\t \f]*/)[0];
     let pos = prefix.length;
     const clear = !stack.length && !depth && !continued;
     if (clear && (!source.slice(pos).trim() || source[pos] === '#')) {
@@ -310,8 +312,13 @@ function* pythonStatements(lines, free = []) {
       const top = stack.at(-1);
       const c = source[pos++];
       if (top?.kind === 'string' || top?.kind === 'spec') {
-        if (c === '\\' && top.kind === 'string') pos++;
-        else if (top.kind === 'string' && source.startsWith(top.quote, pos - 1)) {
+        if (c === '\\' && top.kind === 'string') {
+          if (top.fstring && source[pos] === '{') continue;
+          if (top.fstring && !top.raw && source[pos] === 'N' && source[pos + 1] === '{') {
+            const close = source.indexOf('}', pos + 2);
+            pos = close < 0 ? source.length : close + 1;
+          } else pos++;
+        } else if (top.kind === 'string' && source.startsWith(top.quote, pos - 1)) {
           pos += top.quote.length - 1;
           stack.pop();
         } else if (c === '{' && top.fstring) {
@@ -332,7 +339,8 @@ function* pythonStatements(lines, free = []) {
         const isPrefix = letters.length <= 2 && !(start > 0 && /[\p{ID_Continue}]/u.test(source[start - 1]));
         const quote = source.startsWith(c.repeat(3), pos - 1) ? c.repeat(3) : c;
         pos += quote.length - 1;
-        stack.push({ kind: 'string', quote, fstring: isPrefix && /[ftFT]/.test(letters) });
+        stack.push({ kind: 'string', quote, fstring: isPrefix && /[ftFT]/.test(letters),
+          raw: isPrefix && /[rR]/.test(letters) });
       } else if (top?.kind === 'field') {
         if ('([{'.includes(c)) top.depth++;
         else if (c === '}' && !top.depth) stack.pop();
@@ -372,19 +380,27 @@ export function resolveSymbol(path, text, name, symbols = extractSymbols(path, t
  * renumber stored `name~N` keys and shorten stored spans), and its pattern
  * also fires on declaration-like lines inside strings.
  */
-const PY_DECLARATION = /^[\t ]*(?:async[\t ]+)?(def|class)[\t ]+([\p{XID_Start}_][\p{XID_Continue}]*)/u;
+const PY_DECLARATION = /^[\t \f]*(?:async[\t ]+)?(def|class)[\t ]+([\p{XID_Start}_][\p{XID_Continue}]*)/u;
 
 // Resolve every requested alias in one pass over logical statements, including its decorators.
 // Names follow Python's __qualname__: a function's own scope is `name.<locals>`,
 // and identifiers compare after NFKC normalization, as Python reads them.
-function qualifiedPythonSymbols(lines, symbols, names) {
+function qualifiedPythonSymbols(source, symbols, names) {
+  // Every requested spelling of one normalized name gets the same span.
   const requested = new Map();
   for (const name of names) {
     const normalized = name.normalize('NFKC');
-    if (!requested.has(normalized)) requested.set(normalized, name);
+    requested.set(normalized, [...(requested.get(normalized) ?? []), name]);
   }
+  // The scanner's view: no initial BOM and no CR before the LF, both of which
+  // Python ignores. Line numbers are unchanged, and spans and snapshots are cut
+  // from the original text.
+  const lines = source.map((text, i) => (i ? text : text.replace(/^\uFEFF/, '')).replace(/\r$/, ''));
   const scopes = [];
   const matches = new Map();
+  // How often each qualified scope is declared. A rebound owner (two
+  // `class Money` blocks) makes every name below it ambiguous.
+  const declared = new Map();
   const free = [];
   let decorator = null;
   for (const { line, indent, header } of pythonStatements(lines, free)) {
@@ -403,28 +419,31 @@ function qualifiedPythonSymbols(lines, symbols, names) {
     const kind = declaration[1];
     const baseName = declaration[2].normalize('NFKC');
     const qualified = [...scopes.map((s) => s.name), baseName].join('.');
+    declared.set(qualified, (declared.get(qualified) ?? 0) + 1);
     // Raw declaration spans can stop at declaration-like text inside strings.
     // A qualified span ends at a logical dedent or the end of the file.
     const match = requested.has(qualified)
-      ? { name: requested.get(qualified), line, startLine, endLine: lines.length, indent, qualified: true }
+      ? { name: qualified, line, startLine, endLine: lines.length, indent, qualified: true,
+          owners: scopes.map((s) => s.declared) }
       : null;
     if (match) matches.set(qualified, matches.has(qualified) ? null : match);
-    scopes.push({ name: kind === 'def' ? `${baseName}.<locals>` : baseName, indent, match });
+    scopes.push({ name: kind === 'def' ? `${baseName}.<locals>` : baseName, declared: qualified, indent, match });
   }
   // Moving a method to EOF must not change its hash solely by adding the
   // file's trailing blank line, and a section comment after the suite at or
   // left of the declaration's indentation is not part of it. Only lines outside
   // every statement are trimmed, so text inside a multiline string stays, as do
   // comments between the suite's statements. Keep legacy span semantics unchanged.
-  const unique = [...matches.values()].filter(Boolean);
+  const unique = [...matches.values()].filter((match) => match && match.owners.every((o) => declared.get(o) === 1));
   for (const resolved of unique) {
     while (resolved.endLine > resolved.line && free[resolved.endLine]) {
       const text = lines[resolved.endLine - 1];
-      if (text.trim() && pythonIndent(text.match(/^[\t ]*/)[0]) > resolved.indent) break;
+      if (text.trim() && pythonIndent(text.match(/^[\t \f]*/)[0]) > resolved.indent) break;
       resolved.endLine--;
     }
   }
-  return unique;
+  return unique.flatMap(({ owners, ...resolved }) =>
+    requested.get(resolved.name).map((name) => ({ ...resolved, name })));
 }
 
 /** Stable key for a symbol node, so the same function is one node across runs. */
