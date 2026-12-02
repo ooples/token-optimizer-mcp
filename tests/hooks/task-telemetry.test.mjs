@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 import {
   ARM_CLASSIFIED,
   ARM_HOLDOUT,
+  MAX_LEDGER_BYTES,
+  TASK_LEDGER_GENERATION,
   ledgerPath,
   readTaskEvents,
   recordClassified,
@@ -96,6 +98,25 @@ describe('ledger', () => {
     expect(rows[0]).toMatchObject({ s: 's1', gen: 5, c: 'locate', client: 'codex', sig: ['locate:large-input', 'locate:where is'] });
     expect(rows[1]).toMatchObject({ c: 'fix', src: 'tool', calls: 2, arm: ARM_CLASSIFIED });
     expect(rows[2]).toMatchObject({ promptAt: 123, cu: 11, out: 3 });
+  });
+
+  test('a full ledger rotates whole, so no row is lost, and one hook rotates at a time', () => {
+    const env = homeEnv();
+    const row = (i) => JSON.stringify({ g: TASK_LEDGER_GENERATION, at: 1, k: 'settled', s: `old-${i}`, gen: 1, c: 'fix' });
+    const count = Math.ceil(MAX_LEDGER_BYTES / row(0).length) + 10;
+    mkdirSync(dirname(ledgerPath(env)), { recursive: true });
+    writeFileSync(ledgerPath(env), Array.from({ length: count }, (_, i) => row(i)).join('\n') + '\n');
+    // Another hook holds the rotation: this one appends without rotating.
+    writeFileSync(`${ledgerPath(env)}.rotate`, '');
+    recordSettled({ sessionId: 'during', taskClass: { category: 'fix', source: 'prompt', calls: 0, gen: 2 } }, env);
+    expect(existsSync(`${ledgerPath(env)}.1`)).toBe(false);
+    rmSync(`${ledgerPath(env)}.rotate`);
+    recordSettled({ sessionId: 'after', taskClass: { category: 'fix', source: 'prompt', calls: 0, gen: 3 } }, env);
+    expect(existsSync(`${ledgerPath(env)}.1`)).toBe(true);
+    expect(existsSync(`${ledgerPath(env)}.rotate`)).toBe(false);
+    const sessions = readTaskEvents(env).map((r) => r.s);
+    expect(sessions).toHaveLength(count + 2);
+    expect(sessions.slice(-2)).toEqual(['during', 'after']);
   });
 
   test('the arm is deterministic per session, off with the holdout off, and salted apart from the injection holdout', async () => {

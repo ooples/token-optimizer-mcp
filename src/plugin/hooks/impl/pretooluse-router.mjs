@@ -92,7 +92,7 @@ import {
 } from '../lib/capabilities.mjs';
 import { evaluateUcrGuards } from '../lib/ucr-guard.mjs';
 import { beginHookInvocation } from '../lib/observability.mjs';
-import { toolCallObserved } from '../lib/task-session.mjs';
+import { inheritParentTask, toolCallObserved } from '../lib/task-session.mjs';
 
 // The Claude plugin bundles this hook and the MCP declaration as one install.
 // THE BUNDLED INVENTORY IS ASSERTED ONLY FOR AN ACTUAL PLUGIN INSTALL.
@@ -190,6 +190,7 @@ try {
   // hooks, including when siblings share a transcript.
   const agentScope = stateScope(raw, payload.transcript_path);
   const state = loadState(payload.session_id, agentScope);
+  inheritParentTask(state, payload.session_id, agentScope, payload.transcript_path ?? null);
   const toolEvidence = optimizerToolsForHook(raw, state);
   rememberOptimizerTools(state, toolEvidence);
   // This agent's position in its session, for pricing an outline. Counted in the
@@ -197,8 +198,8 @@ try {
   // its parent's and siblings' total.
   state.toolCalls = (Number(state.toolCalls) || 0) + 1;
   // The second classification pass, before the outline decision below reads
-  // it: a whole-file read of a huge input or a rewrite of a read file settles
-  // the task's category for this very call (task-class.mjs).
+  // it: a whole-file read of a huge input can settle an UNKNOWN task's
+  // category for this very call. Writes prove no category (task-class.mjs).
   try {
     toolCallObserved(state, payload, { cwd: payload.cwd });
   } catch {

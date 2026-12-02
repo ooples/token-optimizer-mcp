@@ -22,13 +22,13 @@
  * not silently the subject of both experiments at once.
  */
 
-import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { holdoutSettings, holdoutUnit } from './injection-holdout.mjs';
 
 export const LEDGER_FILE = 'task-classes.jsonl';
-/** Trimmed to its newer half past this size; a record is ~150 bytes. */
+/** Rotated to `${LEDGER_FILE}.1` past this size; a record is ~150 bytes. */
 export const MAX_LEDGER_BYTES = 4 * 1024 * 1024;
 /** Bumped when the record shape or the arm draw changes, so old rows are not mixed in. */
 export const TASK_LEDGER_GENERATION = 1;
@@ -61,20 +61,52 @@ function signalNames(signals) {
     : [];
 }
 
+/**
+ * Past the cap the ledger is renamed to `.1`, replacing the previous one, and
+ * appends start a new file. A RENAME, NOT A REWRITE: the old trim read the file
+ * and wrote its newer half back, so a row another hook appended in between was
+ * overwritten. A rename moves every row appended before it, and every later
+ * append goes to the new file. One hook rotates at a time, and it checks the
+ * size again under the lock, so a second rotation cannot push a fresh file over
+ * the full `.1`.
+ */
+function rotateIfFull(path) {
+  try {
+    if (statSync(path).size <= MAX_LEDGER_BYTES) return;
+  } catch {
+    return; // No ledger yet.
+  }
+  const lock = `${path}.rotate`;
+  try {
+    closeSync(openSync(lock, 'wx', 0o600));
+  } catch {
+    // Another hook is rotating. A lock a killed hook left behind is cleared once stale.
+    try {
+      if (Date.now() - statSync(lock).mtimeMs > 10_000) unlinkSync(lock);
+    } catch {
+      // Released meanwhile.
+    }
+    return;
+  }
+  try {
+    if (statSync(path).size > MAX_LEDGER_BYTES) renameSync(path, `${path}.1`);
+  } catch {
+    // Busy (a Windows reader holds it): the next record tries again.
+  } finally {
+    try {
+      unlinkSync(lock);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
 /** Append one record. Best effort: telemetry must never cost a hook its answer. */
 export function recordTaskEvent(event, env = process.env) {
   try {
     const path = ledgerPath(env);
     mkdirSync(home(env), { recursive: true, mode: 0o700 });
-    try {
-      if (statSync(path).size > MAX_LEDGER_BYTES) {
-        const text = readFileSync(path, 'utf8');
-        const half = text.slice(Math.floor(text.length / 2));
-        writeFileSync(path, half.slice(half.indexOf('\n') + 1), { mode: 0o600 });
-      }
-    } catch {
-      // No ledger yet.
-    }
+    rotateIfFull(path);
     appendFileSync(path, `${JSON.stringify({ g: TASK_LEDGER_GENERATION, at: Date.now(), ...event })}\n`, {
       mode: 0o600,
     });
@@ -128,11 +160,14 @@ export function recordOutcomes(sessionId, segments, env = process.env) {
 
 /** Every record of the current generation, oldest first. */
 export function readTaskEvents(env = process.env, { since = 0 } = {}) {
+  // The rotated half first: it holds the older rows.
   let text = '';
-  try {
-    text = readFileSync(ledgerPath(env), 'utf8');
-  } catch {
-    return [];
+  for (const path of [`${ledgerPath(env)}.1`, ledgerPath(env)]) {
+    try {
+      text += `${readFileSync(path, 'utf8')}\n`;
+    } catch {
+      // Not rotated yet, or no ledger at all.
+    }
   }
   const rows = [];
   for (const line of text.split('\n')) {

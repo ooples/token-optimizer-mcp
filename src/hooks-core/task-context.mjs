@@ -12,9 +12,10 @@ const MAX_MESSAGES = 6;
 const MAX_TEXT = 4000;
 const MAX_AGE = 24 * 60 * 60 * 1000;
 
-const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|option\s+#?\d{1,2}|#?\d{1,2})\b)/i;
+const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|(?:use|pick|choose)\s+#?\d{1,2}|option\s+#?\d{1,2}|#?\d{1,2})\b)/i;
 const STOP = /^(?:no\b|stop\b|cancel\b|never ?mind\b|forget (?:it|that)\b)|\b(?:don'?t|do not) (?:do|continue|proceed|use)\b/i;
-const CHOICE = /\boption\s*#?(\d{1,2})\b|#(\d{1,2})\b|\bdo\s+(\d{1,2})\b|^(\d{1,2})(?:\s+please)?[.!]?$/i;
+// A bare number after a lead-in is a choice too: "go with 2", "yes, 2", "use 2".
+const CHOICE = /\boption\s*#?(\d{1,2})\b|#(\d{1,2})\b|\bdo\s+(\d{1,2})\b|^(\d{1,2})(?:\s+please)?[.!]?$|^(?:(?:yes|yeah|ok(?:ay)?|sure)[,\s]+)?(?:please\s+)?(?:go with|use|pick|choose)\s+(\d{1,2})\b|^(?:yes|yeah|ok(?:ay)?|sure)[,\s]+(\d{1,2})\b/i;
 // A second number can share the first marker, as in "option 1 or 2".
 const NEXT_CHOICE = /^\s*(?:[,/&–-]\s*|(?:,\s*)?(?:and|or|then|through|to)\s+)(?:option\s*#?|#)?\d{1,2}\b/i;
 const CHOICE_REPLY = /^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*)?(?:(?:please\s+)?(?:do|use|go with|choose|pick)\s+)?(?:option\s*#?\d{1,2}|#\d{1,2}|\d{1,2}\b)/i;
@@ -135,7 +136,7 @@ export function resolveTaskPrompt(prompt, {
   let candidate = '';
   if (last?.role === 'assistant') {
     if (!choice) candidate = proposal(assistantText);
-    else if (!multipleChoices) candidate = selectedOption(assistantText, Number(choice[1] || choice[2] || choice[3] || choice[4]));
+    else if (!multipleChoices) candidate = selectedOption(assistantText, Number(choice.slice(1).find((group) => group !== undefined)));
   }
   if (candidate) {
     // Proposed paths are not current user requests: do not stat them.

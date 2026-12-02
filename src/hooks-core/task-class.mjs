@@ -257,7 +257,7 @@ export function categoryFromToolCall(call, { cwd } = {}) {
     const out = typeof call.tool_response === 'string'
       ? call.tool_response
       : JSON.stringify(call.tool_response || '');
-    if (TEST_COMMAND.test(command) && /\b(?:FAILED|FAIL|failures?=|[1-9]\d* failed|AssertionError)\b/.test(out.slice(0, 20000)))
+    if (TEST_COMMAND.test(command) && /\b(?:FAILED|FAIL|failures?=[1-9]\d*|[1-9]\d* failed|AssertionError)\b/.test(out.slice(0, 20000)))
       return TaskCategory.FIX;
   }
   return null;

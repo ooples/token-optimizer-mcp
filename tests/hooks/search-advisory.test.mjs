@@ -398,38 +398,40 @@ describe('the seed keeps the promise its budget makes', () => {
     // The graph is keyed on the project root but seeding walked cwd, so a
     // session started in repo/src wrote a PARTIAL index into the project-wide
     // store -- and alreadySeeded then reported the project as done, so every
-    // later session inherited the gap and never filled it.
+    // later session inherited the gap and never filled it. The test above
+    // covers the root; this one covers the walk being BREADTH-first, so a
+    // capped seed reaches every top-level directory before one deep subtree
+    // takes the whole budget.
+    //
+    // A FIXTURE, NOT THIS REPOSITORY. Measured on the repository itself the
+    // answer depended on its shape: a 400-file cap was spent on bench/ and
+    // src/, and a fifth top-level directory existed only once `dist/` had
+    // been built, so the same test passed on CI and failed in a fresh checkout.
+    const proj = mkdtempSync(join(tmpdir(), 'advisory-breadth-'));
     const dir = mkdtempSync(join(tmpdir(), 'advisory-scope-'));
+    const tops = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
     try {
-      seedProject(dir, REPO, { maxFiles: 400, budgetMs: 10_000 });
-      const seeded = load(dir);
-      const files = [...seeded.nodes.values()]
-        .filter((n) => n.kind === 'file')
-        .map((n) => n.path || n.key);
-      // Files from more than one top-level directory of the repo prove the walk
-      // started at the root rather than inside one of them.
-      // RELATIVE TO THE REPO ROOT, not the immediate parent. Counting parent
-      // directories proves nothing: a walk confined to REPO/bench alone yields
-      // many distinct parents, so the old assertion passed on exactly the
-      // subtree-only behaviour it exists to detect.
+      for (const top of tops) {
+        mkdirSync(join(proj, top), { recursive: true });
+        writeFileSync(join(proj, top, 'index.mjs'), `export const ${top} = 1;\n`);
+      }
+      // The first directory hides a subtree larger than the whole cap.
+      mkdirSync(join(proj, 'alpha', 'deep'), { recursive: true });
+      for (let i = 0; i < 40; i++)
+        writeFileSync(join(proj, 'alpha', 'deep', `f${i}.mjs`), `export const f${i} = ${i};\n`);
+      seedProject(dir, proj, { maxFiles: 10, budgetMs: 10_000 });
       const norm = (v) => String(v).split('\\').join('/');
-      const rootPrefix = norm(REPO) + '/';
-      const tops = new Set(
-        files
-          .map(norm)
+      const rootPrefix = norm(proj) + '/';
+      const reached = new Set(
+        [...load(dir).nodes.values()]
+          .filter((n) => n.kind === 'file')
+          .map((n) => norm(n.path || n.key))
           .filter((f) => f.startsWith(rootPrefix))
           .map((f) => f.slice(rootPrefix.length).split('/')[0])
-          .filter(Boolean)
       );
-      // THE THRESHOLD IS MEASURED, NOT GUESSED, and "more than one" was too
-      // weak to detect the bug. Seeding resolves imports, so a walk confined
-      // to REPO/bench still produces file nodes under a second top-level
-      // directory and clears any >1 bar. Measured on this repository: a walk
-      // from the root reaches 15 top-level directories, a walk from
-      // REPO/bench reaches 2. Five separates them with room for the tree to
-      // change shape without becoming flaky.
-      expect(tops.size).toBeGreaterThanOrEqual(5);
+      expect([...reached].sort()).toEqual([...tops].sort());
     } finally {
+      rmSync(proj, { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
     }
   });

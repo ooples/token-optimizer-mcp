@@ -10,13 +10,19 @@ import { resolveTaskPrompt, readTaskContext, TASK_CONTEXT_BYTES } from '../../sr
 
 let dir;
 const previousStateDir = process.env.TOKEN_OPTIMIZER_STATE_DIR;
+const previousHome = process.env.TOKEN_OPTIMIZER_HOME;
+// The ledger lives in TOKEN_OPTIMIZER_HOME; without it a test writes the developer's own.
+const isolated = () => ({ TOKEN_OPTIMIZER_HOME: join(dir, 'home') });
 beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), 'task-context-'));
   process.env.TOKEN_OPTIMIZER_STATE_DIR = join(dir, 'state');
+  process.env.TOKEN_OPTIMIZER_HOME = join(dir, 'home');
 });
 afterAll(() => {
   if (previousStateDir === undefined) delete process.env.TOKEN_OPTIMIZER_STATE_DIR;
   else process.env.TOKEN_OPTIMIZER_STATE_DIR = previousStateDir;
+  if (previousHome === undefined) delete process.env.TOKEN_OPTIMIZER_HOME;
+  else process.env.TOKEN_OPTIMIZER_HOME = previousHome;
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -71,6 +77,13 @@ describe('conversation-aware task resolution', () => {
     expect(resolve('option 9', 'build', messages).category).toBe('build');
     expect(resolve('yes do #1 and #2', 'build', messages).category).toBe('build');
   });
+
+  test.each(['go with 2', 'yes, 2', 'use 2', 'pick 2', 'yes, go with 2', 'ok 2'])(
+    'a bare number after a lead-in selects its option: %s', (prompt) => {
+      const messages = [{ role: 'assistant', text: '1. Fix the failing test.\n2. Rewrite the whole file in TypeScript.' }];
+      expect(resolve(prompt, 'fix', messages)).toMatchObject({ category: 'rewrite', source: 'context' });
+      expect(resolve(`${prompt} or 1`, 'survey', messages)).toMatchObject({ category: 'survey', source: 'inherited' });
+    });
 
   test('a completed action is not a new proposal', () => {
     expect(resolve('continue', 'fix', [{ role: 'assistant', text: 'I rewrote the whole file and wrote an audit report. The bug still needs fixing.' }]).category).toBe('fix');
@@ -201,10 +214,10 @@ describe('bounded transcript context', () => {
 
   test('a follow-up starts a new correction window and old tool evidence cannot replace it', () => {
     const sessionId = 'context-state';
-    const first = promptSubmitted({ sessionId, prompt: 'Rewrite the whole file in TypeScript', cwd: dir, env: {}, now: 1000 });
+    const first = promptSubmitted({ sessionId, prompt: 'Rewrite the whole file in TypeScript', cwd: dir, env: isolated(), now: 1000 });
     expect(first.category).toBe('rewrite');
     const stale = loadState(sessionId);
-    promptSubmitted({ sessionId, prompt: 'continue', cwd: dir, env: {}, now: 2000 });
+    promptSubmitted({ sessionId, prompt: 'continue', cwd: dir, env: isolated(), now: 2000 });
     toolCallObserved(stale, { tool_name: 'Bash', tool_input: { command: 'npm test' }, tool_response: 'FAIL' }, { cwd: dir });
     saveState(sessionId, stale);
     expect(loadState(sessionId).taskClass).toMatchObject({ category: 'rewrite', source: 'inherited', calls: 0, gen: 2000 });
@@ -227,13 +240,13 @@ describe('bounded transcript context', () => {
   test('several follow-ups in the same millisecond preserve the task', () => {
     const sessionId = 'context-same-time';
     for (const prompt of ['Rewrite the whole file', 'continue', 'continue', 'yes'])
-      expect(promptSubmitted({ sessionId, prompt, env: {}, now: 3000 }).category).toBe('rewrite');
+      expect(promptSubmitted({ sessionId, prompt, env: isolated(), now: 3000 }).category).toBe('rewrite');
     expect(loadState(sessionId).taskClass.gen).toBe(3003);
   });
 
   test('an explicit switch releases and reactivates instructions already delivered', () => {
     const sessionId = 'context-instructions';
-    const submit = (prompt, now, env = {}) => promptSubmitted({ sessionId, prompt, cwd: dir, env, now });
+    const submit = (prompt, now, env = isolated()) => promptSubmitted({ sessionId, prompt, cwd: dir, env, now });
     expect(submit('Fix the failing tests', 1000).context).toContain('Keep output lean');
     expect(submit('now write a report about the fix', 2000, { TOKEN_OPTIMIZER_OUTPUT_DISCIPLINE: 'off' }).context).toContain('inactive');
     expect(submit('continue', 3000, { TOKEN_OPTIMIZER_OUTPUT_DISCIPLINE: 'off' }).context).toBe('');

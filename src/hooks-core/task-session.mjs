@@ -85,6 +85,18 @@ export function toolCallObserved(state, payload, { cwd, count = true } = {}) {
   state.taskClass = { ...next, gen: Number(before?.gen) || 0 };
 }
 
+/**
+ * A SUBAGENT HAS NO PROMPT HOOK OF ITS OWN: the prompt classified its parent's
+ * scope, so until something classifies the subagent it works on that task. Its
+ * own scope would otherwise run the UNKNOWN row -- outlining a rewrite. Only a
+ * known task is inherited; the subagent's own calls may still settle UNKNOWN.
+ */
+export function inheritParentTask(state, sessionId, agentScope, parentScope) {
+  if (!state || state.taskClass || agentScope === parentScope) return;
+  const parent = loadState(sessionId, parentScope).taskClass;
+  if (parent && parent.category !== TaskCategory.UNKNOWN) state.taskClass = { ...parent, source: 'inherited' };
+}
+
 /** SessionStart: the context was (re)built, so prompt-time text is due again. */
 export function contextStarted(state, now = Date.now()) {
   if (state) state.contextStartedAt = now;

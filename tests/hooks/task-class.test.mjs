@@ -31,13 +31,20 @@ const HOOKS = join(HERE, '..', '..', 'src', 'plugin', 'hooks');
 let workspace;
 let stateDir;
 let bigLog;
+const previousHome = process.env.TOKEN_OPTIMIZER_HOME;
+// The ledger lives in TOKEN_OPTIMIZER_HOME; without it a test writes the
+// developer's own. Spawned hooks inherit it through process.env.
+const isolated = () => ({ TOKEN_OPTIMIZER_HOME: join(stateDir, 'home') });
 beforeAll(() => {
   workspace = mkdtempSync(join(tmpdir(), 'task-class-'));
   stateDir = mkdtempSync(join(tmpdir(), 'task-class-state-'));
+  process.env.TOKEN_OPTIMIZER_HOME = join(stateDir, 'home');
   bigLog = join(workspace, 'release.log');
   writeFileSync(bigLog, 'line\n'.repeat(80_000)); // 400 KB
 });
 afterAll(() => {
+  if (previousHome === undefined) delete process.env.TOKEN_OPTIMIZER_HOME;
+  else process.env.TOKEN_OPTIMIZER_HOME = previousHome;
   rmSync(workspace, { recursive: true, force: true });
   rmSync(stateDir, { recursive: true, force: true });
 });
@@ -73,6 +80,13 @@ describe('the prompt pass', () => {
     const named = classifyPrompt('Look at `release.log` and tell me about the deploy.', { cwd: workspace });
     expect(named.category).toBe(TaskCategory.LOCATE);
     expect(named.signals.some((s) => s.startsWith('locate:large-input:'))).toBe(true);
+  });
+
+  test('a passing run that reports failures=0 is no failure', () => {
+    const run = (out) => categoryFromToolCall({ tool_name: 'Bash', tool_input: { command: 'pytest -q' }, tool_response: out });
+    expect(run('Ran 12 tests in 0.1s\nOK (failures=0, errors=0)')).toBeNull();
+    expect(run('Ran 12 tests in 0.1s\nFAILED (failures=2)')).toBe(TaskCategory.FIX);
+    expect(run('collected 3 items, failures=3')).toBe(TaskCategory.FIX);
   });
 
   test('a remote or device path the prompt names is never stat-ed', () => {
@@ -184,7 +198,7 @@ describe('saved by parallel hooks (saveState)', () => {
 
   test('calls counted by hooks that loaded the same snapshot are added, not maxed', () => {
     const session = `m${Math.random().toString(36).slice(2)}`;
-    promptSubmitted({ sessionId: session, prompt: 'fix the failing tests', cwd: dir, env: {} });
+    promptSubmitted({ sessionId: session, prompt: 'fix the failing tests', cwd: dir, env: isolated() });
     const loaded = Array.from({ length: 4 }, () => loadState(session));
     for (const state of loaded) {
       toolCallObserved(state, grep, { cwd: dir });
@@ -196,7 +210,7 @@ describe('saved by parallel hooks (saveState)', () => {
   test('one hook saving twice counts its call once', () => {
     // The router saves for a subagent briefing and again for its verdict.
     const session = `s${Math.random().toString(36).slice(2)}`;
-    promptSubmitted({ sessionId: session, prompt: 'fix the failing tests', cwd: dir, env: {} });
+    promptSubmitted({ sessionId: session, prompt: 'fix the failing tests', cwd: dir, env: isolated() });
     const state = loadState(session);
     toolCallObserved(state, grep, { cwd: dir });
     saveState(session, state);
@@ -216,10 +230,10 @@ describe('saved by parallel hooks (saveState)', () => {
 
   test("a late correction from the previous prompt's task does not become the new task's", () => {
     const session = `g${Math.random().toString(36).slice(2)}`;
-    promptSubmitted({ sessionId: session, prompt: 'Look around this repository.', cwd: dir, env: {}, now: 1000 });
+    promptSubmitted({ sessionId: session, prompt: 'Look around this repository.', cwd: dir, env: isolated(), now: 1000 });
     const stale = loadState(session); // a post-tool hook loads the first task
     expect(stale.taskClass.category).toBe(TaskCategory.UNKNOWN);
-    promptSubmitted({ sessionId: session, prompt: 'Rewrite the whole file rules.py in TypeScript.', cwd: dir, env: {}, now: 2000 });
+    promptSubmitted({ sessionId: session, prompt: 'Rewrite the whole file rules.py in TypeScript.', cwd: dir, env: isolated(), now: 2000 });
     toolCallObserved(stale, red, { cwd: dir, count: false }); // red tests: would settle UNKNOWN as FIX
     expect(stale.taskClass.category).toBe(TaskCategory.FIX);
     saveState(session, stale);
@@ -228,7 +242,7 @@ describe('saved by parallel hooks (saveState)', () => {
   test('a parallel correction cannot make a move one call could not', () => {
     // Both loaded UNKNOWN; the locate correction must survive a late red test.
     const session = `o${Math.random().toString(36).slice(2)}`;
-    promptSubmitted({ sessionId: session, prompt: 'Look around.', cwd: dir, env: {} });
+    promptSubmitted({ sessionId: session, prompt: 'Look around.', cwd: dir, env: isolated() });
     const locating = loadState(session);
     const testing = loadState(session);
     toolCallObserved(locating, { tool_name: 'Read', tool_input: { file_path: bigLog } }, { cwd: dir });
@@ -242,7 +256,7 @@ describe('saved by parallel hooks (saveState)', () => {
 
   test('a call that parallel saves push past the window moves nothing', () => {
     const session = `w${Math.random().toString(36).slice(2)}`;
-    promptSubmitted({ sessionId: session, prompt: 'Look around.', cwd: dir, env: {} });
+    promptSubmitted({ sessionId: session, prompt: 'Look around.', cwd: dir, env: isolated() });
     const warm = loadState(session);
     for (let i = 0; i < RECLASSIFY_WINDOW - 1; i++) toolCallObserved(warm, grep, { cwd: dir });
     saveState(session, warm);
@@ -287,7 +301,7 @@ describe('saved by parallel hooks (saveState)', () => {
 
   test("a tally never undoes a concurrent correction in the same task", () => {
     const session = `t${Math.random().toString(36).slice(2)}`;
-    promptSubmitted({ sessionId: session, prompt: 'Look around this repository.', cwd: dir, env: {} });
+    promptSubmitted({ sessionId: session, prompt: 'Look around this repository.', cwd: dir, env: isolated() });
     const correcting = loadState(session);
     const tallying = loadState(session);
     toolCallObserved(correcting, red, { cwd: dir });
@@ -393,6 +407,22 @@ describe('through the Claude Code hooks', () => {
     expect(states).toHaveLength(2);
     expect(states.map((state) => state.toolCalls)).toEqual([1, 1]);
     expect(states.map((state) => state.taskClass.category).sort()).toEqual([TaskCategory.FIX, TaskCategory.REWRITE]);
+  });
+
+  test('a subagent with no prompt of its own works on its parent session task', () => {
+    const session = 'claude-subagent-inherits';
+    const shared = { session_id: session, cwd: workspace, transcript_path: join(workspace, 'parent.jsonl') };
+    expect(run('user-prompt-submit.mjs', { ...shared, prompt: 'Rewrite the whole file rules.py in TypeScript.' }).status).toBe(0);
+    expect(run('pretooluse-router.mjs', {
+      ...shared, agent_id: 'worker', tool_name: 'Read', tool_input: { file_path: bigLog, limit: 1 },
+    }).status).toBe(0);
+    const states = readdirSync(stateDir).filter((name) => name.startsWith(session) && name.endsWith('.json'))
+      .map((name) => JSON.parse(readFileSync(join(stateDir, name), 'utf8')).taskClass);
+    expect(states).toHaveLength(2);
+    expect(states.map((t) => t.category)).toEqual([TaskCategory.REWRITE, TaskCategory.REWRITE]);
+    expect(states.map((t) => t.source).sort()).toEqual(['inherited', 'prompt']);
+    // The prompt's ledger row landed in the test's home, not the developer's.
+    expect(readFileSync(join(stateDir, 'home', 'task-classes.jsonl'), 'utf8')).toContain(session);
   });
 
   test('SessionStart leaves the block to the prompt', () => {

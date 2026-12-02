@@ -155,7 +155,7 @@ import {
 import { scheduleCodexFold, takeCodexNotice } from './codexprune.mjs';
 import { OUTPUT_DISCIPLINE, settingsFor } from './task-settings.mjs';
 import { TaskCategory } from './task-class.mjs';
-import { contextStarted, promptSubmitted, toolCallObserved } from './task-session.mjs';
+import { contextStarted, inheritParentTask, promptSubmitted, toolCallObserved } from './task-session.mjs';
 import { recordSettled } from './task-ledger.mjs';
 import { onToolFailure, recordTurnEnd } from './loopguard.mjs';
 
@@ -1764,13 +1764,7 @@ async function runHook(clientName, event, invocation) {
       // firehose is read for ARRIVALS only if an unscored refresh exists, so
       // the dormant case never pays for that. The moment an issuer exists, the
       // decision starts learning with no second wiring change.
-      const cwd =
-        (Array.isArray(raw.workspacePaths)
-          ? raw.workspacePaths[0]
-          : undefined) ||
-        raw.cwd ||
-        raw.working_directory ||
-        process.cwd();
+      const cwd = payloadCwd(raw);
       const dir = wikiDir(projectRootFor(join(cwd, '__session__'), cwd));
       scoreRefreshes(dir);
     } catch {
@@ -1791,13 +1785,7 @@ async function runHook(clientName, event, invocation) {
       // BEFORE `derive`, deliberately: the correction detector reads the archive
       // first and treats the live transcript as the fallback, and the archive is
       // the copy that survives into later sessions.
-      const cwd =
-        (Array.isArray(raw.workspacePaths)
-          ? raw.workspacePaths[0]
-          : undefined) ||
-        raw.cwd ||
-        raw.working_directory ||
-        process.cwd();
+      const cwd = payloadCwd(raw);
       const dir = wikiDir(projectRootFor(join(cwd, '__session__'), cwd));
       if (transcriptPath) archive(dir, transcriptPath, { sessionId });
     } catch {
@@ -1815,13 +1803,7 @@ async function runHook(clientName, event, invocation) {
       // the two is the number that says whether the bound is doing anything --
       // one figure alone cannot distinguish "nothing to derive" from "derived
       // plenty and stored none of it".
-      const cwd =
-        (Array.isArray(raw.workspacePaths)
-          ? raw.workspacePaths[0]
-          : undefined) ||
-        raw.cwd ||
-        raw.working_directory ||
-        process.cwd();
+      const cwd = payloadCwd(raw);
       // WHERE THE WORK HAPPENED, NOT WHERE THE CLIENT WAS LAUNCHED.
       //
       // `projectRootFor` on a cwd with no VCS marker -- a home directory, which
@@ -2042,6 +2024,7 @@ async function runHook(clientName, event, invocation) {
   // falls back to session scope, which is right for a main session's own calls.
   const agentScope = stateScope(raw, payload.transcript_path || null);
   const state = loadState(payload.session_id, agentScope);
+  inheritParentTask(state, payload.session_id, agentScope, payload.transcript_path || null);
   // GRADE THE CALL THAT JUST COMPLETED, BEFORE ANYTHING READS THE INVENTORY.
   //
   // A post-tool event is the only moment the hooks learn whether a declared
@@ -2213,8 +2196,8 @@ async function runHook(clientName, event, invocation) {
     // This agent's position in its session, which prices an outline.
     state.toolCalls = (Number(state.toolCalls) || 0) + 1;
     // The second classification pass, before the outline decision below reads
-    // it: a whole-file read of a huge input or a rewrite of a read file settles
-    // the task's category for this very call (task-class.mjs).
+    // it: a whole-file read of a huge input can settle an UNKNOWN task's
+    // category for this very call. Writes prove no category (task-class.mjs).
     try {
       toolCallObserved(state, payload, { cwd: payload.cwd });
     } catch {
