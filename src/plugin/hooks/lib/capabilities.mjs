@@ -518,6 +518,22 @@ export const CLIENT_HOOK_INSTALLS = Object.freeze({
       preTool: 'pre-tool.mjs',
       postTool: 'post-tool.mjs',
     }),
+    // OpenCode runs nothing in `.opencode/hooks`; it loads plugins from
+    // `.opencode/plugins`, and the plugin is what invokes those hooks. Installing
+    // the hooks alone therefore produced a directory of dead files that reported
+    // success -- so the plugin is part of this client's install, not an optional
+    // extra in the README.
+    plugin: Object.freeze({
+      source: 'src/integrations/opencode/.opencode/plugins/token-optimizer.js',
+      dir: '.opencode/plugins/token-optimizer.js',
+    }),
+    // Same trap one step earlier in the docs: the guidance file is what the
+    // `instructions` entry loads, so an install without it silently loses the
+    // routing policy that makes the hooks worth having.
+    guidance: Object.freeze({
+      source: 'src/integrations/AGENTS.md',
+      dir: 'AGENTS.md',
+    }),
   }),
   cursor: Object.freeze({
     source: 'src/integrations/cursor/hooks',

@@ -28,7 +28,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { CLIENT_HOOK_INSTALLS } from '../hooks-core/capabilities.mjs';
@@ -101,7 +101,83 @@ export function specFor(client, { cwd = process.cwd() } = {}) {
     lib: LIB_WITHIN_DESTINATION[client] ?? 'lib',
     defaultDestination:
       base && registered.dir ? join(base, ...registered.dir.split('/')) : null,
+    // Resolved the same way as `source`: relative to the package root, against
+    // the same base the registry already declares. A client with no plugin
+    // install simply has no entry, and the installer does nothing extra.
+    plugin: registered.plugin
+      ? {
+          source: registered.plugin.source.split('/').join(sep),
+          dir: registered.plugin.dir.split('/').join(sep),
+        }
+      : null,
+    guidance: registered.guidance
+      ? {
+          source: registered.guidance.source.split('/').join(sep),
+          dir: registered.guidance.dir.split('/').join(sep),
+        }
+      : null,
   };
+}
+
+/**
+ * The client root, recovered from the hooks destination's layout, or null when
+ * the destination is not that layout.
+ *
+ * OpenCode reads its plugin from `<root>/.opencode/plugins/*.js` and its
+ * guidance from `<root>/AGENTS.md`, while the hooks it is given live at
+ * `<root>/.opencode/hooks/token-optimizer`. Anchoring on the shape (hooks dir,
+ * parent named `hooks`, grandparent named `.opencode`) recovers `<root>` and
+ * re-applies each registry path to it. Counting levels and pasting the whole
+ * `dir` back on would produce `<root>/.opencode/.opencode/plugins`, and then
+ * `--check` would grade a file nobody reads; guessing a root for an arbitrary
+ * --dest would write files outside the directory the caller named.
+ */
+function clientRootFor(spec, target) {
+  if (!spec.plugin) return null;
+  const hooksParent = dirname(target);
+  const dotDir = dirname(hooksParent);
+  if (basename(hooksParent) !== 'hooks' || basename(dotDir) !== '.opencode') {
+    return null;
+  }
+  return dirname(dotDir);
+}
+
+function pathFrom(clientRoot, dir) {
+  return join(clientRoot, ...dir.split(sep));
+}
+
+/**
+ * Markers around the part of a guidance file this package owns.
+ *
+ * Same shape as the managed-shell block: the file is the user's, the region is
+ * ours, and anything outside it survives an install. Without markers, shipping
+ * the guidance would mean choosing between clobbering a project's AGENTS.md and
+ * leaving enforcement un-routed -- the failure this file exists to fix.
+ */
+const GUIDANCE_BEGIN = '<!-- >>> token-optimizer managed guidance >>> -->';
+const GUIDANCE_END = '<!-- <<< token-optimizer managed guidance <<< -->';
+
+/**
+ * Splice the managed guidance into a file, or refuse when its markers cannot be
+ * trusted. Returns `{ contents }` for the text to write, or `{ refused: true }`
+ * when a begin marker is missing its end: guessing where the region stops would
+ * delete whatever the user wrote after it.
+ */
+function mergeGuidance(existing, contents) {
+  const block = `${GUIDANCE_BEGIN}\n${contents.trimEnd()}\n${GUIDANCE_END}\n`;
+  // readIfExists() reports a missing file as null, and an empty file as ''
+  if (existing === null || existing === undefined) return { contents: block };
+  const start = existing.indexOf(GUIDANCE_BEGIN);
+  const stop = existing.indexOf(GUIDANCE_END);
+  if (start === -1 && stop === -1) {
+    // additive: the whole existing file is kept, the block is appended
+    return { contents: `${existing.trimEnd()}\n\n${block}` };
+  }
+  if (start === -1 || stop < start || existing.indexOf(GUIDANCE_BEGIN, start + 1) !== -1) {
+    return { refused: true };
+  }
+  const rebuilt = existing.slice(0, start) + block + existing.slice(stop + GUIDANCE_END.length);
+  return { contents: `${rebuilt.trimEnd()}\n` };
 }
 
 /** Every file under `from`, as destination-relative paths, skipping any lib dir. */
@@ -200,7 +276,72 @@ export function installClientHooks({
     pending.push({ kind: 'core', contents, destinationPath, name });
   }
 
-  if (check) return { client, destination: target, written, pending };
+  // OpenCode only runs these hooks through its plugin, so a hooks directory on its
+  // own is a folder of dead files that reports success. The plugin, and the guidance
+  // file its `instructions` entry loads, are part of the install -- not README steps
+  // a user has to remember.
+  const clientRoot = clientRootFor(spec, target);
+  const extrasSkipped = Boolean(spec.plugin) && clientRoot === null;
+  const extraDestinations = {};
+  const extraRefusals = [];
+  if (clientRoot) {
+    for (const kind of ['plugin', 'guidance']) {
+      const entry = spec[kind];
+      if (!entry) continue;
+      const contents = readIfExists(join(root, entry.source));
+      // readIfExists() yields null for a missing file: a registry entry that
+      // points at nothing must fail loudly, not install an empty plugin.
+      if (!contents) {
+        throw new Error(`${kind} source missing from the package: ${entry.source}`);
+      }
+      const destinationPath = pathFrom(clientRoot, entry.dir);
+      extraDestinations[kind] = destinationPath;
+      const existing = readIfExists(destinationPath);
+      if (kind === 'guidance') {
+        const merged = mergeGuidance(existing, contents);
+        if (merged.refused) {
+          extraRefusals.push(destinationPath);
+          continue;
+        }
+        if (contentMatches(existing, merged.contents)) continue;
+        pending.push({
+          kind,
+          contents: merged.contents,
+          destinationPath,
+          name: basename(destinationPath),
+        });
+        continue;
+      }
+      if (contentMatches(existing, contents)) continue;
+      pending.push({ kind, contents, destinationPath, name: basename(destinationPath) });
+    }
+  }
+
+  const pendingExtras = new Set(
+    pending
+      .filter((item) => item.kind === 'plugin' || item.kind === 'guidance')
+      .map((item) => item.kind)
+  );
+  const pluginTarget = extraDestinations.plugin ?? null;
+  const guidanceTarget = extraDestinations.guidance ?? null;
+  const pluginPending = pendingExtras.has('plugin');
+  const guidancePending = pendingExtras.has('guidance');
+  const extrasPending = pluginPending || guidancePending;
+
+  const report = {
+    client,
+    destination: target,
+    written,
+    pending,
+    plugin: pluginTarget,
+    pluginPending,
+    guidance: guidanceTarget,
+    guidancePending,
+    guidanceRefused: extraRefusals,
+    extrasSkipped,
+  };
+
+  if (check) return report;
 
   for (const item of pending) {
     mkdirSync(dirname(item.destinationPath), { recursive: true });
@@ -209,9 +350,13 @@ export function installClientHooks({
     } else {
       writeAtomic(item.destinationPath, item.contents);
     }
-    written.push(relative(target, item.destinationPath));
+    // The plugin and guidance live at the project root, outside the hooks
+    // directory; a "..\..\plugins\..." relative path reads like a bug, so the
+    // real location is reported instead.
+    const shown = relative(target, item.destinationPath);
+    written.push(shown.startsWith('..') ? item.destinationPath : shown);
   }
-  return { client, destination: target, written, pending };
+  return report;
 }
 
 if (isMainModule(import.meta.url)) {
@@ -239,18 +384,52 @@ if (isMainModule(import.meta.url)) {
       check: argv.includes('--check'),
     });
     if (argv.includes('--check')) {
-      console.log(
-        result.pending.length === 0
+      const files = result.pending.length;
+      const state =
+        files === 0
           ? `${client} hooks already current in ${result.destination}`
-          : `${client} would write ${result.pending.length} file(s) to ${result.destination}`
-      );
-      process.exit(result.pending.length === 0 ? 0 : 1);
+          : `${client} would write ${files} file(s) to ${result.destination}`;
+      console.log(state);
+      if (result.pluginPending) {
+        console.log(
+          `  plugin MISSING, so these hooks would never run: ${result.plugin}`
+        );
+      } else if (result.plugin) {
+        console.log(`  plugin present: ${result.plugin}`);
+      }
+      if (result.guidancePending) {
+        console.log(
+          `  guidance MISSING, so the tool routing policy is not loaded: ${result.guidance}`
+        );
+      } else if (result.guidance) {
+        console.log(`  guidance present: ${result.guidance}`);
+      }
+      for (const path of result.guidanceRefused ?? []) {
+        console.log(`  guidance NOT changed, merge it by hand: ${path}`);
+      }
+      if (result.extrasSkipped) {
+        console.log(
+          `  plugin and guidance skipped: --dest is not a ${client} layout,`
+        );
+        console.log('    so the project root cannot be derived. Install without --dest to place them.');
+      }
+      // A missing plugin is a broken install even when every hook file is current.
+      process.exit(files === 0 && !result.extrasPending ? 0 : 1);
     }
     console.log(
       result.written.length === 0
         ? `${client} hooks already current in ${result.destination}`
         : `installed ${client} hooks: ${result.written.length} file(s) in ${result.destination}`
     );
+    for (const kind of ['plugin', 'guidance']) {
+      const where = result[kind];
+      if (where) console.log(`  ${kind}: ${where}`);
+    }
+    if (result.extrasSkipped) {
+      console.log(
+        `  plugin and guidance skipped: --dest is not a ${client} layout, so install without --dest to place them`
+      );
+    }
   } catch (error) {
     console.error(
       `could not install ${client} hooks: ${error && error.message ? error.message : String(error)}`
