@@ -66,6 +66,10 @@ export const OWNERSHIP_FLAG = '--token-optimizer-hook';
  */
 export const WIRING = [
   { event: 'SessionStart', file: 'session-start.mjs', matcher: null },
+  // The task category and the output-discipline block arrive with the prompt:
+  // SessionStart defers the block to it (task-session.mjs), so a script install
+  // without this entry never said the block and never classified a task.
+  { event: 'UserPromptSubmit', file: 'user-prompt-submit.mjs', matcher: null },
   { event: 'PreToolUse', file: 'pretooluse-router.mjs', matcher: 'Read|Grep|Glob|Edit|MultiEdit|Write|Bash|PowerShell|WebFetch|WebSearch' },
   // Records which agent made each cached-file call, so the server scopes its cache per agent (#488).
   { event: 'PreToolUse', file: 'agent-scope.mjs', matcher: 'mcp__.*__(?:smart_read|smart_config_read|smart_write|smart_edit)' },

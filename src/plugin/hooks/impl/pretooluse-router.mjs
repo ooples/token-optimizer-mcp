@@ -15,6 +15,7 @@ import {
   readPayloadResult,
   loadState,
   saveState,
+  stateScope,
   alreadyDenied,
   allow,
   allowWithContext,
@@ -91,6 +92,7 @@ import {
 } from '../lib/capabilities.mjs';
 import { evaluateUcrGuards } from '../lib/ucr-guard.mjs';
 import { beginHookInvocation } from '../lib/observability.mjs';
+import { inheritParentTask, toolCallObserved } from '../lib/task-session.mjs';
 
 // The Claude plugin bundles this hook and the MCP declaration as one install.
 // THE BUNDLED INVENTORY IS ASSERTED ONLY FOR AN ACTUAL PLUGIN INSTALL.
@@ -184,16 +186,25 @@ try {
   // The AGENT, not just the session. Subagents inherit the parent's session id,
   // so keying state on the session alone made one agent's reads silence another's
   // -- observed: an agent refused a file it had never opened because a sibling had
-  // read it. `transcript_path` is per agent; absent, this falls back to session
-  // scope, which is right for the main session's own calls.
-  const agentScope = payload.transcript_path || null;
+  // read it. Use the same transcript and agent ID as the prompt and post-tool
+  // hooks, including when siblings share a transcript.
+  const agentScope = stateScope(raw, payload.transcript_path);
   const state = loadState(payload.session_id, agentScope);
+  inheritParentTask(state, payload.session_id, agentScope, payload.transcript_path ?? null);
   const toolEvidence = optimizerToolsForHook(raw, state);
   rememberOptimizerTools(state, toolEvidence);
   // This agent's position in its session, for pricing an outline. Counted in the
   // agent's own state, so a subagent starts at its own first call rather than at
   // its parent's and siblings' total.
   state.toolCalls = (Number(state.toolCalls) || 0) + 1;
+  // The second classification pass, before the outline decision below reads
+  // it: a whole-file read of a huge input can settle an UNKNOWN task's
+  // category for this very call. Writes prove no category (task-class.mjs).
+  try {
+    toolCallObserved(state, payload, { cwd: payload.cwd });
+  } catch {
+    // Unclassified: the session keeps its current settings.
+  }
   // A subagent never sees SessionStart, so its first tool call carries the
   // guidance instead, on whichever exit this call takes.
   const briefing = subagentBriefing(raw, state);
