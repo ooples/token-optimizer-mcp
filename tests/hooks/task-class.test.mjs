@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import {
   TaskCategory,
   afterToolCall,
+  categoryFromToolCall,
   classifyPrompt,
   RECLASSIFY_WINDOW,
 } from '../../src/hooks-core/task-class.mjs';
@@ -72,6 +73,16 @@ describe('the prompt pass', () => {
     const named = classifyPrompt('Look at `release.log` and tell me about the deploy.', { cwd: workspace });
     expect(named.category).toBe(TaskCategory.LOCATE);
     expect(named.signals.some((s) => s.startsWith('locate:large-input:'))).toBe(true);
+  });
+
+  test('a remote or device path the prompt names is never stat-ed', () => {
+    // Each spelling reaches the same large local file when stat-ed, so only the guard keeps it out.
+    const big = join(workspace, 'release.log');
+    const remote = process.platform === 'win32' ? `\\\\?\\${big}` : `/${big}`;
+    const named = classifyPrompt(`Look at \`${remote}\` and tell me about the deploy.`, { cwd: workspace });
+    expect(named.signals.some((s) => s.startsWith('locate:large-input:'))).toBe(false);
+    const call = { tool_name: 'Read', tool_input: { file_path: remote } };
+    expect(categoryFromToolCall(call, { cwd: workspace })).toBeNull();
   });
 
   test('only the head of a prompt is read: a pasted log cannot decide it', () => {
