@@ -208,3 +208,8 @@ def gen_rewrite_modernize():
 if __name__ == "__main__":
     made = gen_rewrite_modernize()
     print(f"local fixture rewrite-modernize-py: {'generated' if made else 'present'}")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from gen_explain_unknown import generate
+
+    for name in generate(OUT, TRUTH):
+        print(f"local fixture {name}: generated")

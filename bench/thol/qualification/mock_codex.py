@@ -29,9 +29,8 @@ def verify_smoke(output):
         return False
 
 
-def smoke(workspace, env):
-    if any(row.split()[1] == '00000000' for row in Path('/proc/net/route').read_text().splitlines()[1:]):
-        raise RuntimeError('Mock smoke requires --network none')
+def serve(first_command='cat fixture.py'):
+    """A loopback Responses fixture: one shell call, then a final message."""
     receipts = []
     class Mock(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -42,7 +41,7 @@ def smoke(workspace, env):
             n = len(receipts)
             if n == 1:
                 item = {'type': 'function_call', 'id': 'fc_fixture', 'call_id': 'call_fixture',
-                        'name': 'exec_command', 'arguments': json.dumps({'cmd': 'cat fixture.py', 'max_output_tokens': 100})}
+                        'name': 'exec_command', 'arguments': json.dumps({'cmd': first_command, 'max_output_tokens': 100})}
             else:
                 item = {'type': 'message', 'id': 'msg_fixture', 'role': 'assistant',
                         'content': [{'type': 'output_text', 'text': 'Local qualification fixture complete.', 'annotations': []}]}
@@ -67,13 +66,23 @@ def smoke(workspace, env):
             pass
     server = ThreadingHTTPServer(('127.0.0.1', 0), Mock)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, receipts
+
+
+def provider_flags(port):
+    return ['-c', 'model_provider="qualification_mock"',
+            '-c', 'model_providers.qualification_mock.name="Offline qualification fixture"',
+            '-c', f'model_providers.qualification_mock.base_url="http://127.0.0.1:{port}/v1"',
+            '-c', 'model_providers.qualification_mock.wire_api="responses"',
+            '-c', 'model_providers.qualification_mock.requires_openai_auth=false']
+
+
+def smoke(workspace, env):
+    if any(row.split()[1] == '00000000' for row in Path('/proc/net/route').read_text().splitlines()[1:]):
+        raise RuntimeError('Mock smoke requires --network none')
+    server, receipts = serve()
     command = ['codex', 'exec', '--trust', '--json', '--dangerously-bypass-approvals-and-sandbox',
-               '--dangerously-bypass-hook-trust', '-m', 'gpt-6.1-sol',
-               '-c', 'model_provider="qualification_mock"',
-               '-c', 'model_providers.qualification_mock.name="Offline qualification fixture"',
-               '-c', f'model_providers.qualification_mock.base_url="http://127.0.0.1:{server.server_port}/v1"',
-               '-c', 'model_providers.qualification_mock.wire_api="responses"',
-               '-c', 'model_providers.qualification_mock.requires_openai_auth=false',
+               '--dangerously-bypass-hook-trust', '-m', 'gpt-6.1-sol', *provider_flags(server.server_port),
                '-c', 'model_reasoning_effort="high"', 'Inspect fixture.py to fix its tests.']
     try:
         result = run(command, cwd=workspace, env=env, text=True, timeout=45)

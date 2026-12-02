@@ -44,6 +44,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--cache', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--products', default='caveman,ponytail,token-saving-hooks-codex')
+    parser.add_argument('--products', default='caveman,ponytail,talk-tight,token-saving-hooks-codex')
     args = parser.parse_args()
     prepare(args.cache, args.output, args.products.split(','))

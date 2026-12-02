@@ -6,9 +6,7 @@ from mock_codex import smoke as codex_smoke
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
-import tarfile
 import tempfile
 import re
 import tomllib
@@ -16,6 +14,7 @@ import select
 import signal
 import time
 from local_process import run as run_local
+from arms import PROBES, extract_native, prepare_home, product_env, setup_commands
 
 
 def mcp_probe(server, workspace, environment, product):
@@ -111,83 +110,9 @@ output = Path('/evidence')
 output.mkdir(exist_ok=True)
 runtime = Path(tempfile.mkdtemp(prefix='free-qualification-', dir='/home/bench'))
 binary_dir = runtime / 'bin'
-binary_dir.mkdir()
-for artifact in json.loads(Path('/native/verified.json').read_text()):
-    path = Path('/native') / artifact['file']
-    if hashlib.sha256(path.read_bytes()).hexdigest() != artifact['sha256']:
-        raise ValueError('Native artifact digest changed')
-    executable = artifact.get('executable', artifact['name'])
-    if path.name.endswith(('.tar.gz', '.tgz')):
-        with tarfile.open(path) as archive:
-            member = next(m for m in archive.getmembers() if m.isfile() and Path(m.name).name == executable)
-            (binary_dir / executable).write_bytes(archive.extractfile(member).read())
-    else:
-        shutil.copyfile(path, binary_dir / executable)
-    (binary_dir / executable).chmod(0o755)
-
-built_receipts = []
-if Path('/native-built/verified.json').exists():
-    built_receipts = json.loads(Path('/native-built/verified.json').read_text())
-    for artifact in built_receipts:
-        path = Path('/native-built') / artifact['file']
-        if hashlib.sha256(path.read_bytes()).hexdigest() != artifact['sha256']:
-            raise ValueError('Source-built artifact digest changed')
-        shutil.copyfile(path, binary_dir / artifact['name'])
-        (binary_dir / artifact['name']).chmod(0o755)
-
-recipes = {
-    'cartoon': [['--version'], ['--help'], ['setup', '--help']],
-    'lm-resizer': [['--version'], ['init-native-hooks', '--help'], ['install', '--help']],
-    'trs': [['--version'], ['init', '--help']],
-    'tokf': [['--version'], ['hook', 'install', '--help']],
-    'memphis': [['--version'], ['init', '--help']],
-    'token-optimizer': [['--version'], ['--help']],
-    'talk-tight': [['add', '/opt/qualification-vendor/talk-tight', '--skill', 'talk-tight', '-a', 'codex', '--yes', '-g']],
-    'rtk': [['--version'], ['init', '--help']],
-    'squeez': [['--version'], ['setup', '--help']],
-    'edgee': [['--version'], ['--help']],
-    'lean-ctx': [['--version'], ['onboard', '--help']],
-    'codegraph': [['--version'], ['install', '--help']],
-    'graphify': [['--version'], ['install', '--help']],
-    'headroom': [['--version'], ['wrap', '--help']],
-    'code-review-graph': [['--version'], ['install', '--help']],
-    'tokenade': [['--version'], ['install', '--help']],
-    'cto': [['--version'], ['init', '--help']],
-    'tokenjuice': [['--version'], ['help']],
-    'claude-mem': [['--help']],
-    'caveman': [['--help']],
-    'ponytail': [['plugin', 'marketplace', 'add', '/opt/qualification-vendor/ponytail', '--json'],
-                 ['plugin', 'add', 'ponytail@ponytail', '--json']],
-    'token-saving-hooks-codex': [['--global']],
-}
-install = {
-    'rtk': [['init', '-g', '--codex']],
-    'squeez': [['setup', '--host=codex']],
-    'lean-ctx': [['onboard', '--agents', 'codex', '--yes']],
-    'codegraph': [['install', '--target', 'codex', '--location', 'global', '--yes', '--init']],
-    'graphify': [['install', '--project', '--platform', 'codex']],
-    'code-review-graph': [['install', '--platform', 'codex', '--yes'], ['build']],
-    'tokenade': [['install', '--only', 'codex', '--yes']],
-    'tokenjuice': [['install', 'codex']],
-    'cto': [['init', '--yes', '--hooks']],
-    'claude-mem': [['install', '--ide', 'codex-cli', '--setup', 'defer', '--no-auto-start']],
-}
+built_receipts = extract_native(binary_dir)
 results = []
-executables = {
-    'talk-tight': ['skills'],
-    'memphis': ['pyra'],
-    'caveman': ['node', '/opt/qualification-vendor/caveman/installer/install.js'],
-    'ponytail': ['codex'],
-    'token-saving-hooks-codex': ['node', '/opt/qualification-vendor/token-saving-hooks-codex/setup.js'],
-}
-install['caveman'] = [['--only', 'codex', '--with-init']]
-install['tokf'] = [['hook', 'install', '--tool', 'codex', '--global']]
-install['memphis'] = [['init', '.', '--agent', 'codex', '--ticketing', 'none']]
-install['lm-resizer'] = [['init-native-hooks', '--client', 'codex', '--json'],
-                         ['install', '--client', 'codex', '--scope', 'global']]
-install['token-optimizer'] = [['install']]
-install['trs'] = [['init', 'codex', '--global']]
-for product, probes in recipes.items():
+for product in PROBES:
     selected_products = os.environ.get('QUALIFICATION_PRODUCTS', '').split(',')
     if selected_products != [''] and product not in selected_products:
         continue
@@ -196,30 +121,11 @@ for product, probes in recipes.items():
     workspace = base / 'workspace'
     home.mkdir(parents=True)
     workspace.mkdir()
-    (home / '.codex').mkdir()
-    (home / '.claude').mkdir()
     (workspace / 'fixture.py').write_text('def add(a, b):\n    return a + b\n')
-    env = dict(os.environ, HOME=str(home), CODEX_HOME=str(home / '.codex'),
-               CLAUDE_CONFIG_DIR=str(home / '.claude'), XDG_CONFIG_HOME=str(home / '.config'),
-               PATH=str(binary_dir) + ':' + os.environ['PATH'], CI='1',
-               TOKENADE_NO_AUTO_UPDATE='1', TOKENADE_ALLOW_ROOT='0', DO_NOT_TRACK='1', NPM_CONFIG_OFFLINE='true')
+    env = product_env(product, home, binary_dir, os.environ)
     subprocess.run(['git', 'init', '-q'], cwd=workspace, env=env, check=True)
-    if product == 'token-optimizer':
-        # The documented auto-installer detects Codex through AGENTS.md.
-        (home / '.codex/AGENTS.md').write_text('# Local Codex fixture\n')
-    if product in ['caveman', 'ponytail']:
-        upstream = {'caveman': 'JuliusBrussee/caveman', 'ponytail': 'DietrichGebert/ponytail'}[product]
-        subprocess.run(['git', 'config', '--global', f'url.file:///opt/qualification-git/{product}.insteadOf',
-                        'https://github.com/' + upstream], env=env, check=True)
-        subprocess.run(['git', 'config', '--global', '--add', f'url.file:///opt/qualification-git/{product}.insteadOf',
-                        'https://github.com/' + upstream + '.git'], env=env, check=True)
-        subprocess.run(['git', 'config', '--global', '--add', 'safe.directory',
-                        f'/opt/qualification-git/{product}'], env=env, check=True)
-        env['GIT_ALLOW_PROTOCOL'] = 'file:https'
-    if product == 'ponytail':
-        env['CLAUDE_PLUGIN_ROOT'] = '/opt/qualification-vendor/ponytail'
-    for args in probes + install.get(product, []):
-        command = executables.get(product, [product]) + args
+    prepare_home(product, home, workspace, env)
+    for command in setup_commands(product, with_probes=True):
         try:
             process = run_local(command, cwd=workspace, env=env, text=True, timeout=30)
             row = {'product': product, 'command': command, 'returncode': process.returncode,

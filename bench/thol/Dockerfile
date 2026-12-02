@@ -179,7 +179,10 @@ ENV THOL_HOME=/home/bench/thol
 #
 # CARGO_HOME/RUSTUP_HOME/UV_TOOL_BIN_DIR put everything under /usr/local, which
 # is already on every user's PATH and world-readable, so no symlink pass is
-# needed and there is nothing left to dangle.
+# needed and there is nothing left to dangle. UV_PYTHON_INSTALL_DIR likewise: a
+# tool needing a newer Python than the system's (headroom 0.45, graphify 0.9.125)
+# gets a uv-managed interpreter, which otherwise lands in /root/.local/share/uv
+# and leaves that tool's venv unusable for the bench user.
 # CARGO_BUILD_JOBS IS A MEMORY BOUND, not a speed preference. Cargo defaults to
 # one job per core and each rustc holds its own working set, so on a 4-core VM
 # the competitor crates peaked hard enough to get the docker daemon OOM-killed
@@ -190,7 +193,8 @@ ENV CARGO_HOME=/usr/local/cargo \
     CARGO_BUILD_JOBS=2 \
     UV_TOOL_BIN_DIR=/usr/local/bin \
     UV_TOOL_DIR=/usr/local/uv-tools \
-    UV_INSTALL_DIR=/usr/local/bin
+    UV_INSTALL_DIR=/usr/local/bin \
+    UV_PYTHON_INSTALL_DIR=/usr/local/uv-python
 USER root
 # python3-dev IS REQUIRED, and pipefail is what revealed it. `alternative-a[all]`
 # depends on hnswlib, which builds a C++ extension and needs Python.h:

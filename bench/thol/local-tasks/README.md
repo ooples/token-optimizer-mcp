@@ -12,6 +12,8 @@ no board evidence either way.
 | Task | Category | What it measures |
 |---|---|---|
 | `code-rewrite-modernize-py` | rewrite | Modernise a 120-function, ~21 KB legacy module (f-strings, `is None`, no `object` base, full type hints), with frozen tests that must stay green. The file is past the outline floor, so outline substitution is in play. |
+| `code-explain-scheduler-py` | explain | Answer four questions (retry delay, automatic attempts, dependency outcome, queue order) whose answers are split across five small modules, without editing them. Each naive single-file reading gives a wrong answer. |
+| `code-unknown-totals-py` | unknown | A deliberately vague request: make `report.py` agree with a billing export. The fix is two bugs (a month's last day excluded, cents truncated), scored on six hidden months. The prompt carries no category signal past the classifier's bar, so it runs UNKNOWN's settings. |
 
 Rules, following upstream's CONTRIBUTING.md:
 

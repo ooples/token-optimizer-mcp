@@ -48,6 +48,7 @@ def prepare(task_id, workspace_path):
                'taskJsonSha256': digest(task['_dir'] / 'task.json'),
                'verifierSha256': digest(task['_dir'] / 'verify.py'),
                'rigSha256': digest(Path('/home/bench/thol/runner.py')),
+               'timeoutSeconds': task.get('timeout_s', 900),
                'gitRootInitialized': True}
     Path('/prepared/preparation.json').write_text(json.dumps(receipt, indent=2) + '\n')
     print(json.dumps(receipt), flush=True)
