@@ -203,7 +203,11 @@ export function seedProject(dir, root, {
         if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue;
         // ONE READ, handed to indexFile, which would otherwise open it again.
         const source = readFileSync(path, 'utf8');
-        qualifiedIndex ??= qualifiedNameIndex(load(dir));
+        // Folded on the first Python file only, and inside the traversal budget.
+        if (languageOf(path) === 'py' && !qualifiedIndex) {
+          qualifiedIndex = qualifiedNameIndex(load(dir));
+          if (now() >= deadline) break;
+        }
         const node = indexFile(dir, path, source, { snapshots: false, qualifiedIndex });
         if (node) {
           files += 1;

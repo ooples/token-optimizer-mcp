@@ -51,7 +51,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { putNode, putEdge, contentHash, nodeId, load } from './wiki.mjs';
+import { putNode, putEdge, contentHash, nodeId, load, loadSymbolsOf } from './wiki.mjs';
 import { hasOutstandingContradiction } from './curate.mjs';
 import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports, languageOf } from './symbols.mjs';
 import { canonicalPath, resolvableCandidates, isFsSafePath } from './paths.mjs';
@@ -184,7 +184,7 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
   // is folded once per pass, not once per Python file.
   const tracked = languageOf(path) !== 'py' ? []
     : qualifiedIndex ? [...(qualifiedIndex.get(path) ?? [])]
-      : trackedQualifiedNames(load(dir), path);
+      : trackedQualifiedNames(loadSymbolsOf(dir, path).values(), path);
   const requested = tracked.length ? [...new Set([...requestedSymbols, ...tracked])] : requestedSymbols;
   const symbols = extractSymbols(path, source, requested);
   // The names this pass found in the current source, each with whether its
@@ -207,10 +207,10 @@ export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbo
         snapshots && body.length <= symbolSnapshotLimit() ? body : undefined,
     });
     indexedSymbols?.set(symbol.name, Boolean(symbolNode));
-    if (symbolNode && symbol.qualified && qualifiedIndex) {
-      qualifiedIndex.set(path, new Set([...(qualifiedIndex.get(path) ?? []), symbol.name]));
-    }
-    putEdge(dir, fileNode, 'contains', symbolNode);
+    if (symbolNode && symbol.qualified && qualifiedIndex) addTracked(qualifiedIndex, path, symbol.name);
+    // No edge to a refused node: the edge's own refusal would replace the
+    // node's as the store's latest rejection, which resolveAnchor reports.
+    if (fileNode && symbolNode) putEdge(dir, fileNode, 'contains', symbolNode);
   }
 
   linkImports(dir, path, source, fileNode);
@@ -964,7 +964,7 @@ export function invalidateOnWrite(dir, graph, rawPath, beforeText, afterText) {
   // permanently, because the eager mark is a stored flag that the lazy check
   // never clears. That is worse than the file-level staleness symbols were
   // introduced to avoid.
-  const requestedSymbols = trackedQualifiedNames(graph, path);
+  const requestedSymbols = trackedQualifiedNames(graph.nodes.values(), path);
   const before = new Map(extractSymbols(path, beforeText ?? '', requestedSymbols)
     .map((s) => [s.name, hash(spanText(beforeText ?? '', s))]));
   const after = new Map(extractSymbols(path, afterText ?? '', requestedSymbols)
@@ -1077,7 +1077,7 @@ export function invalidateChangedAnchors(dir, graph, rawPath) {
     changed.push({ node: fileNode, from: fileNode.hash, to: fileDigest });
   }
 
-  const requestedSymbols = trackedQualifiedNames(graph, path);
+  const requestedSymbols = trackedQualifiedNames(graph.nodes.values(), path);
   const current = new Map(
     source === null
       ? []
@@ -1143,15 +1143,21 @@ export function qualifiedNameIndex(graph) {
   const index = new Map();
   for (const node of graph.nodes.values()) {
     if (node.kind !== 'symbol' || !node.name?.includes('.') || languageOf(node.file) !== 'py') continue;
-    index.set(node.file, new Set([...(index.get(node.file) ?? []), node.name]));
+    addTracked(index, node.file, node.name);
   }
   return index;
 }
 
-function trackedQualifiedNames(graph, path) {
+function addTracked(index, file, name) {
+  let names = index.get(file);
+  if (!names) index.set(file, (names = new Set()));
+  names.add(name);
+}
+
+function trackedQualifiedNames(nodes, path) {
   if (languageOf(path) !== 'py') return [];
   const names = [];
-  for (const node of graph.nodes.values()) {
+  for (const node of nodes) {
     if (node.kind === 'symbol' && node.file === path && node.name?.includes('.')) names.push(node.name);
   }
   return names;

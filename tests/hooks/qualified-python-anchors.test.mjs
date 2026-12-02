@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { extractSymbols, resolveSymbol, spanText } from '../../src/hooks-core/symbols.mjs';
 import { writeHarvested } from '../../src/hooks-core/harvest-write.mjs';
-import { load, nodeId } from '../../src/hooks-core/wiki.mjs';
+import { load, loadSymbolsOf, nodeId } from '../../src/hooks-core/wiki.mjs';
 import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite, qualifiedNameIndex } from '../../src/hooks-core/staleness.mjs';
 import { create } from '../../src/hooks-core/curate.mjs';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
@@ -292,4 +292,69 @@ test('a rebound owner class makes its methods ambiguous', () => {
   expect(resolveSymbol(file, source, 'Money.from_float')).toBeNull();
   expect(resolveSymbol(file, source.replace('class Money:\n    pass', 'class Other:\n    pass'), 'Money.from_float'))
     .toMatchObject({ line: 2 });
+});
+
+test('a tracked name is found without a full graph load', () => {
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
+  writeHarvested(graph, [finding('Money.from_float')], { projectRoot: workspace });
+  const nodes = [...loadSymbolsOf(graph, canonicalPath(file)).values()];
+  expect(nodes.map((n) => n.name)).toContain('Money.from_float');
+  expect(nodes.every((n) => n.kind === 'symbol' && n.file === canonicalPath(file))).toBe(true);
+  writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return round(v)\n');
+  const names = new Map();
+  indexFile(graph, file, undefined, { indexedSymbols: names });
+  expect(names.get('Money.from_float')).toBe(true);
+});
+
+test.each([
+  ['a keyword before a plain string', "    if'{':\n        pass"],
+  ['a raw f-string (control)', '    x = rf"{value}"'],
+  ['a byte string (control)', "    x = b'{'"],
+])('%s keeps later declarations visible', (_, line) => {
+  const source = `class Money:\n    def before(self):\n${line}\n    def from_float(self):\n        return 1\n`;
+  const at = source.split('\n').indexOf('    def from_float(self):') + 1;
+  expect(resolveSymbol(file, source, 'Money.from_float')).toMatchObject({ line: at });
+});
+
+test('form feeds between declaration tokens are separators', () => {
+  expect(resolveSymbol(file, 'class Money:\n    def\ffrom_float(self):\n        return 1\n', 'Money.from_float'))
+    .toMatchObject({ line: 2 });
+  expect(resolveSymbol(file, 'class Money:\n    async\fdef from_float(self):\n        return 1\n', 'Money.from_float'))
+    .toMatchObject({ line: 2 });
+});
+
+test('a fullwidth stop is not a scope separator', () => {
+  const source = 'class Outer:\n    class Inner:\n        def run(self):\n            return 1\n';
+  expect(resolveSymbol(file, source, 'Outer.Inner.run')).toMatchObject({ line: 3 });
+  expect(resolveSymbol(file, source, 'Outer.Inner\uFF0Erun')).toBeNull();
+});
+
+test('a decorator after a continuation-only line starts the span', () => {
+  const source = 'class Money:\n    \\\n    @staticmethod\n    def from_float(v):\n        return v\n';
+  const found = resolveSymbol(file, source, 'Money.from_float');
+  expect(found).toMatchObject({ startLine: 2, line: 4 });
+  const changed = source.replace('@staticmethod', '@classmethod');
+  expect(spanText(changed, resolveSymbol(file, changed, 'Money.from_float')))
+    .not.toBe(spanText(source, found));
+});
+
+test('a CRLF method at end of file keeps its hash when the file grows', () => {
+  const method = 'class C:\r\n    def m(self):\r\n        return 1';
+  const grown = method + '\r\nclass D:\r\n    pass\r\n';
+  const span = (source) => spanText(source, resolveSymbol(file, source, 'C.m'));
+  expect(span(grown)).toBe(span(method));
+  expect(span(grown)).toBe('    def m(self):\r\n        return 1');
+});
+
+test('a section comment ends the span even when a deeper comment follows it', () => {
+  const body = 'class Money:\n    def from_float(self):\n        pass\n';
+  const span = (section) => {
+    const source = `${body}# ${section}\n        # note\nclass Tax:\n    pass\n`;
+    return spanText(source, resolveSymbol(file, source, 'Money.from_float'));
+  };
+  expect(span('next section')).toBe('    def from_float(self):\n        pass');
+  expect(span('renamed section')).toBe(span('next section'));
+  const deeper = `${body}        # trailing note\nclass Tax:\n    pass\n`;
+  expect(spanText(deeper, resolveSymbol(file, deeper, 'Money.from_float')))
+    .toBe('    def from_float(self):\n        pass\n        # trailing note');
 });

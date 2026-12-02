@@ -265,7 +265,10 @@ export function extractSymbols(path, text, requestedSymbols = []) {
 
 /** The source text of a symbol's span -- what gets snapshotted as its anchor. */
 export function spanText(text, symbol) {
-  return String(text).split('\n').slice((symbol.startLine ?? symbol.line) - 1, symbol.endLine).join('\n');
+  const span = String(text).split('\n').slice((symbol.startLine ?? symbol.line) - 1, symbol.endLine).join('\n');
+  // A qualified span's last line keeps no CR: whether the file ends there or
+  // continues must not change the method's hash. Legacy spans are unchanged.
+  return symbol.qualified ? span.replace(/\r$/, '') : span;
 }
 
 // Columns of a line's indentation. A form feed resets the count, as CPython's
@@ -338,7 +341,9 @@ function* pythonStatements(lines, free = []) {
         let start = pos - 1;
         while (start > 0 && pos - 1 - start < 3 && /[A-Za-z]/.test(source[start - 1])) start--;
         const letters = source.slice(start, pos - 1);
-        const isPrefix = letters.length <= 2 && !(start > 0 && /[\p{ID_Continue}]/u.test(source[start - 1]));
+        // Only a legal prefix: `if'{'` is the keyword `if` before a plain string.
+        const isPrefix = /^(?:[rubft]|[rR][bBfFtT]|[bBfFtT][rR])?$/i.test(letters) &&
+          !(start > 0 && /[\p{ID_Continue}]/u.test(source[start - 1]));
         const quote = source.startsWith(c.repeat(3), pos - 1) ? c.repeat(3) : c;
         pos += quote.length - 1;
         stack.push({ kind: 'string', quote, fstring: isPrefix && /[ftFT]/.test(letters),
@@ -382,17 +387,23 @@ export function resolveSymbol(path, text, name, symbols = extractSymbols(path, t
  * renumber stored `name~N` keys and shorten stored spans), and its pattern
  * also fires on declaration-like lines inside strings.
  */
-const PY_DECLARATION = /^[\t \f]*(?:async[\t ]+)?(def|class)[\t ]+([\p{XID_Start}_][\p{XID_Continue}]*)/u;
+const PY_DECLARATION = /^[\t \f]*(?:async[\t \f]+)?(def|class)[\t \f]+([\p{XID_Start}_][\p{XID_Continue}]*)/u;
+const PY_IDENTIFIER = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u;
 
 // Resolve every requested alias in one pass over logical statements, including its decorators.
 // Names follow Python's __qualname__: a function's own scope is `name.<locals>`,
 // and identifiers compare after NFKC normalization, as Python reads them.
 function qualifiedPythonSymbols(source, symbols, names) {
   // Every requested spelling of one normalized name gets the same span.
+  // Python normalizes identifiers, not the dots between them: each component is
+  // checked and normalized on its own, so a fullwidth stop never becomes a separator.
   const requested = new Map();
   for (const name of names) {
-    const normalized = name.normalize('NFKC');
-    requested.set(normalized, [...(requested.get(normalized) ?? []), name]);
+    const parts = name.split('.');
+    if (!parts.every((part) => part === '<locals>' || PY_IDENTIFIER.test(part))) continue;
+    const normalized = parts.map((part) => part.normalize('NFKC')).join('.');
+    if (!requested.has(normalized)) requested.set(normalized, []);
+    requested.get(normalized).push(name);
   }
   // The scanner's view: no initial BOM and no CR before the LF, both of which
   // Python ignores. Line numbers are unchanged, and spans and snapshots are cut
@@ -410,7 +421,7 @@ function qualifiedPythonSymbols(source, symbols, names) {
       const ended = scopes.pop();
       if (ended.match) ended.match.endLine = line - 1;
     }
-    if (lines[line - 1].trimStart().startsWith('@')) {
+    if (header.trimStart().startsWith('@')) {
       if (decorator?.indent !== indent) decorator = { line, indent };
       continue;
     }
@@ -438,11 +449,18 @@ function qualifiedPythonSymbols(source, symbols, names) {
   // comments between the suite's statements. Keep legacy span semantics unchanged.
   const unique = [...matches.values()].filter((match) => match && match.owners.every((o) => declared.get(o) === 1));
   for (const resolved of unique) {
-    while (resolved.endLine > resolved.line && free[resolved.endLine]) {
-      const text = lines[resolved.endLine - 1];
-      if (text.trim() && pythonIndent(text.match(/^[\t \f]*/)[0]) > resolved.indent) break;
-      resolved.endLine--;
+    // The trailing run of free lines; the span ends before its first comment at
+    // or left of the declaration, and before the blank lines that precede it.
+    let run = resolved.endLine;
+    while (run > resolved.line && free[run]) run--;
+    for (let n = run + 1; n <= resolved.endLine; n++) {
+      const text = lines[n - 1];
+      if (text.trim() && pythonIndent(text.match(/^[\t \f]*/)[0]) <= resolved.indent) {
+        resolved.endLine = n - 1;
+        break;
+      }
     }
+    while (resolved.endLine > resolved.line && free[resolved.endLine] && !lines[resolved.endLine - 1].trim()) resolved.endLine--;
   }
   return unique.flatMap(({ owners, ...resolved }) =>
     requested.get(resolved.name).map((name) => ({ ...resolved, name })));
