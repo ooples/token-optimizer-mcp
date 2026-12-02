@@ -92,7 +92,7 @@ RUN useradd -ms /bin/bash bench
 # so the package has to be here as well as the scaffold.
 # Latest published as of 2026-11-11 (claude-token-optimizer 2.3.20 is still
 # current; tokenjuice moved from 0.8.1). Keep in step with competitor-pins.json.
-RUN npm install -g claude-token-optimizer@2.3.20 tokenjuice@0.11.0
+RUN npm install -g claude-token-optimizer@2.3.20 tokenjuice@0.11.3
 
 # Pre-seed a SHARED managed runtime for plugin/launch.mjs.
 #
@@ -301,8 +301,8 @@ RUN set -eu; \
 # off the pin mid-campaign (the arm sets it again for the sandbox user). It sits
 # here, below the toolchain layers, so a tokenade bump does not rebuild cargo and
 # uv underneath it.
-RUN TOKENADE_ALLOW_ROOT=1 TOKENADE_NO_AUTO_UPDATE=1 npm install -g @tokenade/cli@2.0.9 \
- && tokenade --version | grep -qx 'tokenade 2.0.9'
+RUN TOKENADE_ALLOW_ROOT=1 TOKENADE_NO_AUTO_UPDATE=1 npm install -g @tokenade/cli@2.0.14 \
+ && tokenade --version | grep -qx 'tokenade 2.0.14'
 
 USER bench
 # ASSERTED UNDER A LOGIN SHELL, deliberately the harsher case. An earlier version

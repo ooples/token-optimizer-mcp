@@ -106,43 +106,43 @@
   {
     "name": "trs",
     "repo": "dPeluChe/trs",
-    "tag": "v0.10.3",
+    "tag": "v0.10.6",
     "assets": [
       {
         "name": "SHA256SUMS",
-        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.3/SHA256SUMS",
-        "digest": "sha256:0b9a22451f50460fa6a09774ffc6937519a4454dbbb1222a7f7326a1e804daa9",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/SHA256SUMS",
+        "digest": "sha256:33a33263e9f788ffd5f4ea60ff2db83eceff983b2b2c938a1bdc6083e789c7e5",
         "size": 412
       },
       {
         "name": "trs-darwin-arm64",
-        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.3/trs-darwin-arm64",
-        "digest": "sha256:b55857ad9a54e6c7d1bf07eab33b09e0d7cbf0b3a93a75efe4df97c6b7ef4219",
-        "size": 7536064
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-darwin-arm64",
+        "digest": "sha256:6fde2ba44a84ecfdf507e0d1aafac2a508232da30f7f3b7e6edacacaff1a6309",
+        "size": 7635344
       },
       {
         "name": "trs-darwin-x64",
-        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.3/trs-darwin-x64",
-        "digest": "sha256:2f5e67ff13e31bf32a1677afed0021a21ca37a2568d047eca0a590f317d0df3d",
-        "size": 8624896
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-darwin-x64",
+        "digest": "sha256:caf99058e2302b07476109f789925260f3bcaf8e0860a5cf20d6ec93ff2c7dda",
+        "size": 8682464
       },
       {
         "name": "trs-linux-arm64",
-        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.3/trs-linux-arm64",
-        "digest": "sha256:f50d72e0865e1fb72ecd13e945b02209859c4f73e23d070ad28f2102ede420e6",
-        "size": 8132304
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-linux-arm64",
+        "digest": "sha256:a26b5db4bc30ebf62d12aad8dd73f801441be71b222edbe987306443edd6668a",
+        "size": 8197824
       },
       {
         "name": "trs-linux-x64",
-        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.3/trs-linux-x64",
-        "digest": "sha256:797cea13b8b2525d1664e4b8d25d1fcda653e3e2a742654c125e4cbb7129d8ea",
-        "size": 9532640
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-linux-x64",
+        "digest": "sha256:c5cbb5d55bc664725e85d729e11377df456b9963fb81abe5c546b71e79f507c5",
+        "size": 9580432
       },
       {
         "name": "trs-windows-x64.exe",
-        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.3/trs-windows-x64.exe",
-        "digest": "sha256:9bc223fba4b8b6cf3c21a89dd4c418f7c8568fbc28234dea5cd4cdf42dbeac96",
-        "size": 10752512
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-windows-x64.exe",
+        "digest": "sha256:5420b5972c67a7aa745bee830b4034eb4f064aeeb8d5e66e125aaeba85f2dfdb",
+        "size": 10907648
       }
     ]
   },
@@ -155,43 +155,43 @@
   {
     "name": "memphis",
     "repo": "path-warden/pyra",
-    "tag": "v1.1.0",
+    "tag": "v1.2.0",
     "assets": [
       {
         "name": "pyra-darwin-amd64",
-        "url": "https://github.com/path-warden/pyra/releases/download/v1.1.0/pyra-darwin-amd64",
-        "digest": "sha256:e0895929e694d508ebc69dad10b23c3007a1f7bd4012155ff57144dd5cefea47",
-        "size": 68934928
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-darwin-amd64",
+        "digest": "sha256:f54497e772ffe28f3fd735ca8a411f665be8ae8e9a97c1e10523aea8823c7107",
+        "size": 71509232
       },
       {
         "name": "pyra-darwin-arm64",
-        "url": "https://github.com/path-warden/pyra/releases/download/v1.1.0/pyra-darwin-arm64",
-        "digest": "sha256:491a821e2ecf9b2838946c028d3c159b229ef5757029cdc65475bdeab0e2308e",
-        "size": 65902786
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-darwin-arm64",
+        "digest": "sha256:4d0744a8570de0a0aaf7c2f054b6d0d7d8f4db8017e6224dbcc89730b3779324",
+        "size": 68224914
       },
       {
         "name": "pyra-linux-amd64",
-        "url": "https://github.com/path-warden/pyra/releases/download/v1.1.0/pyra-linux-amd64",
-        "digest": "sha256:1d7bd9e314ed5a8c65c8e099ac29c2c0d5c5333f758670389997922b19156b03",
-        "size": 67768197
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-linux-amd64",
+        "digest": "sha256:35d5f10b4331b387c7fd4913aa7fcd2c7d1a9bc3e0a0b2b1b49dcda4ee362c8c",
+        "size": 70276268
       },
       {
         "name": "pyra-linux-arm64",
-        "url": "https://github.com/path-warden/pyra/releases/download/v1.1.0/pyra-linux-arm64",
-        "digest": "sha256:391d007df67c15931b07e4393f9c37da7486d1ac8bf5ab3695e65843654473b5",
-        "size": 64149692
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-linux-arm64",
+        "digest": "sha256:58982912859bd27b77c14b077f4ee88dc653649aed70f7129816ec5d7b7a8680",
+        "size": 66333381
       },
       {
         "name": "pyra-windows-amd64.exe",
-        "url": "https://github.com/path-warden/pyra/releases/download/v1.1.0/pyra-windows-amd64.exe",
-        "digest": "sha256:8582ba0f7bc2aa04a5853c54cb38730ed7009c410c5bf151348f99fa13937402",
-        "size": 68427264
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-windows-amd64.exe",
+        "digest": "sha256:497abc94f9ec6caf497ebfbf285d0caf41ddcae6427ec7288061f86b1f569797",
+        "size": 70971392
       },
       {
         "name": "pyra-windows-arm64.exe",
-        "url": "https://github.com/path-warden/pyra/releases/download/v1.1.0/pyra-windows-arm64.exe",
-        "digest": "sha256:b0f1b0113c99507de38d395e0999e641c6b5ad7a0b705e187221e8d473b66e18",
-        "size": 64385536
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-windows-arm64.exe",
+        "digest": "sha256:70757fa28df17588963b18f8090265c1040ea8cb4768f8b50fb0378765a1334d",
+        "size": 66637824
       }
     ]
   },
