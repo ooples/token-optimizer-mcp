@@ -2484,16 +2484,19 @@ export function probeTaskSettings(env = process.env) {
       : 'holdout off, so no category effect can be measured',
     evidence,
   ].join('; ');
-  if (local.enabled && !local.ok)
-    return [warn('per-task settings', `${detail}; ${local.error}`, 'Train a valid local task model, or remove TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL to use rules.')];
-  if (ignored.length)
-    return [
-      warn(
-        'per-task settings',
-        `${detail}; ignored (not on/off): ${ignored.join(', ')}`,
-        'Set each to one of on, off, 1, 0, true, false, yes, no -- or remove it to use the per-task table.'
-      ),
-    ];
+  // ONE WARNING CARRYING EVERY PROBLEM: an unusable model must not hide the
+  // switches the hooks are ignoring, or the user believes a setting is applied.
+  const problems = [];
+  const advice = [];
+  if (local.enabled && !local.ok) {
+    problems.push(local.error);
+    advice.push('Train a valid local task model, or remove TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL to use rules.');
+  }
+  if (ignored.length) {
+    problems.push(`ignored (not on/off): ${ignored.join(', ')}`);
+    advice.push('Set each to one of on, off, 1, 0, true, false, yes, no -- or remove it to use the per-task table.');
+  }
+  if (problems.length) return [warn('per-task settings', `${detail}; ${problems.join('; ')}`, advice.join(' '))];
   return [ok('per-task settings', detail)];
 }
 

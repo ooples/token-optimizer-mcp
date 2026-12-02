@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
-  localTaskClassifier, MAX_MODEL_BYTES, MODEL_FORMAT, predictTask, taskFeatures, validateTaskModel,
+  lazyTaskClassifier, localTaskClassifier, MAX_MODEL_BYTES, MODEL_FORMAT, predictTask, taskFeatures, validateTaskModel,
 } from '../../src/hooks-core/learned-task-class.mjs';
 import { resolveTaskPrompt } from '../../src/hooks-core/task-context.mjs';
 import { probeTaskSettings } from '../../src/hooks-core/doctor.mjs';
@@ -62,10 +62,25 @@ describe('local model inference', () => {
     expect(strong.classify('estimates').signals).toEqual([`local-model:${strong.id}`]);
   });
 
-  test('returning to default settings is also a consequential transition', () => {
-    const partial = localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: save(model('fix', 2)) });
-    expect(partial.classify('estimates')?.category).toBe('fix');
-    expect(partial.classify('estimates', [], { category: 'rewrite' })).toBeNull();
+  test('a weak guess of any known category leaves UNKNOWN for the tool calls to settle', () => {
+    // Above minimumScore, below switchThreshold: a stored "fix" or "explain"
+    // could never be corrected to rewrite by the session's own tool calls.
+    for (const category of ['fix', 'explain', 'survey']) {
+      const partial = localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: save(model(category, 2)) });
+      expect(partial.classify('estimates')).toBeNull();
+      expect(partial.classify('estimates', [], { category: 'rewrite' })).toBeNull();
+    }
+    const strong = localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: save(model('fix')) });
+    expect(strong.classify('estimates', [], { category: 'rewrite' })?.category).toBe('fix');
+  });
+
+  test('the prompt hook reads the model only when a prompt needs it', () => {
+    expect(lazyTaskClassifier({})).toBeNull();
+    const path = join(dir, `lazy-${Math.random().toString(36).slice(2)}.json`);
+    const classify = lazyTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: path });
+    // Nothing is read when the classifier is made: the file appears only now.
+    writeFileSync(path, JSON.stringify(model()));
+    expect(classify('estimates')).toMatchObject({ category: 'survey', source: 'local-model' });
   });
 
   test('absent, missing, malformed and oversized models retain the rule fallback', () => {
@@ -93,6 +108,14 @@ describe('local model inference', () => {
     const result = probeTaskSettings({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: join(dir, 'missing.json') });
     expect(JSON.stringify(result)).toContain('unavailable; using rules');
     expect(JSON.stringify(result)).toContain('Train a valid local task model');
+  });
+
+  test('an unusable model does not hide switches the hooks ignore', () => {
+    const result = JSON.stringify(probeTaskSettings({
+      TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: join(dir, 'missing.json'), TOKEN_OPTIMIZER_OUTLINE: 'disabled',
+    }));
+    expect(result).toContain('Train a valid local task model');
+    expect(result).toContain('TOKEN_OPTIMIZER_OUTLINE=disabled');
   });
 
   test('explicit approval and an active continuation resolve before a confident local model', () => {
@@ -159,6 +182,8 @@ test('a private blind packet excludes contaminated sessions and commits both arm
   const labels = save(rows.map(row => JSON.stringify({ id: row.id, label: 'fix' })).join('\n'));
   const score = { directory: output, seal: result.seal, labels };
   expect(scoreEvaluation(score)).toMatchObject({ cases: 30, learned: { categoryCorrect: 30 } });
+  // A copied seal may be uppercased or padded; it is still the same commitment.
+  expect(scoreEvaluation({ ...score, seal: ` ${score.seal.toUpperCase()} ` })).toMatchObject({ cases: 30 });
   expect(() => scoreEvaluation({ ...score, seal: 'wrong' })).toThrow(/seal/);
   expect(() => scoreEvaluation({ ...score, labels: save('{"id":"01","label":"fix"}') })).toThrow(/every frozen case/);
   writeFileSync(packetFile, packet + '\n');

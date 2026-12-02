@@ -103,8 +103,11 @@ export function prepareEvaluation({ input, manifest, model, output }) {
 }
 
 export function scoreEvaluation({ directory, labels, seal }) {
+  // The printed seal is lowercase hex; a copy may be uppercased or padded.
+  const expected = String(seal ?? '').trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(expected)) throw new Error('The seal must be the 64-character hex digest printed by prepare.');
   const bytes = readFileSync(join(directory, 'sealed.json'));
-  if (digest(bytes) !== seal) throw new Error('The seal does not match the pre-labelling commitment.');
+  if (digest(bytes) !== expected) throw new Error('The seal does not match the pre-labelling commitment.');
   const frozen = JSON.parse(bytes);
   if (digest(readFileSync(join(directory, 'blind.jsonl'))) !== frozen.packetSha256) throw new Error('The blind packet changed.');
   const human = new Map();

@@ -9,7 +9,6 @@ import { createHash } from 'node:crypto';
 import { constants, openSync, closeSync, fstatSync, readSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { isTaskCategory, TaskCategory } from './task-class.mjs';
-import { tableRow } from './task-settings.mjs';
 import { isFsSafePath } from './paths.mjs';
 
 export const TASK_CLASSIFIER_ENV = 'TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL';
@@ -63,8 +62,7 @@ export function taskFeatures(text, model, vocabulary = new Map(model.terms.map((
 }
 
 /** A pure predictor, also used to verify Python/Node parity before deployment. */
-export function predictTask(model, prompt, before = '') {
-  const vocabulary = new Map(model.terms.map((t, i) => [t, i]));
+export function predictTask(model, prompt, before = '', vocabulary = new Map(model.terms.map((t, i) => [t, i]))) {
   const current = taskFeatures(String(prompt || '').slice(0, MAX_TEXT), model, vocabulary);
   const context = taskFeatures(String(before || '').slice(-MAX_TEXT), model, vocabulary);
   if (!current.length && !context.length) return null;
@@ -104,25 +102,42 @@ function readModel(path) {
   }
 }
 
+/**
+ * The classifier for the prompt hook, loaded only when a prompt needs it. Most
+ * prompts are decided by the rules, and reading, hashing and validating a
+ * model of up to 8 MiB on every one of them would be paid on the
+ * latency-sensitive prompt hook for nothing. Null when no model is configured.
+ */
+export function lazyTaskClassifier(env = process.env) {
+  if (!String(env[TASK_CLASSIFIER_ENV] || '').trim()) return null;
+  let loaded = null;
+  return (...args) => {
+    loaded ??= localTaskClassifier(env);
+    return loaded.classify ? loaded.classify(...args) : null;
+  };
+}
+
 /** A diagnostic explains an unavailable opt-in model rather than claiming it ran. */
 export function localTaskClassifier(env = process.env) {
   const path = String(env[TASK_CLASSIFIER_ENV] || '').trim();
   if (!path) return { enabled: false, ok: true, classify: null };
   try {
     const { model, id } = readModel(path);
+    const vocabulary = new Map(model.terms.map((t, i) => [t, i]));
     return {
       enabled: true, ok: true, id, features: model.terms.length,
-      classify(prompt, messages = [], previous = null) {
+      classify(prompt, messages = []) {
         const last = messages.at(-1);
-        const prediction = predictTask(model, prompt, last?.role === 'assistant' ? last.text : '');
+        const prediction = predictTask(model, prompt, last?.role === 'assistant' ? last.text : '', vocabulary);
         if (!prediction) return null;
         if (prediction.score < model.minimumScore || prediction.margin < .02) return null;
-        // The score is a model posterior, not a guaranteed accuracy. Where a
-        // category changes a setting, weak evidence retains the rule fallback.
-        const row = JSON.stringify(tableRow(prediction.category));
-        const changesDefaults = row !== JSON.stringify(tableRow(TaskCategory.UNKNOWN));
-        const changesPrevious = isTaskCategory(previous?.category) && row !== JSON.stringify(tableRow(previous.category));
-        if ((changesDefaults || changesPrevious) &&
+        // The score is a model posterior, not a guaranteed accuracy. EVERY KNOWN
+        // CATEGORY needs the switching bar, not only one whose row differs: a
+        // stored known category can no longer be corrected by tool calls
+        // (task-class.mjs mayReplace), so a weak "explain" would lock a session
+        // that turns out to rewrite a whole file into outlining it. A weak
+        // guess leaves UNKNOWN, which the first tool calls may still settle.
+        if (prediction.category !== TaskCategory.UNKNOWN &&
             (prediction.score < model.switchThreshold || prediction.margin < .15)) return null;
         return { category: prediction.category, source: 'local-model', signals: [`local-model:${id}`] };
       },
