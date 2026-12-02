@@ -7,6 +7,8 @@ import { load, loadSymbolsOf, nodeId } from '../../src/hooks-core/wiki.mjs';
 import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite, qualifiedNameIndex } from '../../src/hooks-core/staleness.mjs';
 import { create } from '../../src/hooks-core/curate.mjs';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
+import { seedProject } from '../../src/hooks-core/seed.mjs';
+import { mkdirSync } from 'node:fs';
 
 let workspace;
 let graph;
@@ -357,4 +359,37 @@ test('a section comment ends the span even when a deeper comment follows it', ()
   const deeper = `${body}        # trailing note\nclass Tax:\n    pass\n`;
   expect(spanText(deeper, resolveSymbol(file, deeper, 'Money.from_float')))
     .toBe('    def from_float(self):\n        pass\n        # trailing note');
+});
+
+test('a comment-only joined line keeps the decorator above it', () => {
+  const source = 'class C:\n    @staticmethod\n    \\\n    # comment\n    def m(self): return 1\n';
+  const found = resolveSymbol(file, source, 'C.m');
+  expect(found).toMatchObject({ startLine: 2, line: 5 });
+  const changed = source.replace('@staticmethod', '@classmethod');
+  expect(spanText(changed, resolveSymbol(file, changed, 'C.m'))).not.toBe(spanText(source, found));
+});
+
+describe('a flat root reports why its traversal stopped', () => {
+  const flatRoot = (count) => {
+    const root = join(workspace, 'proj');
+    mkdirSync(root);
+    for (let i = 0; i < count; i++) writeFileSync(join(root, `m${i}.py`), `class M${i}:\n    pass\n`);
+    return root;
+  };
+
+  test('a deadline reached while folding the first Python file is a deadline', () => {
+    const root = flatRoot(1);
+    // Frozen until the traversal has read the directory and reached the file;
+    // the fold itself then crosses the deadline.
+    let calls = 0;
+    const now = () => (++calls <= 3 ? 0 : 1e12);
+    const result = seedProject(graph, root, { budgetMs: 1000, now });
+    expect(result).toMatchObject({ files: 0, stopped: 'deadline' });
+  });
+
+  test('a file cap reached inside the last directory is a file cap', () => {
+    const root = flatRoot(3);
+    const result = seedProject(graph, root, { maxFiles: 1, budgetMs: 60_000, now: () => 0 });
+    expect(result).toMatchObject({ files: 1, stopped: 'file-cap' });
+  });
 });

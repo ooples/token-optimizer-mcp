@@ -178,7 +178,10 @@ export function seedProject(dir, root, {
     }
 
     for (const entry of entries) {
-      if (files >= maxFiles || now() >= deadline) break;
+      // Recorded here as well: when this is the last directory the outer loop
+      // never runs again, and the skipped entries would read as 'complete'.
+      if (files >= maxFiles) { stopped = 'file-cap'; break; }
+      if (now() >= deadline) { stopped = 'deadline'; break; }
 
       const name = entry.name;
       // A dotfile directory we do not explicitly want is skipped wholesale:
@@ -206,7 +209,9 @@ export function seedProject(dir, root, {
         // Folded on the first Python file only, and inside the traversal budget.
         if (languageOf(path) === 'py' && !qualifiedIndex) {
           qualifiedIndex = qualifiedNameIndex(load(dir));
-          if (now() >= deadline) break;
+          // Reported here: with a flat root the queue is already empty, so the
+          // outer loop would never see the deadline and would say 'complete'.
+          if (now() >= deadline) { stopped = 'deadline'; break; }
         }
         const node = indexFile(dir, path, source, { snapshots: false, qualifiedIndex });
         if (node) {

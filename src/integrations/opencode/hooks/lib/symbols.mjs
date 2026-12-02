@@ -363,7 +363,16 @@ function* pythonStatements(lines, free = []) {
     if (pending) {
       pending.open = continued && pending.open !== false;
       if (pending.open) pending.header = pending.header.replace(/\\[\t ]*$/, '');
-      else pending.open = false;
+      else {
+        pending.open = false;
+        // Joined lines holding only blanks or a comment are no statement: Python
+        // ignores them, so a decorator above still applies to the next one.
+        const text = pending.header.trimStart();
+        if (!text || text.startsWith('#')) {
+          for (let n = pending.line; n <= line + 1; n++) free[n] = true;
+          pending = null;
+        }
+      }
     }
   }
   if (pending) yield pending;
