@@ -13,6 +13,23 @@ def load(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
 
+def load_dispositions(path, names):
+    """Every entry's paid-comparison decision, or an error naming what is unaccounted for."""
+    data = load(path)
+    decisions = data['decisions']
+    entries = data['entries']
+    missing = sorted(set(names) - set(entries))
+    extra = sorted(set(entries) - set(names))
+    if missing or extra:
+        raise ValueError(f'Paid dispositions must cover the field exactly: missing {missing}, unknown {extra}')
+    for name, entry in entries.items():
+        if entry.get('decision') not in decisions:
+            raise ValueError(f'{name}: unknown paid decision {entry.get("decision")!r}')
+        if not str(entry.get('reason', '')).strip():
+            raise ValueError(f'{name}: a paid decision needs a published reason')
+    return data
+
+
 def publish(cache, destination):
     here = Path(__file__).parent
     matrix = load(here / 'current-matrix.json')
@@ -28,6 +45,7 @@ def publish(cache, destination):
     if (names != set(sources) or names != set(cohorts) or len(names) != 47 or
             len(matrix['entries']) != 47 or len(source_rows) != 47):
         raise ValueError('The entire frozen external field must be accounted for')
+    paid = load_dispositions(here / 'paid-dispositions.json', names)
     destination.mkdir(parents=True, exist_ok=True)
     evidence = destination / 'evidence'
     evidence.mkdir(exist_ok=True)
@@ -82,6 +100,7 @@ def publish(cache, destination):
                'realClientMockSmokePassed': verify_smoke(native),
                'realClientNativeHookCalls': len(hooks), 'realClientHookFailures': sum(h.get('exit_code') != 0 for h in hooks),
                'issues': issues, 'paidAdmitted': False,
+               'paidDecision': paid['entries'][name]['decision'], 'paidReason': paid['entries'][name]['reason'],
                'pending': 'Complete product-specific known-answer, failure recovery, teardown, provider-routing and accounting review; then review paid cohort scope/budget.'}
         entries.append(row)
     result = {'checkedAt': datetime.now(timezone.utc).isoformat(), 'products': len(entries),
@@ -92,7 +111,7 @@ def publish(cache, destination):
     (destination / 'qualification-matrix.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
     with (destination / 'qualification-matrix.csv').open('w', encoding='utf-8', newline='') as stream:
         fields = ['name', 'latestObserved', 'cohort', 'sourceVerified', 'activationAttempted', 'realClientMockSmokePassed',
-                  'realClientNativeHookCalls', 'mcpKnownAnswersPassed', 'paidAdmitted', 'issues']
+                  'realClientNativeHookCalls', 'mcpKnownAnswersPassed', 'paidAdmitted', 'paidDecision', 'paidReason', 'issues']
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for entry in entries:
@@ -103,13 +122,17 @@ def publish(cache, destination):
              'No new paid benchmark was run. Mock-provider token receipts are synthetic and excluded from all savings/cost results.', '',
              f"{result['sourceVerified']}/47 sources verified; {result['activationAttempted']} activation attempts; {result['realClientMockSmokePassed']} real-client mock smokes passed; **0 paid admissions**.", '',
              'These are admission stages, not competitor rankings. All 47 entries remain visible. Configuration or a successful installer exit is insufficient.', '',
-             '| Product | Latest observed | Cohort for review | Source | Real Codex mock smoke | Native hook calls | MCP known answers |',
-             '|---|---|---|---|---|---:|---:|']
+             paid['comparison'], '',
+             '| Decision | Meaning |', '|---|---|',
+             *[f'| {key} | {text} |' for key, text in paid['decisions'].items()], '',
+             '| Product | Latest observed | Cohort for review | Paid comparison | Source | Real Codex mock smoke | Native hook calls | MCP known answers |',
+             '|---|---|---|---|---|---|---:|---:|']
     for entry in entries:
-        lines.append(f"| {entry['name']} | {entry['latestObserved']} | {entry['cohort']['name']} | {'verified' if entry['sourceVerified'] else 'unresolved'} | {'passed' if entry['realClientMockSmokePassed'] else 'pending / see issues'} | {entry['realClientNativeHookCalls']} | {entry['mcpKnownAnswersPassed']} |")
+        lines.append(f"| {entry['name']} | {entry['latestObserved']} | {entry['cohort']['name']} | {entry['paidDecision']} | {'verified' if entry['sourceVerified'] else 'unresolved'} | {'passed' if entry['realClientMockSmokePassed'] else 'pending / see issues'} | {entry['realClientNativeHookCalls']} | {entry['mcpKnownAnswersPassed']} |")
     lines += ['', '## Product issues and remaining work', '']
     for entry in entries:
-        lines += ['### ' + entry['name'], '', entry['cohort']['review'], '']
+        lines += ['### ' + entry['name'], '', entry['cohort']['review'], '',
+                  f"Paid comparison: **{entry['paidDecision']}**. {entry['paidReason']}", '']
         if entry['issues']:
             lines += ['```text', '\n'.join(entry['issues']), '```', '']
         if entry['evidence']:
