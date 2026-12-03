@@ -545,7 +545,7 @@ describe('per-prompt costs for the task report (review on #610)', () => {
     expect(() => readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8')).toThrow();
   });
 
-  test('a regular fold whose outcome append fails leaves the rollout unfolded, so the next fold records it', async () => {
+  test('a regular fold whose outcome append fails still folds the rollout, and the next fold records its outcomes', async () => {
     const { recordClassified, readTaskEvents, ledgerPath, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
     const ctx = setup();
     const env = { TOKEN_OPTIMIZER_HOME: fresh('home') };
@@ -559,10 +559,32 @@ describe('per-prompt costs for the task report (review on #610)', () => {
       chmodSync(ledgerPath(env), 0o644);
     }
     expect(outcomes()).toHaveLength(0);
+    const store = () => JSON.parse(readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8'));
+    expect(store().sessions.map((s) => s.sessionId)).toEqual(['known-id']);
+    expect(store().outcomesPending).toEqual(['known-id']);
     fold(ctx, { env });
     expect(outcomes().map((row) => row.s)).toEqual(['known-id', 'known-id']);
+    expect(store().outcomesPending).toEqual([]);
     fold(ctx, { env });
     expect(outcomes()).toHaveLength(2);
+  });
+
+  test('a rollout written again within the same second is folded again, so its last token_count is costed', async () => {
+    const { recordClassified, readTaskEvents, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const { appendFileSync, statSync, utimesSync } = await import('node:fs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home') };
+    const path = costed(ctx.sessions, 'late-id', ctx.root);
+    recordClassified({ sessionId: 'late-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    const first = statSync(path).mtimeMs;
+    fold(ctx, { env });
+    appendFileSync(path, `${JSON.stringify(tokens(7, 500, 0, 100))}\n`);
+    utimesSync(path, (first + 500) / 1000, (first + 500) / 1000);
+    fold(ctx, { env });
+    const last = readTaskEvents(env).filter((row) => row.k === 'outcome' && row.promptAt === Date.parse(at(5))).pop();
+    expect(last.cu).toBe(Math.round(units(2000, 1500, 40) + units(500, 0, 100)));
+    expect(last.m).toBe(statSync(path).mtimeMs);
+    expect(last.m).toBeGreaterThan(first);
   });
 
   test('a measure whose outcome append fails is retried, and a measured rollout stays measured however many others are', async () => {

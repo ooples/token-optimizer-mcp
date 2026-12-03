@@ -81,7 +81,8 @@ export function taskReport(rows, { sessionId = null } = {}) {
   const classified = new Map();
   // The LAST settle of a generation is where its turn ended.
   const settled = new Map();
-  // A resumed session is folded again: the latest outcome for a prompt wins.
+  // A resumed session is folded again: the outcome read from the newest
+  // transcript version (`m`) wins, and among equals the later row.
   const outcomes = new Map();
   for (const row of scoped) {
     if (row.k === 'classified' && row.gen) {
@@ -90,7 +91,9 @@ export function taskReport(rows, { sessionId = null } = {}) {
     } else if (row.k === 'settled' && row.gen) {
       settled.set(`${row.s}\u0000${row.gen}`, row);
     } else if (row.k === 'outcome' && row.promptAt > 0) {
-      outcomes.set(`${row.s}\u0000${row.promptAt}`, row);
+      const key = `${row.s}\u0000${row.promptAt}`;
+      const held = outcomes.get(key);
+      if (!held || (Number(row.m) || 0) >= (Number(held.m) || 0)) outcomes.set(key, row);
     }
   }
 

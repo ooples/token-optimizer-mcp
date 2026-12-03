@@ -659,7 +659,7 @@ function measureCodex({ dir, root, sessionsDir = join(codexHome(), 'sessions'), 
     // measure retries it; a parsed session with no prompts is.
     if (!usage) continue;
     if (usage.prompts > 0) {
-      if (!recordOutcomes(meta.id, usage.segments, env)) continue;
+      if (!recordOutcomes(meta.id, usage.segments, env, { measuredAt: mtimeMs })) continue;
       folded += 1;
     }
     measured.set(meta.id, mtimeMs);
@@ -687,22 +687,31 @@ export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessi
   let store = loadStore(dir, CODEX_STORE_FILE);
   store.catalog = { tools: CODEX_CAPABILITIES.map((cap) => cap.id), probedAt: now, clientVersion: null };
   const folded = new Map(store.sessions.map((session) => [session.sessionId, session.endedAt || 0]));
+  // Sessions whose outcome rows failed to append: retried on the next fold even
+  // though the session itself is folded (its restorations already applied).
+  const outcomesPending = new Set(Array.isArray(store.outcomesPending) ? store.outcomesPending : []);
   let foldedNow = 0;
   for (const { path, mtimeMs } of listRollouts(sessionsDir, { now })) {
     const meta = rolloutMeta(path);
     if (!meta || !belongsTo(meta.cwd, root)) continue;
-    if (folded.has(meta.id) && folded.get(meta.id) >= mtimeMs - 1000) continue;
+    // Exact: endedAt is at least the rollout's mtime, so any later write -- a
+    // final token_count within the same second -- is folded again.
+    const current = folded.has(meta.id) && folded.get(meta.id) >= mtimeMs;
+    if (current && !outcomesPending.has(meta.id)) continue;
     const usage = codexSessionUsage(path, { mentionCandidates: store.applied });
     if (!usage || usage.prompts === 0) continue;
-    // Used while switched off means the switch did not hold or the person
-    // turned it back on: either way it is wanted, so it is given back.
-    const absent = usage.used.filter((id) => store.applied.includes(id));
-    // What each prompt cost, for the task-classification report. First, and a
-    // failed append leaves the session unfolded, so the next fold retries it.
-    if (ledgerKnows(meta.id) && !recordOutcomes(meta.id, usage.segments, env)) continue;
-    store = foldSession(store, { ...usage, sessionId: meta.id, absent, lastAt: Math.max(usage.lastAt, mtimeMs) }, { now });
-    foldedNow += 1;
+    if (!current) {
+      // Used while switched off means the switch did not hold or the person
+      // turned it back on: either way it is wanted, so it is given back.
+      const absent = usage.used.filter((id) => store.applied.includes(id));
+      store = foldSession(store, { ...usage, sessionId: meta.id, absent, lastAt: Math.max(usage.lastAt, mtimeMs) }, { now });
+      foldedNow += 1;
+    }
+    // What each prompt cost, for the task-classification report.
+    if (!ledgerKnows(meta.id) || recordOutcomes(meta.id, usage.segments, env, { measuredAt: mtimeMs })) outcomesPending.delete(meta.id);
+    else outcomesPending.add(meta.id);
   }
+  store.outcomesPending = [...outcomesPending];
   if (settings.mode === 'off') {
     saveStore(dir, store, CODEX_STORE_FILE);
     return { mode: 'off', folded: foldedNow };

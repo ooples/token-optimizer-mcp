@@ -629,6 +629,8 @@ function foldOnce({
   const holdout = holdoutSettings(env);
   let store = loadStore(dir);
   const folded = new Map(store.sessions.map((session) => [session.sessionId, session.endedAt || 0]));
+  // Sessions whose outcome rows failed to append: retried on the next fold.
+  const outcomesPending = new Set(Array.isArray(store.outcomesPending) ? store.outcomesPending : []);
   // Only sessions the ledger already knows: a first fold on a machine with
   // months of transcripts would otherwise write the cost of every prompt ever
   // answered, none of which was classified, and crowd the classified rows out
@@ -671,31 +673,36 @@ function foldOnce({
         // next fold retries it; a parsed session with no prompts is.
         if (!usage) continue;
         if (usage.prompts > 0) {
-          if (!recordOutcomes(sessionId, usage.segments, env)) continue;
+          if (!recordOutcomes(sessionId, usage.segments, env, { measuredAt: mtime })) continue;
           foldedNow += 1;
         }
         measured.set(path, mtime);
         continue;
       }
-      if (folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000) continue;
+      const current = folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000;
+      if (current && !outcomesPending.has(sessionId)) continue;
       const usage = sessionUsage(path, { mentionCandidates: store.applied });
       if (!usage || usage.prompts === 0) continue;
       usage.sessionId = sessionId;
+      if (!current) {
+        store = foldSession(store, usage, { now });
+        if (holdout.enabled) {
+          recordOutcome(dir, { sessionId, costUnits: usage.costUnits, prompts: usage.prompts, endedAt: usage.lastAt || mtime }, holdout);
+        }
+        foldedNow += 1;
+      }
       // What each prompt cost, for the task-classification report. Every
       // folded session, whatever the holdout setting: with it off there is no
-      // comparison, but the per-category cost is still the user's to see.
-      // First, and a failed append leaves the session unfolded, so the next
-      // fold retries it.
-      if (ledgerKnows(sessionId) && !recordOutcomes(sessionId, usage.segments, env)) continue;
-      store = foldSession(store, usage, { now });
-      if (holdout.enabled) {
-        recordOutcome(dir, { sessionId, costUnits: usage.costUnits, prompts: usage.prompts, endedAt: usage.lastAt || mtime }, holdout);
-      }
-      foldedNow += 1;
+      // comparison, but the per-category cost is still the user's to see. A
+      // failed append is retried on the next fold (outcomesPending); the
+      // session's restorations are applied either way.
+      if (!ledgerKnows(sessionId) || recordOutcomes(sessionId, usage.segments, env, { measuredAt: mtime })) outcomesPending.delete(sessionId);
+      else outcomesPending.add(sessionId);
     }
   } catch {
     // No transcript directory: nothing to learn from yet.
   }
+  if (!measureOnly) store.outcomesPending = [...outcomesPending];
 
   if (measureOnly) {
     // Kept while its transcript is on disk, whichever directory it is in, so an

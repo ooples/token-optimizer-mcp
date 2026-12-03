@@ -267,7 +267,7 @@ describe('the fold costs each prompt', () => {
     expect(withMeasureLock(env, () => 'ran')).toBeNull();
   });
 
-  test('a regular fold whose outcome append fails leaves the session unfolded, so the next fold records it', async () => {
+  test('a regular fold whose outcome append fails still folds the session, and the next fold records its outcomes', async () => {
     const { ledgerPath } = await import('../../src/hooks-core/task-ledger.mjs');
     const env = homeEnv();
     const transcripts = fresh('transcripts');
@@ -287,10 +287,22 @@ describe('the fold costs each prompt', () => {
       chmodSync(ledgerPath(env), 0o644);
     }
     expect(outcomes()).toHaveLength(0);
+    // Folded (its restorations applied), and marked for an outcome retry.
+    const store = () => JSON.parse(readFileSync(join(dir, 'toolprune.json'), 'utf8'));
+    expect(store().sessions.map((s) => s.sessionId)).toEqual(['known']);
+    expect(store().outcomesPending).toEqual(['known']);
     runFold({ dir, root, transcriptDir: transcripts, env });
     expect(outcomes()).toHaveLength(2);
+    expect(store().outcomesPending).toEqual([]);
     runFold({ dir, root, transcriptDir: transcripts, env });
     expect(outcomes()).toHaveLength(2);
+  });
+
+  test('a measure lock under an unusable state directory is a failure, not contention', async () => {
+    const { withMeasureLock } = await import('../../src/hooks-core/task-ledger.mjs');
+    const file = join(fresh('home'), 'not-a-dir');
+    writeFileSync(file, 'x');
+    expect(() => withMeasureLock({ TOKEN_OPTIMIZER_HOME: file }, () => 'ran')).toThrow();
   });
 
   test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list, store or holdout outcome', () => {
@@ -420,6 +432,19 @@ describe('report', () => {
     expect(report.cost.survey.classified).toEqual({ prompts: 1, median: 70 });
     expect(report.unmatched).toBe(1);
     expect(report.matched).toBe(2);
+  });
+
+  test('the outcome read from the newest transcript version wins, whatever order the rows arrived in', () => {
+    // Two folds that overlap can append a newer cost and then an older one.
+    const rows = [
+      classified('a', T, 'fix'),
+      { ...outcome('a', T + 5_000, 80), m: 2_000 },
+      { ...outcome('a', T + 5_000, 30), m: 1_000 },
+    ];
+    expect(taskReport(rows).cost.fix.classified).toEqual({ prompts: 1, median: 80 });
+    // Rows from before `m` existed rank below every measured one.
+    expect(taskReport([classified('a', T, 'fix'), { ...outcome('a', T + 5_000, 80), m: 1 }, outcome('a', T + 5_000, 30)])
+      .cost.fix.classified).toEqual({ prompts: 1, median: 80 });
   });
 
   test('a ratio needs MIN_ARM_PROMPTS in both arms, and its interval covers the true effect', () => {
