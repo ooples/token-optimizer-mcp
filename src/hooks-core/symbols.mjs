@@ -182,9 +182,11 @@ const IMPORT_PATTERNS = {
  * span that is too tight would MISS a real change, which is the dangerous
  * direction.
  *
- * @returns {Array<{name: string, line: number, endLine: number, indent: number}>}
+ * Requested qualified Python aliases are included alongside the legacy names.
+ * Their optional startLine includes decorators; line remains the declaration.
+ * @returns {Array<{name: string, line: number, startLine?: number, endLine: number, indent: number}>}
  */
-export function extractSymbols(path, text) {
+export function extractSymbols(path, text, requestedSymbols = []) {
   const family = languageOf(path);
   if (!family) return [];
 
@@ -249,12 +251,226 @@ export function extractSymbols(path, text) {
     if (index > 0) symbol.name = `${symbol.name}~${index}`;
   }
 
+  if (family === 'py') {
+    const names = new Set();
+    for (const name of requestedSymbols) {
+      if (typeof name === 'string' && name.includes('.')) names.add(name);
+    }
+    if (names.size) return found.concat(qualifiedPythonSymbols(lines, found, names));
+  }
   return found;
 }
 
 /** The source text of a symbol's span -- what gets snapshotted as its anchor. */
 export function spanText(text, symbol) {
-  return String(text).split('\n').slice(symbol.line - 1, symbol.endLine).join('\n');
+  const span = String(text).split('\n').slice((symbol.startLine ?? symbol.line) - 1, symbol.endLine).join('\n');
+  // A qualified span's last line keeps no CR: whether the file ends there or
+  // continues must not change the method's hash. Legacy spans are unchanged.
+  return symbol.qualified ? span.replace(/\r$/, '') : span;
+}
+
+// Columns of a line's indentation. A form feed resets the count, as CPython's
+// tokenizer does.
+function pythonIndent(prefix) {
+  let indent = 0;
+  for (const c of prefix) indent = c === '\f' ? 0 : indent + (c === '\t' ? 8 - indent % 8 : 1);
+  return indent;
+}
+
+/**
+ * Logical Python statements: their first physical line, indentation and header
+ * (the physical lines joined across backslash continuations, so `def \` over
+ * `name(...)` reads as one declaration). Indentation inside a string,
+ * bracketed expression or backslash continuation does not end a suite.
+ *
+ * F-strings (and t-strings) are tracked with their replacement fields: since
+ * Python 3.12 a field may hold quotes matching its own string (`f"{d["#"]}"`),
+ * so a field is scanned as code and a quote inside it opens a nested string.
+ * A format spec after `:` is literal text again, apart from nested fields.
+ *
+ * `free[n]` is set for a physical line n that is blank or comment-only and
+ * outside every statement, the lines Python itself ignores.
+ */
+function* pythonStatements(lines, free = []) {
+  // Open strings, replacement fields and format specs, innermost last.
+  const stack = [];
+  let depth = 0;
+  let continued = false;
+  let pending = null;
+  for (let line = 0; line < lines.length; line++) {
+    const source = lines[line];
+    const prefix = source.match(/^[\t \f]*/)[0];
+    let pos = prefix.length;
+    const clear = !stack.length && !depth && !continued;
+    if (clear && (!source.slice(pos).trim() || source[pos] === '#')) {
+      free[line + 1] = true;
+    } else if (clear) {
+      if (pending) yield pending;
+      pending = { line: line + 1, indent: pythonIndent(prefix), header: source };
+    } else if (continued && pending?.open) {
+      pending.header += ' ' + source;
+    }
+    continued = false;
+    while (pos < source.length) {
+      const top = stack.at(-1);
+      const c = source[pos++];
+      if (top?.kind === 'string' || top?.kind === 'spec') {
+        if (c === '\\' && top.kind === 'string') {
+          if (top.fstring && source[pos] === '{') continue;
+          if (top.fstring && !top.raw && source[pos] === 'N' && source[pos + 1] === '{') {
+            const close = source.indexOf('}', pos + 2);
+            pos = close < 0 ? source.length : close + 1;
+          } else pos++;
+        } else if (top.kind === 'string' && source.startsWith(top.quote, pos - 1)) {
+          pos += top.quote.length - 1;
+          stack.pop();
+        } else if (c === '{' && top.fstring) {
+          if (top.kind === 'string' && source[pos] === '{') pos++;
+          else stack.push({ kind: 'field', depth: 0 });
+        } else if (c === '}' && top.kind === 'spec') {
+          stack.pop();
+          stack.pop();
+        } else if (c === '}' && source[pos] === '}') pos++;
+        continue;
+      }
+      if (c === '#') break;
+      if (c === "'" || c === '"') {
+        // A string prefix is at most two letters, not the tail of a longer name.
+        let start = pos - 1;
+        while (start > 0 && pos - 1 - start < 3 && /[A-Za-z]/.test(source[start - 1])) start--;
+        const letters = source.slice(start, pos - 1);
+        // Only a legal prefix: `if'{'` is the keyword `if` before a plain string.
+        const isPrefix = /^(?:[rubft]|[rR][bBfFtT]|[bBfFtT][rR])?$/i.test(letters) &&
+          !(start > 0 && /[\p{ID_Continue}]/u.test(source[start - 1]));
+        const quote = source.startsWith(c.repeat(3), pos - 1) ? c.repeat(3) : c;
+        pos += quote.length - 1;
+        stack.push({ kind: 'string', quote, fstring: isPrefix && /[ftFT]/.test(letters),
+          raw: isPrefix && /[rR]/.test(letters) });
+      } else if (top?.kind === 'field') {
+        if ('([{'.includes(c)) top.depth++;
+        else if (c === '}' && !top.depth) stack.pop();
+        else if (')]}'.includes(c)) top.depth = Math.max(0, top.depth - 1);
+        else if (c === ':' && !top.depth) {
+          stack.pop();
+          stack.push({ kind: 'field', depth: 0 }, { kind: 'spec', fstring: true });
+        }
+      } else if ('([{'.includes(c)) depth++;
+      else if (')]}'.includes(c)) depth = Math.max(0, depth - 1);
+      else if (c === '\\' && !source.slice(pos).trim()) continued = true;
+    }
+    if (pending) {
+      pending.open = continued && pending.open !== false;
+      if (pending.open) pending.header = pending.header.replace(/\\[\t ]*$/, '');
+      else {
+        pending.open = false;
+        // Joined lines holding only blanks or a comment are no statement: Python
+        // ignores them, so a decorator above still applies to the next one.
+        const text = pending.header.trimStart();
+        if (!text || text.startsWith('#')) {
+          for (let n = pending.line; n <= line + 1; n++) free[n] = true;
+          pending = null;
+        }
+      }
+    }
+  }
+  if (pending) yield pending;
+}
+
+/**
+ * Resolve an exact indexed name or a qualified Python lexical scope.
+ * Keep legacy names/ordinal keys intact. Qualified names are added on request,
+ * never guessed from a matching final component, and ambiguity is refused.
+ */
+export function resolveSymbol(path, text, name, symbols = extractSymbols(path, text)) {
+  const direct = symbols.find((symbol) => symbol.name === name);
+  if (direct) return direct;
+  if (languageOf(path) !== 'py' || !String(name).includes('.')) return null;
+  return qualifiedPythonSymbols(String(text).split('\n'), symbols, new Set([name]))[0] ?? null;
+}
+
+/*
+ * A declaration at the start of a logical statement. Found here rather than
+ * taken from the legacy list: that list has no `async def` (adding it would
+ * renumber stored `name~N` keys and shorten stored spans), and its pattern
+ * also fires on declaration-like lines inside strings.
+ */
+const PY_DECLARATION = /^[\t \f]*(?:async[\t \f]+)?(def|class)[\t \f]+([\p{XID_Start}_][\p{XID_Continue}]*)/u;
+const PY_IDENTIFIER = /^[\p{XID_Start}_][\p{XID_Continue}]*$/u;
+
+// Resolve every requested alias in one pass over logical statements, including its decorators.
+// Names follow Python's __qualname__: a function's own scope is `name.<locals>`,
+// and identifiers compare after NFKC normalization, as Python reads them.
+function qualifiedPythonSymbols(source, symbols, names) {
+  // Every requested spelling of one normalized name gets the same span.
+  // Python normalizes identifiers, not the dots between them: each component is
+  // checked and normalized on its own, so a fullwidth stop never becomes a separator.
+  const requested = new Map();
+  for (const name of names) {
+    const parts = name.split('.');
+    if (!parts.every((part) => part === '<locals>' || PY_IDENTIFIER.test(part))) continue;
+    const normalized = parts.map((part) => part.normalize('NFKC')).join('.');
+    if (!requested.has(normalized)) requested.set(normalized, []);
+    requested.get(normalized).push(name);
+  }
+  // The scanner's view: no initial BOM and no CR before the LF, both of which
+  // Python ignores. Line numbers are unchanged, and spans and snapshots are cut
+  // from the original text.
+  const lines = source.map((text, i) => (i ? text : text.replace(/^\uFEFF/, '')).replace(/\r$/, ''));
+  const scopes = [];
+  const matches = new Map();
+  // How often each qualified scope is declared. A rebound owner (two
+  // `class Money` blocks) makes every name below it ambiguous.
+  const declared = new Map();
+  const free = [];
+  let decorator = null;
+  for (const { line, indent, header } of pythonStatements(lines, free)) {
+    while (scopes.length && scopes.at(-1).indent >= indent) {
+      const ended = scopes.pop();
+      if (ended.match) ended.match.endLine = line - 1;
+    }
+    if (header.trimStart().startsWith('@')) {
+      if (decorator?.indent !== indent) decorator = { line, indent };
+      continue;
+    }
+    const startLine = decorator?.indent === indent ? decorator.line : line;
+    decorator = null;
+    const declaration = header.match(PY_DECLARATION);
+    if (!declaration) continue;
+    const kind = declaration[1];
+    const baseName = declaration[2].normalize('NFKC');
+    const qualified = [...scopes.map((s) => s.name), baseName].join('.');
+    declared.set(qualified, (declared.get(qualified) ?? 0) + 1);
+    // Raw declaration spans can stop at declaration-like text inside strings.
+    // A qualified span ends at a logical dedent or the end of the file.
+    const match = requested.has(qualified)
+      ? { name: qualified, line, startLine, endLine: lines.length, indent, qualified: true,
+          owners: scopes.map((s) => s.declared) }
+      : null;
+    if (match) matches.set(qualified, matches.has(qualified) ? null : match);
+    scopes.push({ name: kind === 'def' ? `${baseName}.<locals>` : baseName, declared: qualified, indent, match });
+  }
+  // Moving a method to EOF must not change its hash solely by adding the
+  // file's trailing blank line, and a section comment after the suite at or
+  // left of the declaration's indentation is not part of it. Only lines outside
+  // every statement are trimmed, so text inside a multiline string stays, as do
+  // comments between the suite's statements. Keep legacy span semantics unchanged.
+  const unique = [...matches.values()].filter((match) => match && match.owners.every((o) => declared.get(o) === 1));
+  for (const resolved of unique) {
+    // The trailing run of free lines; the span ends before its first comment at
+    // or left of the declaration, and before the blank lines that precede it.
+    let run = resolved.endLine;
+    while (run > resolved.line && free[run]) run--;
+    for (let n = run + 1; n <= resolved.endLine; n++) {
+      const text = lines[n - 1];
+      if (text.trim() && pythonIndent(text.match(/^[\t \f]*/)[0]) <= resolved.indent) {
+        resolved.endLine = n - 1;
+        break;
+      }
+    }
+    while (resolved.endLine > resolved.line && free[resolved.endLine] && !lines[resolved.endLine - 1].trim()) resolved.endLine--;
+  }
+  return unique.flatMap(({ owners, ...resolved }) =>
+    requested.get(resolved.name).map((name) => ({ ...resolved, name })));
 }
 
 /** Stable key for a symbol node, so the same function is one node across runs. */

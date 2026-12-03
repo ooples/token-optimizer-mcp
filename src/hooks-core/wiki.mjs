@@ -1088,6 +1088,33 @@ export function loadFindings(dir) {
   return graph;
 }
 
+/**
+ * The symbol nodes of one file, without parsing the rest of the log: the same
+ * substring prefilter as loadFindings, on the file's own `"file":` field. Used to
+ * re-index a file's tracked qualified names on every Python capture, where a
+ * full load() is the cost loadFindings exists to avoid.
+ */
+export function loadSymbolsOf(dir, file) {
+  const nodes = new Map();
+  if (wikiDisabled()) return nodes;
+  const path = logPath(dir);
+  if (!existsSync(path)) return nodes;
+  const needle = `"file":${JSON.stringify(file)}`;
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (!line.includes(needle) || !line.includes('"kind":"symbol"')) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!readable(record)) continue;
+    record = upcast(record);
+    if (record.t === 'n' && record.kind === 'symbol' && record.file === file) nodes.set(record.id, record);
+  }
+  return nodes;
+}
+
 export function load(dir, { snapshots = false } = {}) {
   const nodes = new Map();
   const edges = [];
