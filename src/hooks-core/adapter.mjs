@@ -887,12 +887,20 @@ export function sessionTaskContext(raw = {}) {
 
 /**
  * Whether the Stop hook's harvest nudge is held for the next turn instead of
- * continuing this one. Claude Code only: its PostToolUse context reaches the
- * model on the next call, which is what delivery needs. Other clients keep the
+ * continuing this one. Claude Code and Codex: on both, PostToolUse context
+ * reaches the model on the next call, which is what delivery needs. The note
+ * rides on the next tool result (or the next SessionStart); a turn that calls no
+ * tool has nothing to record and leaves it queued. Other clients keep the
  * continuation, since they have no such channel wired.
+ *
+ * CODEX, MEASURED (#614's paid campaign, 38 turns per arm). The continuation
+ * fired on 26 of the candidate's 38 turns, since Codex has no turn-evidence
+ * gate. Each one re-read the whole context: those turns averaged 2.02 credits
+ * against 1.46 for the rest and 1.41 for no optimizer at all. That made the
+ * product cost 1.41x control.
  */
 function harvestDeferred(clientName) {
-  if (clientName !== 'claude-code') return false;
+  if (clientName !== 'claude-code' && clientName !== 'codex') return false;
   return !/^(1|true|yes|on)$/i.test(
     String(process.env.TOKEN_OPTIMIZER_HARVEST_TURN ?? '').trim()
   );

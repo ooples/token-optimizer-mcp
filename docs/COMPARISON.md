@@ -754,7 +754,7 @@ before it shipped (see #523, #525 and #526).
   - Agents' shells get quiet tool defaults (`TOKEN_OPTIMIZER_QUIET_ENV=0`); a value the user sets always wins.
 - **Long sessions.**
   - A capped keep-warm ping holds a large conversation's cache across idle gaps (`TOKEN_OPTIMIZER_PROXY_KEEPWARM=0`).
-  - The Stop hook's harvest no longer takes a turn of its own (`TOKEN_OPTIMIZER_HARVEST_TURN=1` restores it).
+  - The Stop hook's harvest no longer takes a turn of its own, on Claude Code or Codex (`TOKEN_OPTIMIZER_HARVEST_TURN=1` restores it).
 
 **Written to Claude Code's settings**
 - `autoCompactWindow: 400000`, only when the key is absent. It is recorded, and removed again only while it still holds the value we wrote (`TOKEN_OPTIMIZER_COMPACT_WINDOW=off`, or mode `off`).
