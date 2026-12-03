@@ -187,7 +187,9 @@ test('a private blind packet excludes contaminated sessions and commits both arm
   // Twenty-nine fresh cases cannot form a blind cohort by borrowing any generated training prompt.
   const fresh = entries.filter(entry => entry.session !== 'session-0').slice(0, 29);
   // A case/punctuation variant is the same input to the model, so it is excluded too.
-  for (const trained of ['yes,   do that', 'that is the right workspace', 'THAT is the right workspace!!']) {
+  // Text past the resolver's 4,000-unit limit never reaches the model either.
+  const truncated = `that is the right workspace${' '.repeat(4000)}novel suffix`;
+  for (const trained of ['yes,   do that', 'that is the right workspace', 'THAT is the right workspace!!', truncated]) {
     const contaminated = [...fresh, { id: 'augmented', session: 'new-session', before: '', prompt: trained }];
     expect(() => prepareEvaluation({ ...config, input: save(contaminated.map(row => JSON.stringify(row)).join('\n')) }))
       .toThrow(/30 unique eligible cases/);

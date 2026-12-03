@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { localTaskClassifier, TASK_CLASSIFIER_ENV } from '../hooks-core/learned-task-class.mjs';
 import { isTaskCategory, TaskCategory } from '../hooks-core/task-class.mjs';
-import { resolveTaskPrompt } from '../hooks-core/task-context.mjs';
+import { MAX_TEXT, resolveTaskPrompt } from '../hooks-core/task-context.mjs';
 import { tableRow } from '../hooks-core/task-settings.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -21,8 +21,10 @@ const promptHash = prompt => digest(prompt.normalize('NFC').trim().replace(/\s+/
 // What the model sees (taskFeatures: NFC, lower case, word tokens of 2-96
 // characters), so a case or punctuation variant of a training prompt ("Great,
 // thanks!" vs "GREAT thanks") is excluded too rather than counted as unseen.
+// resolveTaskPrompt reads only the first MAX_TEXT units, so text past them
+// cannot make a training prompt unseen either.
 const featureHash = prompt => {
-  const tokens = (prompt.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [])
+  const tokens = (prompt.slice(0, MAX_TEXT).normalize('NFC').toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [])
     .filter(word => { const length = [...word].length; return length >= 2 && length <= 96; });
   return digest(`features\0${tokens.join(' ')}`);
 };

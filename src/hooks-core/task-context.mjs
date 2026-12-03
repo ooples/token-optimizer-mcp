@@ -9,7 +9,7 @@ import { isFsSafePath } from './paths.mjs';
 
 export const TASK_CONTEXT_BYTES = 64 * 1024;
 const MAX_MESSAGES = 6;
-const MAX_TEXT = 4000;
+export const MAX_TEXT = 4000;
 const MAX_AGE = 24 * 60 * 60 * 1000;
 
 const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|(?:use|pick|choose)\s+#?\d{1,2}|option\s+#?\d{1,2}|#?\d{1,2})\b)/i;
