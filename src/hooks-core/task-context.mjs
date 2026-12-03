@@ -9,7 +9,7 @@ import { isFsSafePath } from './paths.mjs';
 
 export const TASK_CONTEXT_BYTES = 64 * 1024;
 const MAX_MESSAGES = 6;
-const MAX_TEXT = 4000;
+export const MAX_TEXT = 4000;
 const MAX_AGE = 24 * 60 * 60 * 1000;
 
 const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|(?:use|pick|choose)\s+#?\d{1,2}|option\s+#?\d{1,2}|#?\d{1,2})\b)/i;
@@ -114,20 +114,35 @@ function unquoted(text) {
  * cancellations and unrecognised new requests return UNKNOWN.
  */
 export function resolveTaskPrompt(prompt, {
-  cwd, previous, messages = [], transcriptPath, now = Date.now(),
+  cwd, previous, messages = [], transcriptPath, now = Date.now(), intentClassifier = null, statPaths = true,
 } = {}) {
   const text = String(prompt || '').slice(0, MAX_TEXT).trim();
   const intent = text.replace(NEGATED_ACTION, '').replace(/^no,\s*/i, '').trim();
-  const direct = classifyPrompt(intent, { cwd });
+  const direct = classifyPrompt(intent, { cwd, statPaths });
   if (!intent || STOP.test(intent)) return { ...direct, category: TaskCategory.UNKNOWN, source: 'prompt', signals: [] };
   // A numbered approval can include background symptoms or a review request.
   // Classify the selected action rather than that incidental vocabulary. A
   // fresh directive introduced with "now" or "instead" still takes priority.
   const selecting = CHOICE_REPLY.test(text) && !/\b(?:now|instead)\s+(?:write|rewrite|fix|build|implement|explain|find)\b/i.test(text);
+  const recentMessages = () => transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
+  function unresolved(recent) {
+    // Any numbered choice (including "yeah option 1", which CHOICE_REPLY does not
+    // accept) stays out of the learned fallback: the transcript it would read
+    // lists the unselected options too.
+    if (intentClassifier && direct.category === TaskCategory.UNKNOWN && !selecting && !CHOICE.test(text) && intent === text) {
+      try {
+        const learned = intentClassifier(text, recent, previous);
+        if (learned && isTaskCategory(learned.category)) return { ...direct, ...learned };
+      } catch {
+        // An optional classifier failure retains the deterministic fallback.
+      }
+    }
+    return { ...direct, source: 'prompt' };
+  }
   if (direct.category !== TaskCategory.UNKNOWN && !selecting) return { ...direct, source: 'prompt' };
   if (intent !== text) return { ...direct, source: 'prompt' };
-  if (!FOLLOW_UP.test(text)) return { ...direct, source: 'prompt' };
-  const recent = transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
+  if (!FOLLOW_UP.test(text)) return unresolved(intentClassifier ? recentMessages() : []);
+  const recent = recentMessages();
   const last = recent.at(-1);
   const choice = text.match(CHOICE);
   const multipleChoices = [...text.matchAll(/\boption\s*#?\d{1,2}\b|#\d{1,2}\b/g)].length > 1 ||
@@ -156,5 +171,5 @@ export function resolveTaskPrompt(prompt, {
     if (contextual && contextual.category !== TaskCategory.UNKNOWN)
       return { ...contextual, source: 'context', signals: ['context:previous-request'] };
   }
-  return { ...direct, source: 'prompt' };
+  return unresolved(recent);
 }

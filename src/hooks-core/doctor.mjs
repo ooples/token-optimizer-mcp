@@ -60,6 +60,7 @@ import {
 } from './node-floor.mjs';
 import { SLOW_P90_MS, recentToolHookLatency } from './hook-latency.mjs';
 import { EVIDENCE, SETTING_ENV, explicitSetting, settingsTable } from './task-settings.mjs';
+import { localTaskClassifier } from './learned-task-class.mjs';
 import { taskReportFromLedger } from './task-report.mjs';
 import { holdoutSettings } from './injection-holdout.mjs';
 
@@ -2471,22 +2472,29 @@ export function probeTaskSettings(env = process.env) {
   } catch {
     // An unreadable ledger costs the clause, not the check.
   }
+  const local = localTaskClassifier(env);
   const detail = [
     differs.length ? `differs from defaults: ${differs.join('; ')}` : 'every task runs on the defaults',
+    local.enabled ? (local.ok ? `local task model ${local.id}, ${local.features} features` : 'local task model unavailable; using rules') : 'rule classifier',
     ...forced,
     holdout.enabled
       ? `${Math.round(holdout.fraction * 100)}% of sessions held out on the default row to measure it`
       : 'holdout off, so no category effect can be measured',
     evidence,
   ].join('; ');
-  if (ignored.length)
-    return [
-      warn(
-        'per-task settings',
-        `${detail}; ignored (not on/off): ${ignored.join(', ')}`,
-        'Set each to one of on, off, 1, 0, true, false, yes, no -- or remove it to use the per-task table.'
-      ),
-    ];
+  // ONE WARNING CARRYING EVERY PROBLEM: an unusable model must not hide the
+  // switches the hooks are ignoring, or the user believes a setting is applied.
+  const problems = [];
+  const advice = [];
+  if (local.enabled && !local.ok) {
+    problems.push(local.error);
+    advice.push('Train a valid local task model, or remove TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL to use rules.');
+  }
+  if (ignored.length) {
+    problems.push(`ignored (not on/off): ${ignored.join(', ')}`);
+    advice.push('Set each to one of on, off, 1, 0, true, false, yes, no -- or remove it to use the per-task table.');
+  }
+  if (problems.length) return [warn('per-task settings', `${detail}; ${problems.join('; ')}`, advice.join(' '))];
   return [ok('per-task settings', detail)];
 }
 
