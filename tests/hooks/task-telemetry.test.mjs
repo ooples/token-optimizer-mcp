@@ -4,7 +4,7 @@
  */
 import { describe, expect, test, beforeAll, afterAll } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -183,6 +183,40 @@ describe('the fold costs each prompt', () => {
     ].map((s) => expect.objectContaining({ at: s.at, outputTokens: s.outputTokens })));
     expect(usage.segments[0].costUnits + usage.segments[1].costUnits).toBe(usage.costUnits);
     expect(usage.segments[1].costUnits).toBeGreaterThan(usage.segments[0].costUnits);
+  });
+
+  test('a measure-only fold retries a failed outcome append, and keeps every measured transcript on disk', async () => {
+    const { ledgerPath } = await import('../../src/hooks-core/task-ledger.mjs');
+    const env = homeEnv();
+    const transcripts = fresh('transcripts');
+    const root = fresh('root');
+    const dir = fresh('learned');
+    const t0 = Date.UTC(2026, 10, 1, 10, 0);
+    transcript(transcripts, 'known', t0);
+    recordClassified({ sessionId: 'known', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const measure = () => runFold({ dir, root, transcriptDir: transcripts, env, measureOnly: true });
+    const outcomes = () => readTaskEvents(env).filter((r) => r.k === 'outcome');
+    const file = join(dir, 'toolprune-measured.json');
+    // A read-only ledger still reads, but every append fails.
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).not.toHaveProperty('known');
+    expect(measure()).toEqual({ mode: 'measure', folded: 1 });
+    // More newer checkpoints than the old 2,000 cap must not evict one whose transcript is still there.
+    const newer = Date.now() + 1000;
+    writeFileSync(file, JSON.stringify({
+      ...JSON.parse(readFileSync(file, 'utf8')), ...Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`gone-${i}`, newer])),
+    }));
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(2);
+    // Entries for deleted transcripts are dropped.
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toEqual(['known']);
   });
 
   test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list, store or holdout outcome', () => {

@@ -651,17 +651,20 @@ export function runCodexMeasure({ dir, root, sessionsDir = join(codexHome(), 'se
     // Exact mtime: any newer write (even within the same second) is measured again.
     if ((Number(measured.get(meta.id)) || 0) >= mtimeMs || !ledgerKnows(meta.id)) continue;
     const usage = codexSessionUsage(path);
-    // A failed read is not checkpointed, so the next measure retries it; a parsed
-    // session with no prompts is.
+    // A failed read or a failed ledger append is not checkpointed, so the next
+    // measure retries it; a parsed session with no prompts is.
     if (!usage) continue;
+    if (usage.prompts > 0) {
+      if (!recordOutcomes(meta.id, usage.segments, env)) continue;
+      folded += 1;
+    }
     measured.set(meta.id, mtimeMs);
-    if (usage.prompts === 0) continue;
-    recordOutcomes(meta.id, usage.segments, env);
-    folded += 1;
   }
   try {
     mkdirSync(dir, { recursive: true });
-    const kept = [...measured].sort((a, b) => b[1] - a[1]).slice(0, 2000);
+    // Kept for as long as listRollouts can return the rollout, so an unchanged
+    // session is never measured twice; older ones are never listed again.
+    const kept = [...measured].filter(([, mtimeMs]) => now - Number(mtimeMs) <= SESSION_MAX_AGE_MS);
     writeAtomically(storePath(dir, CODEX_MEASURED_FILE), JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // Unrecorded: the next measure costs these sessions again.

@@ -85,7 +85,6 @@ export const STORE_FILE = 'toolprune.json';
  * transcripts must not become evidence that some MCP tool went unused.
  */
 export const MEASURED_FILE = 'toolprune-measured.json';
-const MEASURED_CAP = 2000;
 export const STORE_VERSION = 1;
 
 /** Sessions kept per repository; older ones no longer decide anything. */
@@ -636,6 +635,7 @@ export function runFold({
   };
   let foldedNow = 0;
   let measured = null;
+  let listed = null;
   if (measureOnly) {
     try {
       const parsed = JSON.parse(readFileSync(storePath(dir, MEASURED_FILE), 'utf8'));
@@ -645,7 +645,9 @@ export function runFold({
     }
   }
   try {
-    for (const name of readdirSync(transcriptDir)) {
+    const names = readdirSync(transcriptDir);
+    listed = new Set(names.filter((name) => name.endsWith('.jsonl')).map((name) => name.replace(/\.jsonl$/i, '')));
+    for (const name of names) {
       if (!name.endsWith('.jsonl')) continue;
       const sessionId = name.replace(/\.jsonl$/i, '');
       if (sessionId === currentSession) continue;
@@ -661,13 +663,14 @@ export function runFold({
         // Exact mtime: any newer write (even within the same second) is measured again.
         if ((Number(measured.get(sessionId)) || 0) >= mtime || !ledgerKnows(sessionId)) continue;
         const usage = sessionUsage(path, { mentionCandidates: store.applied });
-        // A failed read is not checkpointed, so the next fold retries it; a parsed
-        // session with no prompts is.
+        // A failed read or a failed ledger append is not checkpointed, so the
+        // next fold retries it; a parsed session with no prompts is.
         if (!usage) continue;
+        if (usage.prompts > 0) {
+          if (!recordOutcomes(sessionId, usage.segments, env)) continue;
+          foldedNow += 1;
+        }
         measured.set(sessionId, mtime);
-        if (usage.prompts === 0) continue;
-        recordOutcomes(sessionId, usage.segments, env);
-        foldedNow += 1;
         continue;
       }
       if (folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000) continue;
@@ -689,7 +692,9 @@ export function runFold({
   }
 
   if (measureOnly) {
-    const kept = [...measured].sort((a, b) => b[1] - a[1]).slice(0, MEASURED_CAP);
+    // Kept for every transcript still on disk, so an unchanged session is never
+    // measured twice; a deleted transcript is never listed again.
+    const kept = listed ? [...measured].filter(([sessionId]) => listed.has(sessionId)) : [...measured];
     try {
       mkdirSync(dir, { recursive: true });
       writeAtomically(storePath(dir, MEASURED_FILE), JSON.stringify(Object.fromEntries(kept)));

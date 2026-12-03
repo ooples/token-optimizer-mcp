@@ -10,7 +10,7 @@
 
 import { afterAll, describe, expect, test } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -543,5 +543,35 @@ describe('per-prompt costs for the task report (review on #610)', () => {
     expect(outcomes()).toHaveLength(2);
     expect(readFileSync(join(ctx.dir, 'codexprune-measured.json'), 'utf8')).toMatch(/known-id/);
     expect(() => readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8')).toThrow();
+  });
+
+  test('a measure whose outcome append fails is retried, and a measured rollout stays measured however many others are', async () => {
+    const { recordClassified, readTaskEvents, ledgerPath, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home'), TOKEN_OPTIMIZER_TOOLPRUNE: 'off' };
+    costed(ctx.sessions, 'known-id', ctx.root);
+    recordClassified({ sessionId: 'known-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    const measure = () => runCodexMeasure({ dir: ctx.dir, root: ctx.root, sessionsDir: ctx.sessions, env });
+    const outcomes = () => readTaskEvents(env).filter((row) => row.k === 'outcome');
+    const checkpoint = () => JSON.parse(readFileSync(join(ctx.dir, 'codexprune-measured.json'), 'utf8'));
+    // A read-only ledger still reads, but every append fails.
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    expect(checkpoint()).not.toHaveProperty('known-id');
+    expect(measure()).toEqual({ mode: 'measure', folded: 1 });
+    expect(outcomes()).toHaveLength(2);
+    // More newer checkpoints than the old 2,000 cap must not evict this one.
+    const newer = Date.now() + 1000;
+    writeFileSync(join(ctx.dir, 'codexprune-measured.json'), JSON.stringify({
+      ...checkpoint(), ...Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`other-${i}`, newer])),
+    }));
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(2);
   });
 });

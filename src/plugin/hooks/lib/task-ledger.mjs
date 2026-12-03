@@ -102,6 +102,7 @@ function rotateIfFull(path) {
 }
 
 /** Append one record. Best effort: telemetry must never cost a hook its answer. */
+/** Appends one ledger row; false when it could not be written. */
 export function recordTaskEvent(event, env = process.env) {
   try {
     const path = ledgerPath(env);
@@ -110,8 +111,10 @@ export function recordTaskEvent(event, env = process.env) {
     appendFileSync(path, `${JSON.stringify({ g: TASK_LEDGER_GENERATION, at: Date.now(), ...event })}\n`, {
       mode: 0o600,
     });
+    return true;
   } catch {
     // Lost: one record fewer of evidence.
+    return false;
   }
 }
 
@@ -147,15 +150,22 @@ export function recordSettled({ sessionId, taskClass }, env = process.env) {
  * One prompt's cost, from the fold. `at` is the prompt's transcript timestamp;
  * the report matches it to the classification made when the prompt arrived.
  */
+/**
+ * True when every outcome row was written. A caller that checkpoints a session
+ * does so only then, so a failed append is retried; the report keeps one row
+ * per prompt, so rows written twice by a retry are not counted twice.
+ */
 export function recordOutcomes(sessionId, segments, env = process.env) {
-  if (!sessionId || !Array.isArray(segments)) return;
+  if (!sessionId || !Array.isArray(segments)) return false;
+  let ok = true;
   for (const segment of segments) {
     if (!(segment.at > 0) || !(segment.costUnits >= 0)) continue;
-    recordTaskEvent(
+    ok = recordTaskEvent(
       { k: 'outcome', s: String(sessionId), promptAt: segment.at, cu: Math.round(segment.costUnits), out: segment.outputTokens | 0 },
       env
-    );
+    ) && ok;
   }
+  return ok;
 }
 
 /** Every record of the current generation, oldest first. */
