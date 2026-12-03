@@ -185,7 +185,7 @@ describe('the fold costs each prompt', () => {
     expect(usage.segments[1].costUnits).toBeGreaterThan(usage.segments[0].costUnits);
   });
 
-  test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list or holdout outcome', () => {
+  test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list, store or holdout outcome', () => {
     const env = { ...homeEnv(), TOKEN_OPTIMIZER_INJECTION_HOLDOUT: '1' };
     const transcripts = fresh('transcripts');
     const root = fresh('root');
@@ -195,14 +195,19 @@ describe('the fold costs each prompt', () => {
     transcript(transcripts, 'stranger', t0);
     recordClassified({ sessionId: 'known', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
     const summary = runFold({ dir, root, transcriptDir: transcripts, env, measureOnly: true });
-    expect(summary).toEqual({ mode: 'measure', folded: 2 });
+    expect(summary).toEqual({ mode: 'measure', folded: 1 });
     const outcomes = readTaskEvents(env).filter((r) => r.k === 'outcome');
     expect(outcomes.map((r) => [r.s, r.promptAt])).toEqual([
       ['known', t0],
       ['known', t0 + 60_000],
     ]);
     expect(existsSync(join(root, '.claude', 'settings.local.json'))).toBe(false);
-    expect(readFileSync(join(dir, 'toolprune.json'), 'utf8')).toMatch(/known/);
+    // Pruning evidence other clients read is untouched (review on #610); what
+    // was costed is remembered apart, so a second fold records nothing again.
+    expect(existsSync(join(dir, 'toolprune.json'))).toBe(false);
+    expect(Object.keys(JSON.parse(readFileSync(join(dir, 'toolprune-measured.json'), 'utf8')))).toEqual(['known']);
+    expect(runFold({ dir, root, transcriptDir: transcripts, env, measureOnly: true })).toEqual({ mode: 'measure', folded: 0 });
+    expect(readTaskEvents(env).filter((r) => r.k === 'outcome')).toHaveLength(2);
     // Positive control: the same fold not measure-only does record the injection holdout's outcome.
     const other = fresh('learned');
     runFold({ dir: other, root, transcriptDir: transcripts, env });
@@ -248,7 +253,8 @@ describe('the fold costs each prompt', () => {
     }
     expect(outcomes.map((r) => r.s)).toEqual(['finished', 'finished']);
     const files = readdirSync(wiki, { recursive: true }).map(String);
-    expect(files.some((f) => /toolprune\.json$/.test(f))).toBe(true);
+    expect(files.some((f) => /toolprune\.json$/.test(f))).toBe(false);
+    expect(files.some((f) => /toolprune-measured\.json$/.test(f))).toBe(true);
     expect(files.filter((f) => /holdout/.test(f))).toEqual([]);
   }, 40_000);
 

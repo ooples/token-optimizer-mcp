@@ -155,7 +155,7 @@ import {
 import { scheduleCodexFold, takeCodexNotice } from './codexprune.mjs';
 import { OUTPUT_DISCIPLINE, settingsFor } from './task-settings.mjs';
 import { TaskCategory } from './task-class.mjs';
-import { contextStarted, inheritParentTask, promptSubmitted, toolCallObserved } from './task-session.mjs';
+import { contextStarted, inheritParentTask, promptHookSeen, promptSubmitted, toolCallObserved } from './task-session.mjs';
 import { recordSettled } from './task-ledger.mjs';
 import { onToolFailure, recordTurnEnd } from './loopguard.mjs';
 
@@ -1487,7 +1487,11 @@ async function runHook(clientName, event, invocation) {
       raw.session_id ?? raw.sessionId ?? raw.conversation_id ?? raw.conversationId ?? raw.taskId;
     const prompt =
       raw.prompt ?? raw.userPromptSubmit?.prompt ?? raw.user_prompt ?? raw.message ?? '';
-    if (!sessionId || typeof prompt !== 'string' || !features.routing) process.exit(0);
+    if (!sessionId || typeof prompt !== 'string' || !features.routing) {
+      // Cline reads a reply on every prompt hook, the early exits included.
+      if (client.contextStyle === 'cline') emit(contextOutput(client, eventName, ''));
+      process.exit(0);
+    }
     const cwd = payloadCwd(raw);
     const scope = stateScope(raw, raw.transcript_path ?? raw.transcriptPath ?? null);
     const { context } = promptSubmitted({
@@ -1536,6 +1540,8 @@ async function runHook(clientName, event, invocation) {
       raw.conversationId ??
       (clientName === 'cline' ? raw.taskId ?? raw.task_id : undefined);
     let deferredToolContext = null;
+    // Left to the prompt hook only when that hook is known to run (task-session.mjs).
+    const deferDiscipline = client.promptContext === true && promptHookSeen(clientName);
     if (sessionId) {
       const scope = stateScope(
         raw,
@@ -1548,7 +1554,7 @@ async function runHook(clientName, event, invocation) {
         state.pendingHarvest = null;
       }
       // A rebuilt context is missing the prompt-time text the last one had.
-      if (client.promptContext) contextStarted(state);
+      if (client.promptContext) contextStarted(state, Date.now(), { disciplineServed: !deferDiscipline });
       if (toolEvidence.proven || deferredToolContext || client.promptContext)
         saveState(sessionId, state, scope);
     }
@@ -1565,7 +1571,7 @@ async function runHook(clientName, event, invocation) {
         volatility: 0,
         text: policyText(client.canDeny, toolEvidence.names, toolEvidence.proven, {
           // Said with the prompt instead, where the task's own row decides.
-          deferDiscipline: client.promptContext === true,
+          deferDiscipline,
         }),
       },
     ];

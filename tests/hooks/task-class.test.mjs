@@ -620,6 +620,24 @@ describe('Cline: the prompt is read against its workspace', () => {
     expect(state.contextStartedAt).toBeGreaterThan(0);
   });
 
+  test('Cline gets its reply on every prompt hook, the early exits included (review on #610)', () => {
+    const state = mkdtempSync(join(tmpdir(), 'task-cline-early-'));
+    try {
+      const prompt = join(HERE, '..', '..', 'src', 'integrations', 'cline', 'hooks', 'token-optimizer', 'prompt.mjs');
+      const env = { ...process.env, TOKEN_OPTIMIZER_MODE: 'assist', TOKEN_OPTIMIZER_STATE_DIR: state, TOKEN_OPTIMIZER_WIKI_DIR: state };
+      for (const payload of [
+        { userPromptSubmit: { prompt: 'fix the test' } },
+        { taskId: 'cl-early', userPromptSubmit: { prompt: 42 } },
+      ]) {
+        const out = spawnSync(process.execPath, [prompt], { input: JSON.stringify(payload), encoding: 'utf8', timeout: 30_000, env });
+        expect(out.status).toBe(0);
+        expect(JSON.parse(out.stdout)).toMatchObject({ cancel: false });
+      }
+    } finally {
+      rmSync(state, { recursive: true, force: true });
+    }
+  });
+
   test('a file named relative to workspaceRoots is sized there, not where the hook started', () => {
     const state = mkdtempSync(join(tmpdir(), 'task-cline-'));
     const elsewhere = mkdtempSync(join(tmpdir(), 'task-cline-cwd-'));
@@ -679,11 +697,19 @@ describe('a compaction makes the block due again', () => {
         });
       const prompt = () =>
         hook('user-prompt-submit.mjs', { hook_event_name: 'UserPromptSubmit', prompt: 'fix the failing tests' }).stdout;
-      hook('session-start.mjs', { hook_event_name: 'SessionStart', source: 'startup' });
+      const start = (source) => hook('session-start.mjs', { hook_event_name: 'SessionStart', source }).stdout;
+      // No prompt hook has run on this install yet, so SessionStart cannot know
+      // one exists: it says the block itself, and the prompt hook does not repeat it.
+      expect(start('startup')).toContain('Keep output lean');
+      expect(prompt().trim()).toBe('');
+      // Now the prompt hook is known to run: after a compaction it says the block, once.
+      expect(start('compact')).not.toContain('Keep output lean');
       expect(prompt()).toContain('Keep output lean');
       expect(prompt().trim()).toBe('');
-      hook('session-start.mjs', { hook_event_name: 'SessionStart', source: 'compact' });
-      expect(prompt()).toContain('Keep output lean');
+      // A record older than a day no longer counts: a removed prompt hook stops deferring.
+      const seen = join(dir, 'state', 'prompt-hooks-seen.json');
+      writeFileSync(seen, JSON.stringify({ 'claude-code': Date.now() - 25 * 60 * 60 * 1000 }));
+      expect(start('compact')).toContain('Keep output lean');
       expect(prompt().trim()).toBe('');
     } finally {
       rmSync(dir, { recursive: true, force: true });

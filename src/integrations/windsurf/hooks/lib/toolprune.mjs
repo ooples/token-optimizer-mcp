@@ -78,6 +78,14 @@ import { ledgerPath, readTaskEvents, recordOutcomes } from './task-ledger.mjs';
 
 export const TOOLPRUNE_MODES = Object.freeze(['auto', 'propose', 'off']);
 export const STORE_FILE = 'toolprune.json';
+/*
+ * WHAT A MEASURE-ONLY FOLD HAS ALREADY COSTED, kept apart from the store. The
+ * store's `sessions` are pruning evidence that other clients' folds read; a
+ * measure-only caller (Claude Code's SessionStart) never prunes, so its
+ * transcripts must not become evidence that some MCP tool went unused.
+ */
+export const MEASURED_FILE = 'toolprune-measured.json';
+const MEASURED_CAP = 2000;
 export const STORE_VERSION = 1;
 
 /** Sessions kept per repository; older ones no longer decide anything. */
@@ -627,6 +635,15 @@ export function runFold({
     return ledgerSessions.has(id);
   };
   let foldedNow = 0;
+  let measured = null;
+  if (measureOnly) {
+    try {
+      const parsed = JSON.parse(readFileSync(storePath(dir, MEASURED_FILE), 'utf8'));
+      measured = new Map(Object.entries(parsed && typeof parsed === 'object' ? parsed : {}));
+    } catch {
+      measured = new Map();
+    }
+  }
   try {
     for (const name of readdirSync(transcriptDir)) {
       if (!name.endsWith('.jsonl')) continue;
@@ -639,15 +656,22 @@ export function runFold({
       } catch {
         continue;
       }
+      if (measureOnly) {
+        // Costs only, for sessions the ledger classified; the store is untouched.
+        if ((Number(measured.get(sessionId)) || 0) >= mtime - 1000 || !ledgerKnows(sessionId)) continue;
+        const usage = sessionUsage(path, { mentionCandidates: store.applied });
+        measured.set(sessionId, mtime);
+        if (!usage || usage.prompts === 0) continue;
+        recordOutcomes(sessionId, usage.segments, env);
+        foldedNow += 1;
+        continue;
+      }
       if (folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000) continue;
       const usage = sessionUsage(path, { mentionCandidates: store.applied });
       if (!usage || usage.prompts === 0) continue;
       usage.sessionId = sessionId;
       store = foldSession(store, usage, { now });
-      // Not when measuring only: that caller never applied the injection
-      // holdout, so its sessions' arms would be labels for a treatment they
-      // never received.
-      if (holdout.enabled && !measureOnly) {
+      if (holdout.enabled) {
         recordOutcome(dir, { sessionId, costUnits: usage.costUnits, prompts: usage.prompts, endedAt: usage.lastAt || mtime }, holdout);
       }
       // What each prompt cost, for the task-classification report. Every
@@ -660,10 +684,20 @@ export function runFold({
     // No transcript directory: nothing to learn from yet.
   }
 
-  if (holdout.enabled && foldedNow && !measureOnly) decideHoldout(dir, { now });
-  if (measureOnly || settings.mode === 'off') {
+  if (measureOnly) {
+    const kept = [...measured].sort((a, b) => b[1] - a[1]).slice(0, MEASURED_CAP);
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeAtomically(storePath(dir, MEASURED_FILE), JSON.stringify(Object.fromEntries(kept)));
+    } catch {
+      // Unrecorded: the next measure-only fold costs these sessions again.
+    }
+    return { mode: 'measure', folded: foldedNow };
+  }
+  if (holdout.enabled && foldedNow) decideHoldout(dir, { now });
+  if (settings.mode === 'off') {
     saveStore(dir, store);
-    return { mode: measureOnly ? 'measure' : 'off', folded: foldedNow };
+    return { mode: 'off', folded: foldedNow };
   }
 
   const wanted = candidates(store, settings, allowedTools(root)).map((item) => item.name);

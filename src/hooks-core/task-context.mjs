@@ -12,14 +12,17 @@ const MAX_MESSAGES = 6;
 const MAX_TEXT = 4000;
 const MAX_AGE = 24 * 60 * 60 * 1000;
 
-const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|(?:use|pick|choose)\s+#?\d{1,2}|option\s+#?\d{1,2}|#?\d{1,2})\b)/i;
+const FOLLOW_UP = /^(?:(?:yes|yeah|yep|sure|ok(?:ay)?|agreed|sounds good|please proceed|also|and)\b|(?:(?:please|just)\s+)?(?:continue|proceed|keep going|go ahead|go with|carry on|do (?:it|that|this|the|option|#?\d{1,2})|use (?:it|that|this|the|option)|(?:use|pick|choose)\s+#?\d{1,2}|option\s+#?\d{1,2}|#\d{1,2})\b|\d{1,2}(?:[,\s]+(?:please|thanks?|thank you))?[.!]?$)/i;
 const STOP = /^(?:no\b|stop\b|cancel\b|never ?mind\b|forget (?:it|that)\b)|\b(?:don'?t|do not) (?:do|continue|proceed|use)\b/i;
 // A bare number after a lead-in is a choice too: "go with 2", "yes, 2", "use 2".
-const CHOICE = /\boption\s*#?(\d{1,2})\b|#(\d{1,2})\b|\bdo\s+(\d{1,2})\b|^(\d{1,2})(?:\s+please)?[.!]?$|^(?:(?:yes|yeah|ok(?:ay)?|sure)[,\s]+)?(?:please\s+)?(?:go with|use|pick|choose)\s+(\d{1,2})\b|^(?:yes|yeah|ok(?:ay)?|sure)[,\s]+(\d{1,2})\b/i;
+const CHOICE = /\boption\s*#?(\d{1,2})\b|#(\d{1,2})\b|\bdo\s+(\d{1,2})\b|^(\d{1,2})(?:[,\s]+(?:please|thanks?|thank you))?[.!]?$|^(?:(?:yes|yeah|ok(?:ay)?|sure)[,\s]+)?(?:please\s+)?(?:go with|use|pick|choose)\s+(\d{1,2})\b|^(?:yes|yeah|ok(?:ay)?|sure)[,\s]+(\d{1,2})\b/i;
 // A second number can share the first marker, as in "option 1 or 2".
 const NEXT_CHOICE = /^\s*(?:[,/&–-]\s*|(?:,\s*)?(?:and|or|then|through|to)\s+)(?:option\s*#?|#)?\d{1,2}\b/i;
-const CHOICE_REPLY = /^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*)?(?:(?:please\s+)?(?:do|use|go with|choose|pick)\s+)?(?:option\s*#?\d{1,2}|#\d{1,2}|\d{1,2}\b)/i;
-const NEGATED_ACTION = /\b(?:don'?t|do not|never)\s+(?:do|continue|proceed|use|rewrite|reformat|translate|build|implement|write|fix)\b[^.!?;\n]*?(?=\b(?:but|instead|then)\b|[.!?;\n]|$)/gi;
+// A BARE LEADING NUMBER is a choice only as the whole reply ("2", "2 please"):
+// "2 tests fail after the merge; fix them" is a new request that starts with a count.
+const CHOICE_REPLY = /^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*)?(?:(?:please\s+)?(?:do|use|go with|choose|pick)\s+)?(?:option\s*#?\d{1,2}|#\d{1,2})|^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*|(?:please\s+)?(?:do|use|go with|choose|pick)\s+)\d{1,2}\b|^\d{1,2}(?:[,\s]+(?:please|thanks?|thank you))?[.!]?$/i;
+// Ends at a clause boundary, comma included: "Don't use mocks, rewrite x" keeps its request.
+const NEGATED_ACTION = /\b(?:don'?t|do not|never)\s+(?:do|continue|proceed|use|rewrite|reformat|translate|build|implement|write|fix)\b[^.!?;,\n]*?(?=\b(?:but|instead|then)\b|[.!?;,\n]|$)/gi;
 
 function textOf(content, tail = false) {
   const clip = (text) => tail ? text.slice(-MAX_TEXT) : text.slice(0, MAX_TEXT);

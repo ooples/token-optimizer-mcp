@@ -24,6 +24,7 @@ import {
   renderBlock,
   restoreCodex,
   runCodexFold,
+  runCodexMeasure,
   scheduleCodexFold,
   writeCodexConfig,
 } from '../../src/hooks-core/codexprune.mjs';
@@ -476,5 +477,52 @@ describe('the config file', () => {
     rollout(ctx.sessions, 's3', ctx.root);
     const again = fold(ctx).applied;
     for (const id of ['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']) expect(again).not.toContain(id);
+  });
+});
+
+describe('per-prompt costs for the task report (review on #610)', () => {
+  const tokens = (minute, input, cached, output) => ({
+    timestamp: at(minute), type: 'event_msg',
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } },
+  });
+  const promptAt = (minute) => ({
+    timestamp: at(minute), type: 'event_msg',
+    payload: { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text: 'fix it' }] } },
+  });
+  function costed(sessions, id, cwd) {
+    const lines = [{ timestamp: at(0), type: 'session_meta', payload: { id, cwd, cli_version: '0.169.0' } },
+      promptAt(1), tokens(2, 1000, 800, 10), tokens(3, 1200, 1000, 20), promptAt(5), tokens(6, 2000, 1500, 40)];
+    const path = join(sessions, '2026', '11', '07', `rollout-2026-11-07T12-00-00-${id}.jsonl`);
+    writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    return path;
+  }
+  // Uncached input + 0.1 x cached + 5 x output, as costUnitsOf prices Claude Code's.
+  const units = (input, cached, output) => input - cached + 0.1 * cached + 5 * output;
+
+  test('a rollout bills each token_count to the prompt open at the time', () => {
+    const ctx = setup();
+    const usage = codexSessionUsage(costed(ctx.sessions, 'aaaa', ctx.root));
+    expect(usage.segments).toEqual([
+      { at: Date.parse(at(1)), costUnits: units(1000, 800, 10) + units(1200, 1000, 20), outputTokens: 30 },
+      { at: Date.parse(at(5)), costUnits: units(2000, 1500, 40), outputTokens: 40 },
+    ]);
+  });
+
+  test('classified Codex sessions get outcomes, by the rollout id, even with pruning off', async () => {
+    const { recordClassified, readTaskEvents, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home'), TOKEN_OPTIMIZER_TOOLPRUNE: 'off' };
+    costed(ctx.sessions, 'known-id', ctx.root);
+    costed(ctx.sessions, 'other-id', ctx.root);
+    expect(scheduleCodexFold({ dir: ctx.dir, root: ctx.root, env: { ...env, TOKEN_OPTIMIZER_SIDECALL: '' } })).toBe(false);
+    recordClassified({ sessionId: 'known-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    expect(runCodexMeasure({ dir: ctx.dir, root: ctx.root, sessionsDir: ctx.sessions, env })).toEqual({ mode: 'measure', folded: 1 });
+    const outcomes = () => readTaskEvents(env).filter((row) => row.k === 'outcome');
+    expect(outcomes().map((row) => [row.s, row.promptAt])).toEqual([['known-id', Date.parse(at(1))], ['known-id', Date.parse(at(5))]]);
+    // Costed once; the pruning store is never written by a measure.
+    expect(runCodexMeasure({ dir: ctx.dir, root: ctx.root, sessionsDir: ctx.sessions, env })).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(2);
+    expect(readFileSync(join(ctx.dir, 'codexprune-measured.json'), 'utf8')).toMatch(/known-id/);
+    expect(() => readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8')).toThrow();
   });
 });
