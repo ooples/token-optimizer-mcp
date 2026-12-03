@@ -679,14 +679,16 @@ function foldOnce({
       const usage = sessionUsage(path, { mentionCandidates: store.applied });
       if (!usage || usage.prompts === 0) continue;
       usage.sessionId = sessionId;
+      // What each prompt cost, for the task-classification report. Every
+      // folded session, whatever the holdout setting: with it off there is no
+      // comparison, but the per-category cost is still the user's to see.
+      // First, and a failed append leaves the session unfolded, so the next
+      // fold retries it.
+      if (ledgerKnows(sessionId) && !recordOutcomes(sessionId, usage.segments, env)) continue;
       store = foldSession(store, usage, { now });
       if (holdout.enabled) {
         recordOutcome(dir, { sessionId, costUnits: usage.costUnits, prompts: usage.prompts, endedAt: usage.lastAt || mtime }, holdout);
       }
-      // What each prompt cost, for the task-classification report. Every
-      // folded session, whatever the holdout setting: with it off there is no
-      // comparison, but the per-category cost is still the user's to see.
-      if (ledgerKnows(sessionId)) recordOutcomes(sessionId, usage.segments, env);
       foldedNow += 1;
     }
   } catch {

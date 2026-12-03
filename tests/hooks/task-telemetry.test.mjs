@@ -250,6 +250,49 @@ describe('the fold costs each prompt', () => {
     expect(existsSync(lock)).toBe(false);
   });
 
+  test('a measure never removes a lock another measure created after reclaiming its own', async () => {
+    const { ledgerPath, withMeasureLock } = await import('../../src/hooks-core/task-ledger.mjs');
+    const { unlinkSync } = await import('node:fs');
+    const env = homeEnv();
+    recordClassified({ sessionId: 's', gen: 1, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const lock = `${ledgerPath(env)}.measure`;
+    // While this measure runs, another process reclaims the path and takes it.
+    expect(withMeasureLock(env, () => {
+      unlinkSync(lock);
+      writeFileSync(lock, 'other');
+      return 'done';
+    })).toBe('done');
+    expect(readFileSync(lock, 'utf8')).toBe('other');
+    // That live lock keeps the next measure out.
+    expect(withMeasureLock(env, () => 'ran')).toBeNull();
+  });
+
+  test('a regular fold whose outcome append fails leaves the session unfolded, so the next fold records it', async () => {
+    const { ledgerPath } = await import('../../src/hooks-core/task-ledger.mjs');
+    const env = homeEnv();
+    const transcripts = fresh('transcripts');
+    const root = fresh('root');
+    const dir = fresh('learned');
+    const t0 = Date.UTC(2026, 10, 1, 10, 0);
+    transcript(transcripts, 'known', t0);
+    // Written when its last prompt was answered, as a real transcript is.
+    const { utimesSync } = await import('node:fs');
+    utimesSync(join(transcripts, 'known.jsonl'), (t0 + 60_000) / 1000, (t0 + 60_000) / 1000);
+    recordClassified({ sessionId: 'known', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const outcomes = () => readTaskEvents(env).filter((r) => r.k === 'outcome');
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      runFold({ dir, root, transcriptDir: transcripts, env });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    runFold({ dir, root, transcriptDir: transcripts, env });
+    expect(outcomes()).toHaveLength(2);
+    runFold({ dir, root, transcriptDir: transcripts, env });
+    expect(outcomes()).toHaveLength(2);
+  });
+
   test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list, store or holdout outcome', () => {
     const env = { ...homeEnv(), TOKEN_OPTIMIZER_INJECTION_HOLDOUT: '1' };
     const transcripts = fresh('transcripts');

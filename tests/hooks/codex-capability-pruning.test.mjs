@@ -545,6 +545,26 @@ describe('per-prompt costs for the task report (review on #610)', () => {
     expect(() => readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8')).toThrow();
   });
 
+  test('a regular fold whose outcome append fails leaves the rollout unfolded, so the next fold records it', async () => {
+    const { recordClassified, readTaskEvents, ledgerPath, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home') };
+    costed(ctx.sessions, 'known-id', ctx.root);
+    recordClassified({ sessionId: 'known-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    const outcomes = () => readTaskEvents(env).filter((row) => row.k === 'outcome');
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      fold(ctx, { env });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    fold(ctx, { env });
+    expect(outcomes().map((row) => row.s)).toEqual(['known-id', 'known-id']);
+    fold(ctx, { env });
+    expect(outcomes()).toHaveLength(2);
+  });
+
   test('a measure whose outcome append fails is retried, and a measured rollout stays measured however many others are', async () => {
     const { recordClassified, readTaskEvents, ledgerPath, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
     const ctx = setup();

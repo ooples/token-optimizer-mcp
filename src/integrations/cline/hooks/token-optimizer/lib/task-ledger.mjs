@@ -22,7 +22,8 @@
  * not silently the subject of both experiments at once.
  */
 
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, closeSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { holdoutSettings, holdoutUnit } from './injection-holdout.mjs';
@@ -114,15 +115,39 @@ export const MEASURE_LOCK_STALE_MS = 10 * 60 * 1000;
  */
 export function withMeasureLock(env, measure) {
   const lock = `${ledgerPath(env)}.measure`;
-  const take = () => closeSync(openSync(lock, 'wx', 0o600));
+  const take = () => {
+    closeSync(openSync(lock, 'wx', 0o600));
+    return statSync(lock);
+  };
+  // Same file: a lock removed and created again in between is another file.
+  const same = (a, b) => a.ino === b.ino && a.dev === b.dev && a.mtimeMs === b.mtimeMs;
+  let mine;
   try {
     mkdirSync(home(env), { recursive: true, mode: 0o700 });
-    take();
+    mine = take();
   } catch {
+    // RECLAIM ONLY THE LOCK SEEN STALE. Deleting by path could delete a lock
+    // that another reclaimer created after this one looked, and both would
+    // measure. The stale file is renamed away (atomic: one rename wins), and
+    // the file that was moved is checked to be the one observed. A fresh lock
+    // moved by mistake is put back with link, which fails if the path is
+    // taken again, so no live lock is replaced.
     try {
-      if (Date.now() - statSync(lock).mtimeMs <= MEASURE_LOCK_STALE_MS) return null;
-      unlinkSync(lock);
-      take();
+      const seen = statSync(lock);
+      if (Date.now() - seen.mtimeMs <= MEASURE_LOCK_STALE_MS) return null;
+      const moved = `${lock}.${process.pid}.${randomUUID()}`;
+      renameSync(lock, moved);
+      const got = statSync(moved);
+      if (!same(got, seen)) {
+        try {
+          linkSync(moved, lock);
+        } finally {
+          unlinkSync(moved);
+        }
+        return null;
+      }
+      unlinkSync(moved);
+      mine = take();
     } catch {
       return null;
     }
@@ -130,8 +155,9 @@ export function withMeasureLock(env, measure) {
   try {
     return measure();
   } finally {
+    // Only our own lock: after a reclaim the path may hold another measure's.
     try {
-      unlinkSync(lock);
+      if (same(statSync(lock), mine)) unlinkSync(lock);
     } catch {
       // Already gone.
     }

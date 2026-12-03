@@ -697,9 +697,10 @@ export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessi
     // Used while switched off means the switch did not hold or the person
     // turned it back on: either way it is wanted, so it is given back.
     const absent = usage.used.filter((id) => store.applied.includes(id));
+    // What each prompt cost, for the task-classification report. First, and a
+    // failed append leaves the session unfolded, so the next fold retries it.
+    if (ledgerKnows(meta.id) && !recordOutcomes(meta.id, usage.segments, env)) continue;
     store = foldSession(store, { ...usage, sessionId: meta.id, absent, lastAt: Math.max(usage.lastAt, mtimeMs) }, { now });
-    // What each prompt cost, for the task-classification report.
-    if (ledgerKnows(meta.id)) recordOutcomes(meta.id, usage.segments, env);
     foldedNow += 1;
   }
   if (settings.mode === 'off') {
