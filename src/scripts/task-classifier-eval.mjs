@@ -15,7 +15,18 @@ const jsonl = text => text.split(/\r?\n/).filter(line => line.trim()).map((line,
 });
 const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+// The documented excludedPromptHashes form: NFC, trimmed, whitespace collapsed.
+// Also the duplicate check, so distinct prompts are never merged.
 const promptHash = prompt => digest(prompt.normalize('NFC').trim().replace(/\s+/g, ' '));
+// What the model sees (taskFeatures: NFC, lower case, word tokens of 2-96
+// characters), so a case or punctuation variant of a training prompt ("Great,
+// thanks!" vs "GREAT thanks") is excluded too rather than counted as unseen.
+const featureHash = prompt => {
+  const tokens = (prompt.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}_]+/gu) || [])
+    .filter(word => { const length = [...word].length; return length >= 2 && length <= 96; });
+  return digest(`features\0${tokens.join(' ')}`);
+};
+const excludeKeys = prompt => [promptHash(prompt), featureHash(prompt)];
 
 function implementationHash() {
   const root = fileURLToPath(new URL('../hooks-core/', import.meta.url));
@@ -33,11 +44,12 @@ function selectCases(rows, excluded, excludedPrompts) {
       throw new Error('Input requires label-free id, session, prompt and before fields.');
     if (ids.has(entry.id)) throw new Error('Duplicate input id.');
     ids.add(entry.id);
+    // Repeated text from an excluded session is excluded as documented (exact, normalized text).
     if (excluded.has(entry.session)) excludedPrompts.add(promptHash(entry.prompt));
   }
   for (const entry of rows) {
     const key = promptHash(entry.prompt);
-    if (excluded.has(entry.session) || excludedPrompts.has(key)) continue;
+    if (excluded.has(entry.session) || excludedPrompts.has(key) || excludedPrompts.has(featureHash(entry.prompt))) continue;
     if (texts.has(key)) throw new Error('Duplicate evaluation text. Deduplicate the redacted source before freezing.');
     texts.add(key);
     if (!groups.has(entry.session)) groups.set(entry.session, []);
@@ -73,9 +85,9 @@ export function prepareEvaluation({ input, manifest, model, output }) {
   const local = localTaskClassifier({ [TASK_CLASSIFIER_ENV]: resolve(model) });
   if (!local.ok || !local.classify || local.id !== modelHash.slice(0, 12)) throw new Error('The frozen local model could not be loaded.');
   const publicTraining = jsonl(readFileSync(new URL('./task-classifier-examples.jsonl', import.meta.url), 'utf8'));
-  const excludedPrompts = new Set(publicTraining.map(row => promptHash(row.prompt)));
+  const excludedPrompts = new Set(publicTraining.flatMap(row => excludeKeys(row.prompt)));
   const augmentation = JSON.parse(readFileSync(new URL('./task-classifier-augmentation.json', import.meta.url), 'utf8'));
-  for (const prompt of [augmentation.approval, ...augmentation.acknowledgments]) excludedPrompts.add(promptHash(prompt));
+  for (const prompt of [augmentation.approval, ...augmentation.acknowledgments]) for (const key of excludeKeys(prompt)) excludedPrompts.add(key);
   const knownHashes = provenance.excludedPromptHashes ?? [];
   if (!Array.isArray(knownHashes) || !knownHashes.every(x => /^[a-f0-9]{64}$/.test(x)))
     throw new Error('Invalid excludedPromptHashes.');

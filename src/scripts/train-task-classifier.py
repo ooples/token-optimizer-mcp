@@ -10,6 +10,7 @@ import unicodedata
 CATEGORIES = {'fix', 'build', 'rewrite', 'survey', 'locate', 'explain', 'unknown'}
 FORMAT = 'token-optimizer-task-classifier/1'
 MAX_BYTES = 5 * 1024 * 1024
+MAX_TERM_UNITS = 200  # learned-task-class.mjs validateTaskModel term limit
 
 
 def clip(text, tail=False):
@@ -63,6 +64,15 @@ def train(private_path=None):
     vectorizer = TfidfVectorizer(ngram_range=(1, 2), min_df=2, max_features=15000, sublinear_tf=True,
                                  token_pattern=r'(?u)\b\w{2,96}\b', preprocessor=normalize)
     prompt = vectorizer.fit_transform([r['prompt'] for r in rows])
+    # The loader rejects terms over MAX_TERM_UNITS UTF-16 code units; a bigram of two
+    # long supplementary-plane words can exceed it. Refit on the remaining terms (same
+    # documents, so their IDF is unchanged) rather than export a model that cannot load.
+    terms = vectorizer.get_feature_names_out().tolist()
+    kept = [t for t in terms if len(t.encode('utf-16-le')) // 2 <= MAX_TERM_UNITS]
+    if len(kept) != len(terms):
+        vectorizer = TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True, token_pattern=r'(?u)\b\w{2,96}\b',
+                                     preprocessor=normalize, vocabulary=kept)
+        prompt = vectorizer.fit_transform([r['prompt'] for r in rows])
     context = vectorizer.transform([r['before'] for r in rows])
     context_weight = .2
     classifier = LogisticRegression(C=10, max_iter=1500, random_state=20261117)

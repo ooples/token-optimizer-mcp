@@ -54,6 +54,23 @@ describe('local model inference', () => {
     expect(predictTask(m, 'different vocabulary')).toBeNull();
   });
 
+  test('a zero context weight makes context-only matches abstain, as with no context', () => {
+    const m = model(); m.bias[0] = 100; m.contextWeight = 0;
+    expect(predictTask(m, 'different vocabulary', 'estimates')).toBeNull();
+    m.contextWeight = .2;
+    expect(predictTask(m, 'different vocabulary', 'estimates')).not.toBeNull();
+  });
+
+  test('the model id fingerprints the file bytes, and the configured path is not trimmed', () => {
+    const raw = JSON.stringify(model());
+    const path = save(raw);
+    const loaded = localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: path });
+    expect(loaded.id).toBe(createHash('sha256').update(Buffer.from(raw, 'utf8')).digest('hex').slice(0, 12));
+    // A trailing space is part of the path: no file by that name, so the rules stay in charge.
+    expect(localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: `${path} ` }).ok).toBe(false);
+    expect(localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: '   ' }).enabled).toBe(false);
+  });
+
   test('weak setting-changing predictions fall back and strong ones carry only a model id', () => {
     const weak = localTaskClassifier({ TOKEN_OPTIMIZER_TASK_CLASSIFIER_MODEL: save(model('survey', 1)) });
     expect(weak.classify('estimates')).toBeNull();
@@ -136,6 +153,10 @@ describe('local model inference', () => {
     expect(resolveTaskPrompt('yes option 1', { messages: [{ role: 'assistant', text: '1. Rewrite the whole file.\n2. Fix the cache bug.' }],
       intentClassifier() { return { category: 'fix' }; },
     }).category).toBe('rewrite');
+    // CHOICE parses "yeah option 1" though CHOICE_REPLY does not; the model must not read the unselected options.
+    expect(resolveTaskPrompt('yeah option 3', { messages: [{ role: 'assistant', text: '1. Rewrite the whole file.\n2. Fix the cache bug.' }],
+      intentClassifier() { return { category: 'fix', source: 'local-model' }; },
+    }).category).toBe('unknown');
     expect(resolveTaskPrompt('Rewrite the whole file in TypeScript', {
       intentClassifier() { throw new Error('clear request must win'); },
     }).category).toBe('rewrite');
@@ -165,7 +186,8 @@ test('a private blind packet excludes contaminated sessions and commits both arm
   expect(() => prepareEvaluation({ ...config, manifest: mismatchedCases })).toThrow(/Input cases differ/);
   // Twenty-nine fresh cases cannot form a blind cohort by borrowing any generated training prompt.
   const fresh = entries.filter(entry => entry.session !== 'session-0').slice(0, 29);
-  for (const trained of ['yes,   do that', 'that is the right workspace']) {
+  // A case/punctuation variant is the same input to the model, so it is excluded too.
+  for (const trained of ['yes,   do that', 'that is the right workspace', 'THAT is the right workspace!!']) {
     const contaminated = [...fresh, { id: 'augmented', session: 'new-session', before: '', prompt: trained }];
     expect(() => prepareEvaluation({ ...config, input: save(contaminated.map(row => JSON.stringify(row)).join('\n')) }))
       .toThrow(/30 unique eligible cases/);

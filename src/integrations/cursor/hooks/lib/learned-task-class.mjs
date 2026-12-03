@@ -64,7 +64,9 @@ export function taskFeatures(text, model, vocabulary = new Map(model.terms.map((
 /** A pure predictor, also used to verify Python/Node parity before deployment. */
 export function predictTask(model, prompt, before = '', vocabulary = new Map(model.terms.map((t, i) => [t, i]))) {
   const current = taskFeatures(String(prompt || '').slice(0, MAX_TEXT), model, vocabulary);
-  const context = taskFeatures(String(before || '').slice(-MAX_TEXT), model, vocabulary);
+  // A zero context weight disables the context block: its terms must not turn an
+  // abstention (no prompt evidence) into a bias-only classification.
+  const context = model.contextWeight > 0 ? taskFeatures(String(before || '').slice(-MAX_TEXT), model, vocabulary) : [];
   if (!current.length && !context.length) return null;
   const n = model.terms.length;
   const logits = model.bias.map((bias, row) => bias +
@@ -96,7 +98,8 @@ function readModel(path) {
       // The parser's error can quote tokens from a private model in doctor/inspect output.
       throw new Error('Task-classifier model contains invalid JSON');
     }
-    return { model: validateTaskModel(parsed), id: createHash('sha256').update(raw).digest('hex').slice(0, 12) };
+    // Fingerprint the bytes, as the evaluator does: decoding replaces invalid UTF-8 with U+FFFD.
+    return { model: validateTaskModel(parsed), id: createHash('sha256').update(buffer).digest('hex').slice(0, 12) };
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
@@ -119,8 +122,9 @@ export function lazyTaskClassifier(env = process.env) {
 
 /** A diagnostic explains an unavailable opt-in model rather than claiming it ran. */
 export function localTaskClassifier(env = process.env) {
-  const path = String(env[TASK_CLASSIFIER_ENV] || '').trim();
-  if (!path) return { enabled: false, ok: true, classify: null };
+  // Trim only to detect a blank setting: a POSIX filename may end in a space.
+  const path = String(env[TASK_CLASSIFIER_ENV] || '');
+  if (!path.trim()) return { enabled: false, ok: true, classify: null };
   try {
     const { model, id } = readModel(path);
     const vocabulary = new Map(model.terms.map((t, i) => [t, i]));

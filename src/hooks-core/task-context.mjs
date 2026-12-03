@@ -126,7 +126,10 @@ export function resolveTaskPrompt(prompt, {
   const selecting = CHOICE_REPLY.test(text) && !/\b(?:now|instead)\s+(?:write|rewrite|fix|build|implement|explain|find)\b/i.test(text);
   const recentMessages = () => transcriptPath ? readTaskContext(transcriptPath, text, { now }) : messages.slice(-MAX_MESSAGES);
   function unresolved(recent) {
-    if (intentClassifier && direct.category === TaskCategory.UNKNOWN && !selecting && intent === text) {
+    // Any numbered choice (including "yeah option 1", which CHOICE_REPLY does not
+    // accept) stays out of the learned fallback: the transcript it would read
+    // lists the unselected options too.
+    if (intentClassifier && direct.category === TaskCategory.UNKNOWN && !selecting && !CHOICE.test(text) && intent === text) {
       try {
         const learned = intentClassifier(text, recent, previous);
         if (learned && isTaskCategory(learned.category)) return { ...direct, ...learned };
