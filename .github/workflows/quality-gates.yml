@@ -79,7 +79,13 @@ jobs:
       # release published between two runs changes what this gate tested without
       # anything in the diff moving -- and the gate's whole claim is that a
       # specific adapter works against a specific runtime.
+      # The CPU binaries this gate runs on ship inside the package. Its install
+      # script would also download the CUDA execution provider from the network,
+      # which this gate never uses; that download timing out (ETIMEDOUT) failed
+      # the job on PRs that changed nothing here.
       - name: Install the optional ONNX runtime
+        env:
+          ONNXRUNTIME_NODE_INSTALL: skip
         run: npm install --no-save --no-audit --no-fund onnxruntime-node@1.29.0
 
       - name: Verify the ONNX encoder against real inference
