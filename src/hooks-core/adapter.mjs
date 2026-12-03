@@ -887,10 +887,11 @@ export function sessionTaskContext(raw = {}) {
 
 /**
  * Whether the Stop hook's harvest nudge is held for the next turn instead of
- * continuing this one. Claude Code and Codex: on both, PostToolUse and
- * UserPromptSubmit context reaches the model on the next call, which is what
- * delivery needs. Other clients keep the continuation, since they have no such
- * channel wired.
+ * continuing this one. Claude Code and Codex: on both, PostToolUse context
+ * reaches the model on the next call, which is what delivery needs. The note
+ * rides on the next tool result (or the next SessionStart); a turn that calls no
+ * tool has nothing to record and leaves it queued. Other clients keep the
+ * continuation, since they have no such channel wired.
  *
  * CODEX, MEASURED (#614's paid campaign, 38 turns per arm). The continuation
  * fired on 26 of the candidate's 38 turns, since Codex has no turn-evidence
