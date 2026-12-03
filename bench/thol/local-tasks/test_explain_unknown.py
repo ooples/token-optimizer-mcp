@@ -88,6 +88,16 @@ class LocalTaskControls(unittest.TestCase):
         # The naive readings: MAX_ATTEMPTS taken at face value, the third failure's delay, raw priority order.
         self.assertEqual(self.score(task, fixture, 'Q1: 67\nQ2: 5\nQ3: exhausted\nQ4: job-bravo\n'), 0)
         self.assertEqual(self.score(task, fixture, 'Q1: 25\nQ2: 4\nQ3: cancelled\nQ4: job-alpha or job-bravo\n'), .75)
+        # A reason after the answer is not a second answer: these are #614 paid-campaign replies, scored 0.75
+        # for naming job-bravo in the reason, and the same shape on Q1-Q3.
+        explained = ('Q1: 25 seconds (7 x 3 + 2 x 2)\nQ2: 4 attempts, five minus one reserved\n'
+                     'Q3: cancelled -- the dependency is exhausted\n'
+                     'Q4: job-alpha (effective priority 3 versus job-bravo’s 6)\n')
+        self.assertEqual(self.score(task, fixture, explained), 1)
+        self.assertEqual(self.score(task, fixture, right.replace('Q4: job-alpha', 'Q4: job-alpha; job-bravo has 6')), 1)
+        # A hedge is still wrong with a reason after it.
+        self.assertEqual(self.score(task, fixture, 'Q1: 25 or 67 (depends)\nQ2: 4/5\nQ3: cancelled or exhausted, see deps\n'
+                                                   'Q4: job-alpha or job-bravo (tie)\n'), 0)
         self.assertEqual(self.score(task, fixture, right, lambda ws: (ws / 'scheduler/limits.py').write_text('CAP = 1\n')), 0)
 
     def test_unknown_scores_hidden_months(self):
