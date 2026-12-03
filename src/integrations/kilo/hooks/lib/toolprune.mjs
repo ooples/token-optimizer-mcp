@@ -74,10 +74,17 @@ import { writeAtomically } from './policy.mjs';
 import { decide as decideHoldout, holdoutSettings, recordOutcome } from './injection-holdout.mjs';
 import { projectRootFor, unrootedRoot, wikiDir } from './wiki.mjs';
 import { canonicalPath } from './paths.mjs';
-import { ledgerPath, readTaskEvents, recordOutcomes } from './task-ledger.mjs';
+import { ledgerPath, readTaskEvents, recordOutcomes, withMeasureLock } from './task-ledger.mjs';
 
 export const TOOLPRUNE_MODES = Object.freeze(['auto', 'propose', 'off']);
 export const STORE_FILE = 'toolprune.json';
+/*
+ * WHAT A MEASURE-ONLY FOLD HAS ALREADY COSTED, kept apart from the store. The
+ * store's `sessions` are pruning evidence that other clients' folds read; a
+ * measure-only caller (Claude Code's SessionStart) never prunes, so its
+ * transcripts must not become evidence that some MCP tool went unused.
+ */
+export const MEASURED_FILE = 'toolprune-measured.json';
 export const STORE_VERSION = 1;
 
 /** Sessions kept per repository; older ones no longer decide anything. */
@@ -604,7 +611,12 @@ export function idleMs(transcriptDir, currentSession, { now = Date.now() } = {})
  * @param {string|null} args.currentSession the session that is running now
  * @returns {object} a summary, for status output and tests
  */
-export function runFold({
+export function runFold(args) {
+  if (!args.measureOnly) return foldOnce(args);
+  return withMeasureLock(args.env ?? process.env, () => foldOnce(args)) ?? { mode: 'measure', folded: 0, busy: true };
+}
+
+function foldOnce({
   dir,
   root,
   transcriptDir,
@@ -617,6 +629,8 @@ export function runFold({
   const holdout = holdoutSettings(env);
   let store = loadStore(dir);
   const folded = new Map(store.sessions.map((session) => [session.sessionId, session.endedAt || 0]));
+  // Sessions whose outcome rows failed to append: retried on the next fold.
+  const outcomesPending = new Set(Array.isArray(store.outcomesPending) ? store.outcomesPending : []);
   // Only sessions the ledger already knows: a first fold on a machine with
   // months of transcripts would otherwise write the cost of every prompt ever
   // answered, none of which was classified, and crowd the classified rows out
@@ -627,6 +641,15 @@ export function runFold({
     return ledgerSessions.has(id);
   };
   let foldedNow = 0;
+  let measured = null;
+  if (measureOnly) {
+    try {
+      const parsed = JSON.parse(readFileSync(storePath(dir, MEASURED_FILE), 'utf8'));
+      measured = new Map(Object.entries(parsed && typeof parsed === 'object' ? parsed : {}));
+    } catch {
+      measured = new Map();
+    }
+  }
   try {
     for (const name of readdirSync(transcriptDir)) {
       if (!name.endsWith('.jsonl')) continue;
@@ -639,31 +662,64 @@ export function runFold({
       } catch {
         continue;
       }
-      if (folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000) continue;
+      if (measureOnly) {
+        // Costs only, for sessions the ledger classified; the store is untouched.
+        // Exact mtime: any newer write (even within the same second) is measured again.
+        // Keyed by transcript path: sessions launched from sibling directories
+        // of one repository share this store but not a transcript directory.
+        if ((Number(measured.get(path)) || 0) >= mtime || !ledgerKnows(sessionId)) continue;
+        const usage = sessionUsage(path, { mentionCandidates: store.applied });
+        // A failed read or a failed ledger append is not checkpointed, so the
+        // next fold retries it; a parsed session with no prompts is.
+        if (!usage) continue;
+        if (usage.prompts > 0) {
+          if (!recordOutcomes(sessionId, usage.segments, env, { measuredAt: mtime })) continue;
+          foldedNow += 1;
+        }
+        measured.set(path, mtime);
+        continue;
+      }
+      const current = folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000;
+      if (current && !outcomesPending.has(sessionId)) continue;
       const usage = sessionUsage(path, { mentionCandidates: store.applied });
       if (!usage || usage.prompts === 0) continue;
       usage.sessionId = sessionId;
-      store = foldSession(store, usage, { now });
-      // Not when measuring only: that caller never applied the injection
-      // holdout, so its sessions' arms would be labels for a treatment they
-      // never received.
-      if (holdout.enabled && !measureOnly) {
-        recordOutcome(dir, { sessionId, costUnits: usage.costUnits, prompts: usage.prompts, endedAt: usage.lastAt || mtime }, holdout);
+      if (!current) {
+        store = foldSession(store, usage, { now });
+        if (holdout.enabled) {
+          recordOutcome(dir, { sessionId, costUnits: usage.costUnits, prompts: usage.prompts, endedAt: usage.lastAt || mtime }, holdout);
+        }
+        foldedNow += 1;
       }
       // What each prompt cost, for the task-classification report. Every
       // folded session, whatever the holdout setting: with it off there is no
-      // comparison, but the per-category cost is still the user's to see.
-      if (ledgerKnows(sessionId)) recordOutcomes(sessionId, usage.segments, env);
-      foldedNow += 1;
+      // comparison, but the per-category cost is still the user's to see. A
+      // failed append is retried on the next fold (outcomesPending); the
+      // session's restorations are applied either way.
+      if (!ledgerKnows(sessionId) || recordOutcomes(sessionId, usage.segments, env, { measuredAt: mtime })) outcomesPending.delete(sessionId);
+      else outcomesPending.add(sessionId);
     }
   } catch {
     // No transcript directory: nothing to learn from yet.
   }
+  if (!measureOnly) store.outcomesPending = [...outcomesPending];
 
-  if (holdout.enabled && foldedNow && !measureOnly) decideHoldout(dir, { now });
-  if (measureOnly || settings.mode === 'off') {
+  if (measureOnly) {
+    // Kept while its transcript is on disk, whichever directory it is in, so an
+    // unchanged session is never measured twice; a deleted one is never listed again.
+    const kept = [...measured].filter(([path]) => existsSync(path));
+    try {
+      mkdirSync(dir, { recursive: true });
+      writeAtomically(storePath(dir, MEASURED_FILE), JSON.stringify(Object.fromEntries(kept)));
+    } catch {
+      // Unrecorded: the next measure-only fold costs these sessions again.
+    }
+    return { mode: 'measure', folded: foldedNow };
+  }
+  if (holdout.enabled && foldedNow) decideHoldout(dir, { now });
+  if (settings.mode === 'off') {
     saveStore(dir, store);
-    return { mode: measureOnly ? 'measure' : 'off', folded: foldedNow };
+    return { mode: 'off', folded: foldedNow };
   }
 
   const wanted = candidates(store, settings, allowedTools(root)).map((item) => item.name);

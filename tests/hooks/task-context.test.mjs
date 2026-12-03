@@ -85,6 +85,28 @@ describe('conversation-aware task resolution', () => {
       expect(resolve(`${prompt} or 1`, 'survey', messages)).toMatchObject({ category: 'survey', source: 'inherited' });
     });
 
+  test('a new request that starts with a count is not a choice (review on #610)', () => {
+    const messages = [{ role: 'assistant', text: 'I can rewrite the whole file in plainer wording next.' }];
+    expect(resolve('2 tests fail after the merge with AssertionError; fix them', 'build', messages))
+      .toMatchObject({ category: 'fix', source: 'prompt' });
+    expect(resolve('3 endpoints return 500 errors, debug and fix the crash', 'build', messages))
+      .toMatchObject({ category: 'fix', source: 'prompt' });
+    // A bare number is still a choice when it is the whole reply.
+    const options = [{ role: 'assistant', text: '1. Fix the failing test.\n2. Rewrite the whole file in TypeScript.' }];
+    for (const reply of ['2', '2 please', '2, thanks', '2.']) {
+      expect(resolve(reply, 'fix', options)).toMatchObject({ category: 'rewrite', source: 'context' });
+    }
+  });
+
+  test('a negated phrase ends at a comma, so the request after it stays (review on #610)', () => {
+    expect(resolve("Don't use mocks, rewrite the whole file utils.py in modern style", 'build', []).category).toBe('rewrite');
+    expect(resolve("Rewrite the whole file utils.py, don't use mocks", 'build', []).category).toBe('rewrite');
+    expect(resolve("don't rewrite it, just explain how the parser works", 'build', []).category).toBe('explain');
+    // A negated verb list stays negated past its commas.
+    expect(resolve("Don't rewrite, reformat, or translate this file.", 'build', []).category).toBe('unknown');
+    expect(resolve('never rewrite or reformat this file', 'build', []).category).toBe('unknown');
+  });
+
   test('a completed action is not a new proposal', () => {
     expect(resolve('continue', 'fix', [{ role: 'assistant', text: 'I rewrote the whole file and wrote an audit report. The bug still needs fixing.' }]).category).toBe('fix');
   });

@@ -10,7 +10,7 @@
 
 import { afterAll, describe, expect, test } from '@jest/globals';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -24,6 +24,7 @@ import {
   renderBlock,
   restoreCodex,
   runCodexFold,
+  runCodexMeasure,
   scheduleCodexFold,
   writeCodexConfig,
 } from '../../src/hooks-core/codexprune.mjs';
@@ -476,5 +477,143 @@ describe('the config file', () => {
     rollout(ctx.sessions, 's3', ctx.root);
     const again = fold(ctx).applied;
     for (const id of ['multi_agent', 'tool_suggest', 'apps', 'sleep_tool']) expect(again).not.toContain(id);
+  });
+});
+
+describe('per-prompt costs for the task report (review on #610)', () => {
+  const tokens = (minute, input, cached, output) => ({
+    timestamp: at(minute), type: 'event_msg',
+    payload: { type: 'token_count', info: { last_token_usage: { input_tokens: input, cached_input_tokens: cached, output_tokens: output } } },
+  });
+  const promptAt = (minute) => ({
+    timestamp: at(minute), type: 'event_msg',
+    payload: { type: 'item_completed', item: { type: 'UserMessage', content: [{ type: 'text', text: 'fix it' }] } },
+  });
+  function costed(sessions, id, cwd) {
+    const lines = [{ timestamp: at(0), type: 'session_meta', payload: { id, cwd, cli_version: '0.169.0' } },
+      promptAt(1), tokens(2, 1000, 800, 10), tokens(3, 1200, 1000, 20), promptAt(5), tokens(6, 2000, 1500, 40)];
+    const path = join(sessions, '2026', '11', '07', `rollout-2026-11-07T12-00-00-${id}.jsonl`);
+    writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    return path;
+  }
+  // Uncached input + 0.1 x cached + 5 x output, as costUnitsOf prices Claude Code's.
+  const units = (input, cached, output) => input - cached + 0.1 * cached + 5 * output;
+
+  test('a rollout bills each token_count to the prompt open at the time', () => {
+    const ctx = setup();
+    const usage = codexSessionUsage(costed(ctx.sessions, 'aaaa', ctx.root));
+    expect(usage.segments).toEqual([
+      { at: Date.parse(at(1)), costUnits: units(1000, 800, 10) + units(1200, 1000, 20), outputTokens: 30 },
+      { at: Date.parse(at(5)), costUnits: units(2000, 1500, 40), outputTokens: 40 },
+    ]);
+  });
+
+  test('a repeated usage snapshot (rate-limit update) is not billed twice, but a second identical call is', () => {
+    const ctx = setup();
+    const counted = (minute, last, total) => ({
+      timestamp: at(minute), type: 'event_msg',
+      payload: { type: 'token_count', info: { last_token_usage: last, total_token_usage: total } },
+    });
+    const call = { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 };
+    const lines = [{ timestamp: at(0), type: 'session_meta', payload: { id: 'dup', cwd: ctx.root, cli_version: '0.169.0' } },
+      promptAt(1),
+      counted(2, call, { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 }),
+      counted(3, call, { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 }),
+      counted(4, call, { input_tokens: 2000, cached_input_tokens: 1600, output_tokens: 20 })];
+    const path = join(ctx.sessions, '2026', '11', '07', 'rollout-2026-11-07T12-00-00-dup.jsonl');
+    writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    expect(codexSessionUsage(path).segments).toEqual([
+      { at: Date.parse(at(1)), costUnits: 2 * units(1000, 800, 10), outputTokens: 20 },
+    ]);
+  });
+
+  test('classified Codex sessions get outcomes, by the rollout id, even with pruning off', async () => {
+    const { recordClassified, readTaskEvents, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home'), TOKEN_OPTIMIZER_TOOLPRUNE: 'off' };
+    costed(ctx.sessions, 'known-id', ctx.root);
+    costed(ctx.sessions, 'other-id', ctx.root);
+    expect(scheduleCodexFold({ dir: ctx.dir, root: ctx.root, env: { ...env, TOKEN_OPTIMIZER_SIDECALL: '' } })).toBe(false);
+    recordClassified({ sessionId: 'known-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    expect(runCodexMeasure({ dir: ctx.dir, root: ctx.root, sessionsDir: ctx.sessions, env })).toEqual({ mode: 'measure', folded: 1 });
+    const outcomes = () => readTaskEvents(env).filter((row) => row.k === 'outcome');
+    expect(outcomes().map((row) => [row.s, row.promptAt])).toEqual([['known-id', Date.parse(at(1))], ['known-id', Date.parse(at(5))]]);
+    // Costed once; the pruning store is never written by a measure.
+    expect(runCodexMeasure({ dir: ctx.dir, root: ctx.root, sessionsDir: ctx.sessions, env })).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(2);
+    expect(readFileSync(join(ctx.dir, 'codexprune-measured.json'), 'utf8')).toMatch(/known-id/);
+    expect(() => readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8')).toThrow();
+  });
+
+  test('a regular fold whose outcome append fails still folds the rollout, and the next fold records its outcomes', async () => {
+    const { recordClassified, readTaskEvents, ledgerPath, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home') };
+    costed(ctx.sessions, 'known-id', ctx.root);
+    recordClassified({ sessionId: 'known-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    const outcomes = () => readTaskEvents(env).filter((row) => row.k === 'outcome');
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      fold(ctx, { env });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    const store = () => JSON.parse(readFileSync(join(ctx.dir, 'codexprune.json'), 'utf8'));
+    expect(store().sessions.map((s) => s.sessionId)).toEqual(['known-id']);
+    expect(store().outcomesPending).toEqual(['known-id']);
+    fold(ctx, { env });
+    expect(outcomes().map((row) => row.s)).toEqual(['known-id', 'known-id']);
+    expect(store().outcomesPending).toEqual([]);
+    fold(ctx, { env });
+    expect(outcomes()).toHaveLength(2);
+  });
+
+  test('a rollout written again within the same second is folded again, so its last token_count is costed', async () => {
+    const { recordClassified, readTaskEvents, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const { appendFileSync, statSync, utimesSync } = await import('node:fs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home') };
+    const path = costed(ctx.sessions, 'late-id', ctx.root);
+    recordClassified({ sessionId: 'late-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    const first = statSync(path).mtimeMs;
+    fold(ctx, { env });
+    appendFileSync(path, `${JSON.stringify(tokens(7, 500, 0, 100))}\n`);
+    utimesSync(path, (first + 500) / 1000, (first + 500) / 1000);
+    fold(ctx, { env });
+    const last = readTaskEvents(env).filter((row) => row.k === 'outcome' && row.promptAt === Date.parse(at(5))).pop();
+    expect(last.cu).toBe(Math.round(units(2000, 1500, 40) + units(500, 0, 100)));
+    expect(last.m).toBe(statSync(path).mtimeMs);
+    expect(last.m).toBeGreaterThan(first);
+  });
+
+  test('a measure whose outcome append fails is retried, and a measured rollout stays measured however many others are', async () => {
+    const { recordClassified, readTaskEvents, ledgerPath, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
+    const ctx = setup();
+    const env = { TOKEN_OPTIMIZER_HOME: fresh('home'), TOKEN_OPTIMIZER_TOOLPRUNE: 'off' };
+    costed(ctx.sessions, 'known-id', ctx.root);
+    recordClassified({ sessionId: 'known-id', gen: 1, category: 'fix', signals: [], client: 'codex', arm: ARM_CLASSIFIED }, env);
+    const measure = () => runCodexMeasure({ dir: ctx.dir, root: ctx.root, sessionsDir: ctx.sessions, env });
+    const outcomes = () => readTaskEvents(env).filter((row) => row.k === 'outcome');
+    const checkpoint = () => JSON.parse(readFileSync(join(ctx.dir, 'codexprune-measured.json'), 'utf8'));
+    // A read-only ledger still reads, but every append fails.
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    expect(checkpoint()).not.toHaveProperty('known-id');
+    expect(measure()).toEqual({ mode: 'measure', folded: 1 });
+    expect(outcomes()).toHaveLength(2);
+    // More newer checkpoints than the old 2,000 cap must not evict this one.
+    const newer = Date.now() + 1000;
+    writeFileSync(join(ctx.dir, 'codexprune-measured.json'), JSON.stringify({
+      ...checkpoint(), ...Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`other-${i}`, newer])),
+    }));
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(2);
   });
 });

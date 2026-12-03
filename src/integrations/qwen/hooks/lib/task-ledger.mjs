@@ -22,7 +22,8 @@
  * not silently the subject of both experiments at once.
  */
 
-import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, closeSync, fstatSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { holdoutSettings, holdoutUnit } from './injection-holdout.mjs';
@@ -102,6 +103,75 @@ function rotateIfFull(path) {
 }
 
 /** Append one record. Best effort: telemetry must never cost a hook its answer. */
+/** A measure older than this is taken to have died, and its lock is reclaimed. */
+export const MEASURE_LOCK_STALE_MS = 10 * 60 * 1000;
+
+/**
+ * Runs one measure (read transcripts, append outcomes, write the checkpoint)
+ * while no other measure for this ledger runs; null when one does. Two
+ * overlapping measures of a growing transcript could otherwise append its
+ * newer cost and then its older one, and the report keeps the last row.
+ * The busy one skips: the next session start measures again.
+ */
+export function withMeasureLock(env, measure) {
+  const lock = `${ledgerPath(env)}.measure`;
+  const take = () => {
+    const fd = openSync(lock, 'wx', 0o600);
+    try {
+      return fstatSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  // Same file: a lock removed and created again in between is another file.
+  const same = (a, b) => a.ino === b.ino && a.dev === b.dev && a.mtimeMs === b.mtimeMs;
+  let mine;
+  // A state directory that cannot be created is not contention: thrown, so the
+  // caller's background catch keeps the hook alive and `busy` stays honest.
+  mkdirSync(home(env), { recursive: true, mode: 0o700 });
+  try {
+    mine = take();
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+    // RECLAIM ONLY THE LOCK SEEN STALE. Deleting by path could delete a lock
+    // that another reclaimer created after this one looked, and both would
+    // measure. The stale file is renamed away (atomic: one rename wins), and
+    // the file that was moved is checked to be the one observed. A fresh lock
+    // moved by mistake is put back with link, which fails if the path is
+    // taken again, so no live lock is replaced.
+    try {
+      const seen = statSync(lock);
+      if (Date.now() - seen.mtimeMs <= MEASURE_LOCK_STALE_MS) return null;
+      const moved = `${lock}.${process.pid}.${randomUUID()}`;
+      renameSync(lock, moved);
+      const got = statSync(moved);
+      if (!same(got, seen)) {
+        try {
+          linkSync(moved, lock);
+        } finally {
+          unlinkSync(moved);
+        }
+        return null;
+      }
+      unlinkSync(moved);
+      mine = take();
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return measure();
+  } finally {
+    // Only our own lock: after a reclaim the path may hold another measure's.
+    try {
+      if (same(statSync(lock), mine)) unlinkSync(lock);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+/** Appends one ledger row; false when it could not be written. */
 export function recordTaskEvent(event, env = process.env) {
   try {
     const path = ledgerPath(env);
@@ -110,8 +180,10 @@ export function recordTaskEvent(event, env = process.env) {
     appendFileSync(path, `${JSON.stringify({ g: TASK_LEDGER_GENERATION, at: Date.now(), ...event })}\n`, {
       mode: 0o600,
     });
+    return true;
   } catch {
     // Lost: one record fewer of evidence.
+    return false;
   }
 }
 
@@ -147,15 +219,33 @@ export function recordSettled({ sessionId, taskClass }, env = process.env) {
  * One prompt's cost, from the fold. `at` is the prompt's transcript timestamp;
  * the report matches it to the classification made when the prompt arrived.
  */
-export function recordOutcomes(sessionId, segments, env = process.env) {
-  if (!sessionId || !Array.isArray(segments)) return;
+/**
+ * True when every outcome row was written. A caller that checkpoints a session
+ * does so only then, so a failed append is retried; the report keeps one row
+ * per prompt, so rows written twice by a retry are not counted twice.
+ */
+export function recordOutcomes(sessionId, segments, env = process.env, { measuredAt = 0 } = {}) {
+  if (!sessionId || !Array.isArray(segments)) return false;
+  let ok = true;
   for (const segment of segments) {
     if (!(segment.at > 0) || !(segment.costUnits >= 0)) continue;
-    recordTaskEvent(
-      { k: 'outcome', s: String(sessionId), promptAt: segment.at, cu: Math.round(segment.costUnits), out: segment.outputTokens | 0 },
+    // `m`: the transcript version (its mtime) this cost was read from. The
+    // report keeps the row with the newest `m` for a prompt, whatever order
+    // rows were appended in, so two folds that overlap cannot leave an older
+    // cost last.
+    ok = recordTaskEvent(
+      {
+        k: 'outcome',
+        s: String(sessionId),
+        promptAt: segment.at,
+        cu: Math.round(segment.costUnits),
+        out: segment.outputTokens | 0,
+        m: Number(measuredAt) || 0,
+      },
       env
-    );
+    ) && ok;
   }
+  return ok;
 }
 
 /** Every record of the current generation, oldest first. */

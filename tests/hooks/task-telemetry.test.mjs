@@ -4,7 +4,7 @@
  */
 import { describe, expect, test, beforeAll, afterAll } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -185,7 +185,127 @@ describe('the fold costs each prompt', () => {
     expect(usage.segments[1].costUnits).toBeGreaterThan(usage.segments[0].costUnits);
   });
 
-  test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list or holdout outcome', () => {
+  test('a measure-only fold retries a failed outcome append, and keeps every measured transcript on disk', async () => {
+    const { ledgerPath } = await import('../../src/hooks-core/task-ledger.mjs');
+    const env = homeEnv();
+    const transcripts = fresh('transcripts');
+    const root = fresh('root');
+    const dir = fresh('learned');
+    const t0 = Date.UTC(2026, 10, 1, 10, 0);
+    transcript(transcripts, 'known', t0);
+    recordClassified({ sessionId: 'known', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const measure = () => runFold({ dir, root, transcriptDir: transcripts, env, measureOnly: true });
+    const outcomes = () => readTaskEvents(env).filter((r) => r.k === 'outcome');
+    const file = join(dir, 'toolprune-measured.json');
+    // A read-only ledger still reads, but every append fails.
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toEqual([]);
+    expect(measure()).toEqual({ mode: 'measure', folded: 1 });
+    // More newer checkpoints than the old 2,000 cap must not evict one whose transcript is still there.
+    const newer = Date.now() + 1000;
+    writeFileSync(file, JSON.stringify({
+      ...JSON.parse(readFileSync(file, 'utf8')), ...Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`gone-${i}`, newer])),
+    }));
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(measure()).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(2);
+    // Entries for deleted transcripts are dropped.
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toEqual([join(transcripts, 'known.jsonl')]);
+  });
+
+  test('measure-only folds from sibling transcript directories keep each other\'s checkpoints, and never overlap', async () => {
+    const { ledgerPath, MEASURE_LOCK_STALE_MS } = await import('../../src/hooks-core/task-ledger.mjs');
+    const { utimesSync } = await import('node:fs');
+    const env = homeEnv();
+    const first = fresh('transcripts');
+    const second = fresh('transcripts');
+    const root = fresh('root');
+    const dir = fresh('learned');
+    const t0 = Date.UTC(2026, 10, 1, 10, 0);
+    transcript(first, 'one', t0);
+    transcript(second, 'two', t0);
+    for (const id of ['one', 'two']) recordClassified({ sessionId: id, gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const measure = (transcriptDir) => runFold({ dir, root, transcriptDir, env, measureOnly: true });
+    const outcomes = () => readTaskEvents(env).filter((r) => r.k === 'outcome');
+    expect(measure(first)).toEqual({ mode: 'measure', folded: 1 });
+    expect(measure(second)).toEqual({ mode: 'measure', folded: 1 });
+    expect(measure(first)).toEqual({ mode: 'measure', folded: 0 });
+    expect(measure(second)).toEqual({ mode: 'measure', folded: 0 });
+    expect(outcomes()).toHaveLength(4);
+    // A measure in progress (its lock held) is not overlapped; a dead one's lock is reclaimed.
+    transcript(first, 'one-more', t0);
+    recordClassified({ sessionId: 'one-more', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const lock = `${ledgerPath(env)}.measure`;
+    writeFileSync(lock, '');
+    expect(measure(first)).toEqual({ mode: 'measure', folded: 0, busy: true });
+    const old = (Date.now() - MEASURE_LOCK_STALE_MS - 60_000) / 1000;
+    utimesSync(lock, old, old);
+    expect(measure(first)).toEqual({ mode: 'measure', folded: 1 });
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  test('a measure never removes a lock another measure created after reclaiming its own', async () => {
+    const { ledgerPath, withMeasureLock } = await import('../../src/hooks-core/task-ledger.mjs');
+    const { unlinkSync } = await import('node:fs');
+    const env = homeEnv();
+    recordClassified({ sessionId: 's', gen: 1, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const lock = `${ledgerPath(env)}.measure`;
+    // While this measure runs, another process reclaims the path and takes it.
+    expect(withMeasureLock(env, () => {
+      unlinkSync(lock);
+      writeFileSync(lock, 'other');
+      return 'done';
+    })).toBe('done');
+    expect(readFileSync(lock, 'utf8')).toBe('other');
+    // That live lock keeps the next measure out.
+    expect(withMeasureLock(env, () => 'ran')).toBeNull();
+  });
+
+  test('a regular fold whose outcome append fails still folds the session, and the next fold records its outcomes', async () => {
+    const { ledgerPath } = await import('../../src/hooks-core/task-ledger.mjs');
+    const env = homeEnv();
+    const transcripts = fresh('transcripts');
+    const root = fresh('root');
+    const dir = fresh('learned');
+    const t0 = Date.UTC(2026, 10, 1, 10, 0);
+    transcript(transcripts, 'known', t0);
+    // Written when its last prompt was answered, as a real transcript is.
+    const { utimesSync } = await import('node:fs');
+    utimesSync(join(transcripts, 'known.jsonl'), (t0 + 60_000) / 1000, (t0 + 60_000) / 1000);
+    recordClassified({ sessionId: 'known', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
+    const outcomes = () => readTaskEvents(env).filter((r) => r.k === 'outcome');
+    chmodSync(ledgerPath(env), 0o444);
+    try {
+      runFold({ dir, root, transcriptDir: transcripts, env });
+    } finally {
+      chmodSync(ledgerPath(env), 0o644);
+    }
+    expect(outcomes()).toHaveLength(0);
+    // Folded (its restorations applied), and marked for an outcome retry.
+    const store = () => JSON.parse(readFileSync(join(dir, 'toolprune.json'), 'utf8'));
+    expect(store().sessions.map((s) => s.sessionId)).toEqual(['known']);
+    expect(store().outcomesPending).toEqual(['known']);
+    runFold({ dir, root, transcriptDir: transcripts, env });
+    expect(outcomes()).toHaveLength(2);
+    expect(store().outcomesPending).toEqual([]);
+    runFold({ dir, root, transcriptDir: transcripts, env });
+    expect(outcomes()).toHaveLength(2);
+  });
+
+  test('a measure lock under an unusable state directory is a failure, not contention', async () => {
+    const { withMeasureLock } = await import('../../src/hooks-core/task-ledger.mjs');
+    const file = join(fresh('home'), 'not-a-dir');
+    writeFileSync(file, 'x');
+    expect(() => withMeasureLock({ TOKEN_OPTIMIZER_HOME: file }, () => 'ran')).toThrow();
+  });
+
+  test('a measure-only fold records outcomes for ledger sessions only, and writes no deny list, store or holdout outcome', () => {
     const env = { ...homeEnv(), TOKEN_OPTIMIZER_INJECTION_HOLDOUT: '1' };
     const transcripts = fresh('transcripts');
     const root = fresh('root');
@@ -195,14 +315,19 @@ describe('the fold costs each prompt', () => {
     transcript(transcripts, 'stranger', t0);
     recordClassified({ sessionId: 'known', gen: t0, category: 'fix', signals: [], client: 'claude-code', arm: ARM_CLASSIFIED }, env);
     const summary = runFold({ dir, root, transcriptDir: transcripts, env, measureOnly: true });
-    expect(summary).toEqual({ mode: 'measure', folded: 2 });
+    expect(summary).toEqual({ mode: 'measure', folded: 1 });
     const outcomes = readTaskEvents(env).filter((r) => r.k === 'outcome');
     expect(outcomes.map((r) => [r.s, r.promptAt])).toEqual([
       ['known', t0],
       ['known', t0 + 60_000],
     ]);
     expect(existsSync(join(root, '.claude', 'settings.local.json'))).toBe(false);
-    expect(readFileSync(join(dir, 'toolprune.json'), 'utf8')).toMatch(/known/);
+    // Pruning evidence other clients read is untouched (review on #610); what
+    // was costed is remembered apart, so a second fold records nothing again.
+    expect(existsSync(join(dir, 'toolprune.json'))).toBe(false);
+    expect(Object.keys(JSON.parse(readFileSync(join(dir, 'toolprune-measured.json'), 'utf8')))).toEqual([join(transcripts, 'known.jsonl')]);
+    expect(runFold({ dir, root, transcriptDir: transcripts, env, measureOnly: true })).toEqual({ mode: 'measure', folded: 0 });
+    expect(readTaskEvents(env).filter((r) => r.k === 'outcome')).toHaveLength(2);
     // Positive control: the same fold not measure-only does record the injection holdout's outcome.
     const other = fresh('learned');
     runFold({ dir: other, root, transcriptDir: transcripts, env });
@@ -248,7 +373,8 @@ describe('the fold costs each prompt', () => {
     }
     expect(outcomes.map((r) => r.s)).toEqual(['finished', 'finished']);
     const files = readdirSync(wiki, { recursive: true }).map(String);
-    expect(files.some((f) => /toolprune\.json$/.test(f))).toBe(true);
+    expect(files.some((f) => /toolprune\.json$/.test(f))).toBe(false);
+    expect(files.some((f) => /toolprune-measured\.json$/.test(f))).toBe(true);
     expect(files.filter((f) => /holdout/.test(f))).toEqual([]);
   }, 40_000);
 
@@ -306,6 +432,19 @@ describe('report', () => {
     expect(report.cost.survey.classified).toEqual({ prompts: 1, median: 70 });
     expect(report.unmatched).toBe(1);
     expect(report.matched).toBe(2);
+  });
+
+  test('the outcome read from the newest transcript version wins, whatever order the rows arrived in', () => {
+    // Two folds that overlap can append a newer cost and then an older one.
+    const rows = [
+      classified('a', T, 'fix'),
+      { ...outcome('a', T + 5_000, 80), m: 2_000 },
+      { ...outcome('a', T + 5_000, 30), m: 1_000 },
+    ];
+    expect(taskReport(rows).cost.fix.classified).toEqual({ prompts: 1, median: 80 });
+    // Rows from before `m` existed rank below every measured one.
+    expect(taskReport([classified('a', T, 'fix'), { ...outcome('a', T + 5_000, 80), m: 1 }, outcome('a', T + 5_000, 30)])
+      .cost.fix.classified).toEqual({ prompts: 1, median: 80 });
   });
 
   test('a ratio needs MIN_ARM_PROMPTS in both arms, and its interval covers the true effect', () => {

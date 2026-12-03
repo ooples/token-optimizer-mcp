@@ -26,7 +26,7 @@ import {
   saveState,
 } from './lib/policy.mjs';
 import { policyText, sessionTaskContext } from './lib/adapter.mjs';
-import { contextStarted } from './lib/task-session.mjs';
+import { contextStarted, promptHookSeen } from './lib/task-session.mjs';
 import {
   HOOK_MCP_TOOLS,
   optimizerToolEvidence,
@@ -215,6 +215,8 @@ if (input.payload) invocation.bind(payload, null, input.bytes);
 else invocation.noteInput(input.status, input.bytes);
 const features = featuresForArm();
 const toolEvidence = optimizerToolEvidence(payload);
+// Left to the prompt hook only when that hook is known to run (task-session.mjs).
+const deferDiscipline = promptHookSeen('claude-code');
 if (payload.session_id) {
   // Scoped as the router and the prompt hook scope it, or the marker below and
   // the tool evidence land in a file neither of them reads.
@@ -223,7 +225,7 @@ if (payload.session_id) {
   if (toolEvidence.proven) rememberOptimizerTools(state, toolEvidence);
   // Startup, resume, clear and compact all rebuild the context, so the block
   // the prompt hook said into the old one is due again (task-session.mjs).
-  contextStarted(state);
+  contextStarted(state, Date.now(), { disciplineServed: !deferDiscipline });
   saveState(payload.session_id, state, scope);
 }
 // MEASURE-ONLY FOLD (toolprune.mjs `measureOnly`). Claude Code's SessionStart
@@ -258,7 +260,7 @@ const blocks = [
     volatility: 0,
     // The output-discipline block comes with the prompt (UserPromptSubmit), where
     // the task is known and its own settings row decides (task-session.mjs).
-    text: policyText(true, toolEvidence.names, toolEvidence.proven, { deferDiscipline: true }),
+    text: policyText(true, toolEvidence.names, toolEvidence.proven, { deferDiscipline }),
   },
 ];
 // Short agent prompts: said only when a brief is approved, so only when true.

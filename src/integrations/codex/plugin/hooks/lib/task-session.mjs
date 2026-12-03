@@ -11,6 +11,9 @@
  *   category. Only settings applied per call move with it.
  */
 
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { loadState, saveState } from './policy.mjs';
 import { TaskCategory, afterToolCall } from './task-class.mjs';
 import { resolveTaskPrompt } from './task-context.mjs';
@@ -62,6 +65,7 @@ export function promptSubmitted({
   const inContext = servedAt > 0 && servedAt >= (Number(state.contextStartedAt) || 0);
   // `deliver` is false for a client whose prompt hook classifies but cannot add
   // text: SessionStart said the block there, so nothing is served or recorded.
+  if (deliver) markPromptHookSeen(client, env, now);
   if (deliver && settings.outputDiscipline && (!inContext || releasedAt >= servedAt)) {
     context = OUTPUT_DISCIPLINE;
     state.disciplineServedAt = gen;
@@ -101,9 +105,59 @@ export function inheritParentTask(state, sessionId, agentScope, parentScope) {
   if (parent && parent.category !== TaskCategory.UNKNOWN) state.taskClass = { ...parent, source: 'inherited' };
 }
 
-/** SessionStart: the context was (re)built, so prompt-time text is due again. */
-export function contextStarted(state, now = Date.now()) {
-  if (state) state.contextStartedAt = now;
+/**
+ * SessionStart: the context was (re)built, so prompt-time text is due again.
+ * `disciplineServed`: SessionStart said the discipline block itself, so a prompt
+ * hook that does run in this context must not say it a second time.
+ */
+export function contextStarted(state, now = Date.now(), { disciplineServed = false } = {}) {
+  if (!state) return;
+  state.contextStartedAt = now;
+  if (disciplineServed) state.disciplineServedAt = now;
+}
+
+/*
+ * WHETHER THIS CLIENT'S PROMPT HOOK IS KNOWN TO RUN. SessionStart may leave the
+ * output-discipline block to the prompt hook only if that hook exists: an install
+ * that registers no UserPromptSubmit (an older settings.json, a hand-written
+ * manifest) would otherwise never be told to keep output lean. Nothing at
+ * SessionStart can read which hooks the client registered, so the prompt hook
+ * records each delivery, and SessionStart defers only while that record is
+ * recent -- a hook removed later stops deferring within PROMPT_HOOK_FRESH_MS.
+ */
+const PROMPT_HOOK_FRESH_MS = 24 * 60 * 60 * 1000;
+const PROMPT_HOOK_REFRESH_MS = 60 * 60 * 1000;
+const promptHookFile = (env) =>
+  join(env.TOKEN_OPTIMIZER_STATE_DIR || join(tmpdir(), 'token-optimizer-hooks'), 'prompt-hooks-seen.json');
+
+function readPromptHooks(env) {
+  try {
+    const seen = JSON.parse(readFileSync(promptHookFile(env), 'utf8'));
+    return seen && typeof seen === 'object' && !Array.isArray(seen) ? seen : {};
+  } catch {
+    return {};
+  }
+}
+
+/** True when `client`'s prompt hook delivered text within the freshness window. */
+export function promptHookSeen(client, env = process.env, now = Date.now()) {
+  const at = Number(readPromptHooks(env)[client || 'claude-code']);
+  return Number.isFinite(at) && now - at >= 0 && now - at < PROMPT_HOOK_FRESH_MS;
+}
+
+function markPromptHookSeen(client, env, now) {
+  const name = client || 'claude-code';
+  const seen = readPromptHooks(env);
+  if (now - (Number(seen[name]) || 0) < PROMPT_HOOK_REFRESH_MS) return;
+  try {
+    const file = promptHookFile(env);
+    mkdirSync(join(file, '..'), { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify({ ...seen, [name]: now }));
+    renameSync(temp, file);
+  } catch {
+    // Unrecorded, SessionStart keeps saying the block itself: the safe side.
+  }
 }
 
 export { TaskCategory };
