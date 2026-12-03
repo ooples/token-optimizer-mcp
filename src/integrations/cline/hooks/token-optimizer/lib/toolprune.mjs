@@ -74,7 +74,7 @@ import { writeAtomically } from './policy.mjs';
 import { decide as decideHoldout, holdoutSettings, recordOutcome } from './injection-holdout.mjs';
 import { projectRootFor, unrootedRoot, wikiDir } from './wiki.mjs';
 import { canonicalPath } from './paths.mjs';
-import { ledgerPath, readTaskEvents, recordOutcomes } from './task-ledger.mjs';
+import { ledgerPath, readTaskEvents, recordOutcomes, withMeasureLock } from './task-ledger.mjs';
 
 export const TOOLPRUNE_MODES = Object.freeze(['auto', 'propose', 'off']);
 export const STORE_FILE = 'toolprune.json';
@@ -611,7 +611,12 @@ export function idleMs(transcriptDir, currentSession, { now = Date.now() } = {})
  * @param {string|null} args.currentSession the session that is running now
  * @returns {object} a summary, for status output and tests
  */
-export function runFold({
+export function runFold(args) {
+  if (!args.measureOnly) return foldOnce(args);
+  return withMeasureLock(args.env ?? process.env, () => foldOnce(args)) ?? { mode: 'measure', folded: 0, busy: true };
+}
+
+function foldOnce({
   dir,
   root,
   transcriptDir,
@@ -635,7 +640,6 @@ export function runFold({
   };
   let foldedNow = 0;
   let measured = null;
-  let listed = null;
   if (measureOnly) {
     try {
       const parsed = JSON.parse(readFileSync(storePath(dir, MEASURED_FILE), 'utf8'));
@@ -645,9 +649,7 @@ export function runFold({
     }
   }
   try {
-    const names = readdirSync(transcriptDir);
-    listed = new Set(names.filter((name) => name.endsWith('.jsonl')).map((name) => name.replace(/\.jsonl$/i, '')));
-    for (const name of names) {
+    for (const name of readdirSync(transcriptDir)) {
       if (!name.endsWith('.jsonl')) continue;
       const sessionId = name.replace(/\.jsonl$/i, '');
       if (sessionId === currentSession) continue;
@@ -661,7 +663,9 @@ export function runFold({
       if (measureOnly) {
         // Costs only, for sessions the ledger classified; the store is untouched.
         // Exact mtime: any newer write (even within the same second) is measured again.
-        if ((Number(measured.get(sessionId)) || 0) >= mtime || !ledgerKnows(sessionId)) continue;
+        // Keyed by transcript path: sessions launched from sibling directories
+        // of one repository share this store but not a transcript directory.
+        if ((Number(measured.get(path)) || 0) >= mtime || !ledgerKnows(sessionId)) continue;
         const usage = sessionUsage(path, { mentionCandidates: store.applied });
         // A failed read or a failed ledger append is not checkpointed, so the
         // next fold retries it; a parsed session with no prompts is.
@@ -670,7 +674,7 @@ export function runFold({
           if (!recordOutcomes(sessionId, usage.segments, env)) continue;
           foldedNow += 1;
         }
-        measured.set(sessionId, mtime);
+        measured.set(path, mtime);
         continue;
       }
       if (folded.has(sessionId) && folded.get(sessionId) >= mtime - 1000) continue;
@@ -692,9 +696,9 @@ export function runFold({
   }
 
   if (measureOnly) {
-    // Kept for every transcript still on disk, so an unchanged session is never
-    // measured twice; a deleted transcript is never listed again.
-    const kept = listed ? [...measured].filter(([sessionId]) => listed.has(sessionId)) : [...measured];
+    // Kept while its transcript is on disk, whichever directory it is in, so an
+    // unchanged session is never measured twice; a deleted one is never listed again.
+    const kept = [...measured].filter(([path]) => existsSync(path));
     try {
       mkdirSync(dir, { recursive: true });
       writeAtomically(storePath(dir, MEASURED_FILE), JSON.stringify(Object.fromEntries(kept)));

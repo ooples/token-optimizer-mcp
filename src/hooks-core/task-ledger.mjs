@@ -100,6 +100,42 @@ function rotateIfFull(path) {
 }
 
 /** Append one record. Best effort: telemetry must never cost a hook its answer. */
+/** A measure older than this is taken to have died, and its lock is reclaimed. */
+export const MEASURE_LOCK_STALE_MS = 10 * 60 * 1000;
+
+/**
+ * Runs one measure (read transcripts, append outcomes, write the checkpoint)
+ * while no other measure for this ledger runs; null when one does. Two
+ * overlapping measures of a growing transcript could otherwise append its
+ * newer cost and then its older one, and the report keeps the last row.
+ * The busy one skips: the next session start measures again.
+ */
+export function withMeasureLock(env, measure) {
+  const lock = `${ledgerPath(env)}.measure`;
+  const take = () => closeSync(openSync(lock, 'wx', 0o600));
+  try {
+    mkdirSync(home(env), { recursive: true, mode: 0o700 });
+    take();
+  } catch {
+    try {
+      if (Date.now() - statSync(lock).mtimeMs <= MEASURE_LOCK_STALE_MS) return null;
+      unlinkSync(lock);
+      take();
+    } catch {
+      return null;
+    }
+  }
+  try {
+    return measure();
+  } finally {
+    try {
+      unlinkSync(lock);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
 /** Appends one ledger row; false when it could not be written. */
 export function recordTaskEvent(event, env = process.env) {
   try {

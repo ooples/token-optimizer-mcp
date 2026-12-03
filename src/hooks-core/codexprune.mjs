@@ -57,7 +57,7 @@ import {
   takeNotice,
   toolpruneSettings,
 } from './toolprune.mjs';
-import { ledgerPath, readTaskEvents, recordOutcomes } from './task-ledger.mjs';
+import { ledgerPath, readTaskEvents, recordOutcomes, withMeasureLock } from './task-ledger.mjs';
 
 export const CODEX_STORE_FILE = 'codexprune.json';
 export const CONFIG_RELATIVE = '.codex/config.toml';
@@ -636,7 +636,11 @@ function ledgerSessions(env) {
 }
 
 /** Per-prompt costs of this project's classified Codex sessions, and nothing else. */
-export function runCodexMeasure({ dir, root, sessionsDir = join(codexHome(), 'sessions'), env = process.env, now = Date.now() }) {
+export function runCodexMeasure(args) {
+  return withMeasureLock(args.env ?? process.env, () => measureCodex(args)) ?? { mode: 'measure', folded: 0, busy: true };
+}
+
+function measureCodex({ dir, root, sessionsDir = join(codexHome(), 'sessions'), env = process.env, now = Date.now() }) {
   let measured;
   try {
     measured = new Map(Object.entries(JSON.parse(readFileSync(storePath(dir, CODEX_MEASURED_FILE), 'utf8')) || {}));
