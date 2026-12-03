@@ -508,6 +508,25 @@ describe('per-prompt costs for the task report (review on #610)', () => {
     ]);
   });
 
+  test('a repeated usage snapshot (rate-limit update) is not billed twice, but a second identical call is', () => {
+    const ctx = setup();
+    const counted = (minute, last, total) => ({
+      timestamp: at(minute), type: 'event_msg',
+      payload: { type: 'token_count', info: { last_token_usage: last, total_token_usage: total } },
+    });
+    const call = { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 };
+    const lines = [{ timestamp: at(0), type: 'session_meta', payload: { id: 'dup', cwd: ctx.root, cli_version: '0.169.0' } },
+      promptAt(1),
+      counted(2, call, { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 }),
+      counted(3, call, { input_tokens: 1000, cached_input_tokens: 800, output_tokens: 10 }),
+      counted(4, call, { input_tokens: 2000, cached_input_tokens: 1600, output_tokens: 20 })];
+    const path = join(ctx.sessions, '2026', '11', '07', 'rollout-2026-11-07T12-00-00-dup.jsonl');
+    writeFileSync(path, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`);
+    expect(codexSessionUsage(path).segments).toEqual([
+      { at: Date.parse(at(1)), costUnits: 2 * units(1000, 800, 10), outputTokens: 20 },
+    ]);
+  });
+
   test('classified Codex sessions get outcomes, by the rollout id, even with pruning off', async () => {
     const { recordClassified, readTaskEvents, ARM_CLASSIFIED } = await import('../../src/hooks-core/task-ledger.mjs');
     const ctx = setup();

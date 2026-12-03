@@ -257,6 +257,7 @@ export function codexSessionUsage(path, { maxBytes = MAX_FOLD_BYTES, mentionCand
   // its last call to the prompt open at the time. Codex counts cached input
   // inside input_tokens, so it is split out before costUnitsOf prices it.
   const segments = [];
+  let lastTotalKey = null;
   const typedSegments = [];
   const fallbackSegments = [];
   for (const line of text.split('\n')) {
@@ -291,6 +292,13 @@ export function codexSessionUsage(path, { maxBytes = MAX_FOLD_BYTES, mentionCand
     if (entry.type === 'event_msg' && payload.type === 'token_count') {
       const last = payload.info?.last_token_usage;
       const open = (typedSegments.length ? typedSegments : fallbackSegments).at(-1);
+      // Codex re-sends the stored usage snapshot with rate-limit updates. Only a
+      // token_count whose cumulative total advanced is a new call; two calls with
+      // identical per-call usage still differ in their cumulative totals.
+      const total = payload.info?.total_token_usage;
+      const totalKey = total ? [total.input_tokens, total.cached_input_tokens, total.output_tokens, total.reasoning_output_tokens].map((v) => Number(v) || 0).join(':') : null;
+      if (totalKey !== null && totalKey === lastTotalKey) continue;
+      if (totalKey !== null) lastTotalKey = totalKey;
       if (last && open) {
         const input = Number(last.input_tokens) || 0;
         const cached = Math.min(input, Number(last.cached_input_tokens) || 0);
@@ -640,10 +648,14 @@ export function runCodexMeasure({ dir, root, sessionsDir = join(codexHome(), 'se
   for (const { path, mtimeMs } of listRollouts(sessionsDir, { now })) {
     const meta = rolloutMeta(path);
     if (!meta || !belongsTo(meta.cwd, root)) continue;
-    if ((Number(measured.get(meta.id)) || 0) >= mtimeMs - 1000 || !ledgerKnows(meta.id)) continue;
+    // Exact mtime: any newer write (even within the same second) is measured again.
+    if ((Number(measured.get(meta.id)) || 0) >= mtimeMs || !ledgerKnows(meta.id)) continue;
     const usage = codexSessionUsage(path);
+    // A failed read is not checkpointed, so the next measure retries it; a parsed
+    // session with no prompts is.
+    if (!usage) continue;
     measured.set(meta.id, mtimeMs);
-    if (!usage || usage.prompts === 0) continue;
+    if (usage.prompts === 0) continue;
     recordOutcomes(meta.id, usage.segments, env);
     folded += 1;
   }

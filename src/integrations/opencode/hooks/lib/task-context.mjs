@@ -24,7 +24,10 @@ const NEXT_CHOICE = /^\s*(?:[,/&–-]\s*|(?:,\s*)?(?:and|or|then|through|to)\s+)
 // "2 tests fail after the merge; fix them" is a new request that starts with a count.
 const CHOICE_REPLY = /^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*)?(?:(?:please\s+)?(?:do|use|go with|choose|pick)\s+)?(?:option\s*#?\d{1,2}|#\d{1,2})|^(?:(?:yes|ok(?:ay)?|sure)\b[,\s]*|(?:please\s+)?(?:do|use|go with|choose|pick)\s+)\d{1,2}\b|^\d{1,2}(?:[,\s]+(?:please|thanks?|thank you))?[.!]?$/i;
 // Ends at a clause boundary, comma included: "Don't use mocks, rewrite x" keeps its request.
-const NEGATED_ACTION = /\b(?:don'?t|do not|never)\s+(?:do|continue|proceed|use|rewrite|reformat|translate|build|implement|write|fix)\b[^.!?;,\n]*?(?=\b(?:but|instead|then)\b|[.!?;,\n]|$)/gi;
+// A negated verb list ("don't rewrite, reformat, or translate this file") stays
+// negated through its comma- or or-joined verbs; any other comma ends the
+// negation, so "don't use mocks, rewrite the file" keeps the rewrite request.
+const NEGATED_ACTION = /\b(?:don'?t|do not|never)\s+(?:do|continue|proceed|use|rewrite|reformat|translate|build|implement|write|fix)\b(?:(?:\s*,\s*(?:(?:or|and|nor)\s+)?|\s+(?:or|and|nor)\s+)(?:do|continue|proceed|use|rewrite|reformat|translate|build|implement|write|fix)\b)*[^.!?;,\n]*?(?=\b(?:but|instead|then)\b|[.!?;,\n]|$)/gi;
 
 function textOf(content, tail = false) {
   const clip = (text) => tail ? text.slice(-MAX_TEXT) : text.slice(0, MAX_TEXT);

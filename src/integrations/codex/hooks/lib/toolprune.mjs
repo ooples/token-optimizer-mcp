@@ -658,10 +658,14 @@ export function runFold({
       }
       if (measureOnly) {
         // Costs only, for sessions the ledger classified; the store is untouched.
-        if ((Number(measured.get(sessionId)) || 0) >= mtime - 1000 || !ledgerKnows(sessionId)) continue;
+        // Exact mtime: any newer write (even within the same second) is measured again.
+        if ((Number(measured.get(sessionId)) || 0) >= mtime || !ledgerKnows(sessionId)) continue;
         const usage = sessionUsage(path, { mentionCandidates: store.applied });
+        // A failed read is not checkpointed, so the next fold retries it; a parsed
+        // session with no prompts is.
+        if (!usage) continue;
         measured.set(sessionId, mtime);
-        if (!usage || usage.prompts === 0) continue;
+        if (usage.prompts === 0) continue;
         recordOutcomes(sessionId, usage.segments, env);
         foldedNow += 1;
         continue;

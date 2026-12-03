@@ -102,6 +102,9 @@ describe('conversation-aware task resolution', () => {
     expect(resolve("Don't use mocks, rewrite the whole file utils.py in modern style", 'build', []).category).toBe('rewrite');
     expect(resolve("Rewrite the whole file utils.py, don't use mocks", 'build', []).category).toBe('rewrite');
     expect(resolve("don't rewrite it, just explain how the parser works", 'build', []).category).toBe('explain');
+    // A negated verb list stays negated past its commas.
+    expect(resolve("Don't rewrite, reformat, or translate this file.", 'build', []).category).toBe('unknown');
+    expect(resolve('never rewrite or reformat this file', 'build', []).category).toBe('unknown');
   });
 
   test('a completed action is not a new proposal', () => {
