@@ -90,7 +90,28 @@ describe('Codex semantic harvest lifecycle', () => {
     expect(nudge).not.toContain('Record what you work out');
   });
 
-  test('continues gpt-5.6-sol once to perform its own harvest', () => {
+  test('holds the harvest for the next turn instead of continuing this one', () => {
+    // #614's paid campaign: the continuation re-read the whole context on 26 of
+    // 38 Codex turns and made the product cost 1.41x no optimizer.
+    const file = join(workspace, 'decision.ts');
+    writeFileSync(file, 'export const selected = true;\n');
+    run(POST, editPayload('semantic-held', file));
+    const stop = {
+      hook_event_name: 'Stop',
+      session_id: 'semantic-held',
+      transcript_path: join(workspace, 'rollout.jsonl'),
+      cwd: workspace,
+      model: 'gpt-5.6-sol',
+      stop_hook_active: false,
+    };
+    expect(run(STOP, stop)).toEqual({});
+    const next = run(POST, editPayload('semantic-held', file));
+    expect(next.hookSpecificOutput.additionalContext).toMatch(/Semantic harvest for the previous turn/);
+    expect(next.hookSpecificOutput.additionalContext).toMatch(/active gpt-5\.6-sol model/i);
+  });
+
+  test('with TOKEN_OPTIMIZER_HARVEST_TURN=1, continues gpt-5.6-sol once to perform its own harvest', () => {
+    env.TOKEN_OPTIMIZER_HARVEST_TURN = '1';
     const file = join(workspace, 'decision.ts');
     writeFileSync(file, 'export const selected = true;\n');
     run(POST, editPayload('semantic-2', file));
