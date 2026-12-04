@@ -14,7 +14,7 @@
  */
 
 import { describe, expect, it } from '@jest/globals';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -108,6 +108,10 @@ function run(root: string, options: Record<string, unknown> = {}) {
 
 const status = (result: { rows: Row[] }) =>
   Object.fromEntries(result.rows.map((row) => [row.id, row.status]));
+
+/** A `pid:random` lock token whose process has already exited. */
+const deadToken = () =>
+  `${spawnSync(process.execPath, ['-e', '']).pid}:${Math.random()}`;
 
 describe('configure-clients', () => {
   it('configures nothing on a machine with no other client', () => {
@@ -908,7 +912,7 @@ describe('configure-clients', () => {
   it('takes over a lock its process left behind, and releases its own', () => {
     const root = home(['.factory']);
     const lock = join(root, '.token-optimizer', 'client-config.json.lock');
-    put(root, '.token-optimizer/client-config.json.lock', '');
+    put(root, '.token-optimizer/client-config.json.lock', deadToken());
     const old = new Date(Date.now() - 60 * 60_000);
     utimesSync(lock, old, old);
     expect(status(run(root, { only: ['droid'] }))).toEqual({
@@ -1245,43 +1249,78 @@ describe('configure-clients', () => {
   it('a stale lock another process already took over is left alone', () => {
     const root = home(['.token-optimizer']);
     const lock = join(root, '.token-optimizer', 'client-config.json.lock');
-    writeFileSync(lock, 'dead:1');
-    const old = new Date(Date.now() - 60 * 60_000);
-    utimesSync(lock, old, old);
-    // A faster process removed the stale lock and took its own...
-    writeFileSync(lock, 'live:2');
-    utimesSync(lock, old, old);
-    // ...so the slower one, which saw `dead:1`, must not remove it.
-    takeOverStaleLock(lock, 'dead:1');
-    expect(readFileSync(lock, 'utf8')).toBe('live:2');
-    takeOverStaleLock(lock, 'live:2');
+    const dead = deadToken();
+    writeFileSync(lock, dead);
+    // A faster process removed the abandoned lock and took its own...
+    const other = deadToken();
+    writeFileSync(lock, other);
+    // ...so the slower one, which saw the first token, must not remove it.
+    takeOverStaleLock(lock, dead);
+    expect(readFileSync(lock, 'utf8')).toBe(other);
+    takeOverStaleLock(lock, other);
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it('never takes over the lock of a holder that is still running, however old', async () => {
+    const root = home(['.token-optimizer']);
+    const lock = join(root, '.token-optimizer', 'client-config.json.lock');
+    // A live holder that has been at it for an hour (or was paused that long).
+    const holder = spawn(process.execPath, [
+      '-e',
+      'setTimeout(() => {}, 60000)',
+    ]);
+    try {
+      const token = `${holder.pid}:slow`;
+      writeFileSync(lock, token);
+      const old = new Date(Date.now() - 60 * 60_000);
+      utimesSync(lock, old, old);
+      takeOverStaleLock(lock, token);
+      expect(readFileSync(lock, 'utf8')).toBe(token);
+      // Nor one whose holder cannot be told: no token at all.
+      writeFileSync(lock, '');
+      utimesSync(lock, old, old);
+      takeOverStaleLock(lock, '');
+      expect(existsSync(lock)).toBe(true);
+    } finally {
+      holder.kill();
+      await new Promise((done) => holder.once('exit', done));
+    }
   });
 
   it('never removes a takeover file it does not hold, however old', () => {
     const root = home(['.token-optimizer']);
     const lock = join(root, '.token-optimizer', 'client-config.json.lock');
     const old = new Date(Date.now() - 60 * 60_000);
-    writeFileSync(lock, 'dead:1');
+    const dead = deadToken();
+    writeFileSync(lock, dead);
     utimesSync(lock, old, old);
     // Old by any measure -- yet possibly just taken by a process that found
     // the previous one abandoned. Deleting it would let two take over.
     writeFileSync(`${lock}.takeover`, '');
     utimesSync(`${lock}.takeover`, old, old);
-    takeOverStaleLock(lock, 'dead:1');
+    takeOverStaleLock(lock, dead);
     expect(existsSync(`${lock}.takeover`)).toBe(true);
-    expect(readFileSync(lock, 'utf8')).toBe('dead:1');
+    expect(readFileSync(lock, 'utf8')).toBe(dead);
   });
 
   it('keeps the hooks a kept, edited Kilo or OpenCode plugin still runs', () => {
     const root = home(['.config/kilo', '.config/opencode']);
     run(root, { only: ['kilo', 'opencode'] });
-    for (const plugin of [
-      '.config/kilo/plugin/token-optimizer.js',
-      '.config/opencode/plugins/token-optimizer.js',
-    ])
-      put(root, plugin, `${read(root, plugin)}\n// mine\n`);
+    // One edit appends a comment; the other respells every hook path as a
+    // single segment, so the word "hooks" no longer stands alone in quotes.
+    const kilo = '.config/kilo/plugin/token-optimizer.js';
+    put(root, kilo, `${read(root, kilo)}\n// mine\n`);
+    const opencode = '.config/opencode/plugins/token-optimizer.js';
+    put(
+      root,
+      opencode,
+      read(root, opencode).replace(
+        /'hooks',\s*'token-optimizer'/g,
+        "'hooks/token-optimizer'"
+      )
+    );
+    expect(read(root, opencode)).toContain("'hooks/token-optimizer'");
     const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
     const rows = unconfigureClients({
       home: root,
@@ -1301,9 +1340,7 @@ describe('configure-clients', () => {
   it('serializes processes that all find the same stale lock', () => {
     const root = home(['.factory', '.token-optimizer']);
     const lock = join(root, '.token-optimizer', 'client-config.json.lock');
-    writeFileSync(lock, 'dead:1');
-    const old = new Date(Date.now() - 60 * 60_000);
-    utimesSync(lock, old, old);
+    writeFileSync(lock, deadToken());
     const counter = join(root, 'counter');
     writeFileSync(counter, '0');
     const module = pathToFileURL(
