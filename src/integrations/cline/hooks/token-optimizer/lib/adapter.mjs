@@ -72,8 +72,10 @@ import {
   projectRootFor,
   unrootedRoot,
 } from './wiki.mjs';
-import { join, resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { CLIENT_HOOK_INSTALLS } from './capabilities.mjs';
 import { briefing } from './remedy.mjs';
 import { stableText, transcriptFor } from './cache.mjs';
 import { scoreRefreshes } from './keepwarm.mjs';
@@ -1375,10 +1377,36 @@ function payloadCwd(raw) {
   return (
     first(raw.workspacePaths) ||
     first(raw.workspaceRoots) ||
+    first(raw.workspace_roots) ||
     raw.workspacePath ||
     raw.cwd ||
     raw.working_directory ||
     process.cwd()
+  );
+}
+
+/** Project hook directories for clients the install registry leaves unnamed. */
+const PROJECT_HOOKS = Object.freeze({ qwen: '.qwen/hooks/token-optimizer' });
+
+/**
+ * Is a project-level copy of these hooks installed where this event happened,
+ * and is this process not that copy?
+ *
+ * The installer also registers user-level hooks, and Cursor, Copilot, Qwen,
+ * Windsurf and Cline run user and project hooks side by side. A project that
+ * already carries its own copy would otherwise get every hook twice: two
+ * routing decisions, two captures, two context injections. The project copy
+ * is the one the repository chose, so the user-level one steps aside.
+ */
+function shadowedByProject(clientName, raw) {
+  const install = CLIENT_HOOK_INSTALLS[clientName];
+  const relative =
+    install?.base === 'project' ? install.dir : PROJECT_HOOKS[clientName];
+  if (!relative || !raw || typeof raw !== 'object') return false;
+  const own = resolve(dirname(fileURLToPath(import.meta.url)));
+  const hooks = resolve(payloadCwd(raw), ...relative.split('/'));
+  return [join(hooks, 'lib'), join(hooks, 'token-optimizer', 'lib')].some(
+    (lib) => lib !== own && existsSync(join(lib, 'adapter.mjs'))
   );
 }
 
@@ -1436,6 +1464,7 @@ async function runHook(clientName, event, invocation) {
   if (event === 'post-tool-failure') {
     const input = await readPayloadResult({ timeoutMs: 1000 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw)) process.exit(0);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId = raw.session_id ?? raw.sessionId ?? 'default';
@@ -1470,6 +1499,7 @@ async function runHook(clientName, event, invocation) {
     // the Stop harvest rides the model call that is being made anyway.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw)) process.exit(0);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId =
@@ -1524,6 +1554,7 @@ async function runHook(clientName, event, invocation) {
     // must never be held up or rejected by the optimizer.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw)) process.exit(0);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId =
@@ -1563,6 +1594,7 @@ async function runHook(clientName, event, invocation) {
     // the host supplies one.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw)) process.exit(0);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const cwd = payloadCwd(raw);
@@ -1708,6 +1740,11 @@ async function runHook(clientName, event, invocation) {
 
   const input = await readPayloadResult();
   const raw = input.payload;
+  if (shadowedByProject(clientName, raw)) {
+    // Stop requires JSON on stdout even when it has nothing to add.
+    if (event === 'stop') emit({});
+    process.exit(0);
+  }
   if (!raw) {
     invocation.noteInput(input.status, input.bytes);
     // Stop requires JSON on stdout even when it has nothing to add.

@@ -9,9 +9,20 @@ import { fileURLToPath } from 'node:url';
  * graph delivery, structural capture, and metrics stay in the shared engine.
  */
 export const TokenOptimizerPlugin = async ({ directory }) => {
+  // Kilo loads the global plugin (~/.config/kilo/plugin) and a project's own
+  // copy side by side. When the project has one, the global plugin registers
+  // nothing, or every hook would run twice.
+  const self = fileURLToPath(import.meta.url);
+  const projectPlugin = join(
+    directory,
+    '.kilo',
+    'plugin',
+    'token-optimizer.js'
+  );
+  if (existsSync(projectPlugin) && projectPlugin !== self) return {};
   // A project's own hooks win, as its config does. Otherwise this is the
-  // global plugin (~/.config/kilo/plugin), whose hooks sit beside its
-  // directory: ~/.config/kilo/hooks/token-optimizer.
+  // global plugin, whose hooks sit beside its directory:
+  // ~/.config/kilo/hooks/token-optimizer.
   const project = join(directory, '.kilo', 'hooks', 'token-optimizer');
   const hooks = existsSync(project)
     ? project

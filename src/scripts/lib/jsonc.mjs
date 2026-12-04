@@ -25,12 +25,16 @@ export function stripJsonc(text) {
     } else if (c === '/' && text[i + 1] === '*') {
       const end = text.indexOf('*/', i + 2);
       i = end === -1 ? text.length : end + 2;
+    } else if (c === ',' && /[}\]]/.test(text[skip(text, i + 1)] ?? '')) {
+      // A trailing comma, decided here, outside strings: a regex over the
+      // whole output would also rewrite `",]"` inside a user's command string.
+      i += 1;
     } else {
       out += c;
       i += 1;
     }
   }
-  return out.replace(/,(\s*[}\]])/g, '$1');
+  return out;
 }
 
 /** Parses JSON or JSONC; an empty or whitespace-only file is an empty object. */

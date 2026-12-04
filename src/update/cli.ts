@@ -150,13 +150,28 @@ function reconfigureClients(): Promise<string> {
     'configure-clients.mjs'
   );
   return new Promise((resolve) => {
-    execFile(execPath, [script], { timeout: 120_000 }, (error, out, err) => {
-      resolve(
-        error
-          ? `Client configuration did not complete: ${String(err || error.message).trim()}`
-          : String(out).trim()
-      );
-    });
+    // Only clients that already carry our configuration: an upgrade refreshes
+    // what was installed and never configures a client nobody asked for.
+    execFile(
+      execPath,
+      [script, '--configured-only'],
+      { timeout: 120_000 },
+      (error, out, err) => {
+        // The per-client report is on stdout either way; on failure it names
+        // the client and the reason, which the exit status alone does not.
+        const report = String(out).trim();
+        resolve(
+          error
+            ? [
+                report,
+                `Client configuration did not complete: ${String(err || error.message).trim()}`,
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : report
+        );
+      }
+    );
   });
 }
 

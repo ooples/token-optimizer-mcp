@@ -156,8 +156,11 @@ export function clientSetups(context) {
   const copilotHome = env.COPILOT_HOME || join(home, '.copilot');
   const clineHome = env.CLINE_DIR || join(home, '.cline');
   const gemini = join(home, '.gemini');
+  // Under --check nothing is written, so Gemini's block is "there" when this
+  // same run plans to write it: otherwise the report would differ from a run.
   const geminiConfigured = () =>
-    (read(join(gemini, 'GEMINI.md')) ?? '').includes(GUIDANCE_BEGIN);
+    (read(join(gemini, 'GEMINI.md')) ?? '').includes(GUIDANCE_BEGIN) ||
+    (context.check && context.configured.has('gemini'));
 
   return [
     {
@@ -169,8 +172,19 @@ export function clientSetups(context) {
           ? 'the Codex plugin already supplies the server and hooks'
           : null,
       steps: () => {
-        const dest = join(home, '.codex', 'hooks');
+        // CODEX_HOME moves everything, the hook scripts included; the shipped
+        // commands name $HOME/.codex, which is the default.
+        const dest = join(codexHome, 'hooks');
         const source = 'src/integrations/codex/hooks';
+        const events = env.CODEX_HOME
+          ? mapStrings(
+              shippedJson(root, 'codex/hooks/hooks.json').hooks,
+              (text) =>
+                text
+                  .replaceAll('$HOME/.codex/', `${slash(codexHome)}/`)
+                  .replaceAll('$env:USERPROFILE\\.codex\\', `${codexHome}\\`)
+            )
+          : shippedJson(root, 'codex/hooks/hooks.json').hooks;
         return [
           {
             kind: 'toml-server',
@@ -188,7 +202,7 @@ export function clientSetups(context) {
           {
             kind: 'hook-events',
             file: join(codexHome, 'hooks.json'),
-            events: shippedJson(root, 'codex/hooks/hooks.json').hooks,
+            events,
             owns: ownedBy(dest, entryScripts(root, source)),
           },
         ];
@@ -236,6 +250,8 @@ export function clientSetups(context) {
               null,
               2
             )}\n`,
+            // Any version of this manifest runs our scripts from our directory.
+            ours: (text) => text.includes(`/hooks/${SERVER}/`),
           },
         ];
       },
@@ -538,6 +554,7 @@ export function clientSetups(context) {
             kind: 'file',
             file: join(base, 'plugin', `${SERVER}.js`),
             text: shipped(root, 'kilo/.kilo/plugin/token-optimizer.js'),
+            ours: (text) => text.includes('TokenOptimizerPlugin'),
           },
           { kind: 'hooks', client: 'kilo', dest: join(base, 'hooks', SERVER) },
         ];
@@ -690,7 +707,6 @@ function apply(step, context) {
     if (!check) commit(file, current, next);
     return [file];
   };
-
   switch (step.kind) {
     case 'json': {
       const current = read(step.file);
@@ -729,9 +745,12 @@ function apply(step, context) {
         ...Object.keys(step.events),
       ]);
       for (const event of events) {
-        const kept = (
-          Array.isArray(existing[event]) ? existing[event] : []
-        ).filter((entry) => !step.owns(entry));
+        // A setting that shares the object, such as `hooks.enabled`, is not
+        // an event list and is not ours to touch.
+        if (event in existing && !Array.isArray(existing[event])) continue;
+        const kept = (existing[event] ?? []).filter(
+          (entry) => !step.owns(entry)
+        );
         const merged = [...kept, ...(step.events[event] ?? [])];
         if (JSON.stringify(merged) === JSON.stringify(existing[event] ?? []))
           continue;
@@ -747,11 +766,22 @@ function apply(step, context) {
         mcp_servers: { [SERVER]: step.value },
       }).trim();
       const separator = !current ? '' : current.endsWith('\n') ? '\n' : '\n\n';
-      return write(
-        step.file,
-        current,
-        `${current ?? ''}${separator}${table}\n`
-      );
+      const next = `${current ?? ''}${separator}${table}\n`;
+      // An appended table is only valid when mcp_servers is not already an
+      // inline table or a value; a config Codex cannot load is worse than none.
+      let merged;
+      try {
+        merged = TOML.parse(next).mcp_servers?.[SERVER];
+      } catch {
+        merged = null;
+      }
+      if (JSON.stringify(merged) !== JSON.stringify(step.value)) {
+        context.notes.push(
+          `${step.file} declares mcp_servers in a form a table cannot extend; add [mcp_servers.${SERVER}] yourself`
+        );
+        return [];
+      }
+      return write(step.file, current, next);
     }
     case 'guidance': {
       const current = read(step.file);
@@ -850,9 +880,15 @@ function revert(step, context) {
     }
     return next;
   };
-  const removeIfOurs = (file, text) => {
+  const removeIfOurs = (file, text, ours = null) => {
     const current = read(file);
-    if (!contentMatches(current, text)) return [];
+    // This version's text, or -- for files that only we write, such as a hook
+    // wrapper or plugin -- an older version's, which still carries our name.
+    if (
+      !contentMatches(current, text) &&
+      !(current !== null && ours?.(current))
+    )
+      return [];
     if (applying) rmSync(file);
     return [file];
   };
@@ -920,7 +956,7 @@ function revert(step, context) {
       return write(step.file, current, removed);
     }
     case 'file':
-      return removeIfOurs(step.file, step.text);
+      return removeIfOurs(step.file, step.text, step.ours);
     case 'remove':
       return [];
     case 'yaml-servers': {
@@ -955,9 +991,13 @@ function revert(step, context) {
       const changed = new Set(
         result.pending.map((item) => item.destinationPath)
       );
-      const ours = result.files.filter(
-        (file) => existsSync(file) && !changed.has(file)
-      );
+      // A file in our hook layout is ours when it is this version's, or an
+      // older version's: every entry, wrapper and core file names us.
+      const ours = result.files.filter((file) => {
+        if (!existsSync(file)) return false;
+        if (!changed.has(file)) return true;
+        return /token.optimizer/i.test(readFileSync(file, 'utf8'));
+      });
       if (applying) {
         for (const file of ours) rmSync(file);
         // Directories this left empty, deepest first; never one still in use.
@@ -1014,6 +1054,44 @@ export function unconfigureClients({
   return rows;
 }
 
+/** Does any file of this client already hold something of ours? */
+function configuredAlready(client, context) {
+  return client.steps().some((step) => {
+    const text = step.file ? read(step.file) : null;
+    switch (step.kind) {
+      case 'json': {
+        let node = text === null ? undefined : parseJsonc(text);
+        for (const key of step.path) node = node?.[key];
+        return node !== undefined;
+      }
+      case 'toml-server':
+        return (
+          text !== null &&
+          /\[\s*mcp_servers\s*\.\s*"?token-optimizer"?\s*\]/.test(text)
+        );
+      case 'guidance':
+        return (text ?? '').includes(GUIDANCE_BEGIN);
+      case 'file':
+        return text !== null;
+      case 'hook-events': {
+        const hooks = text === null ? {} : (parseJsonc(text).hooks ?? {});
+        return Object.values(hooks).some(
+          (entries) => Array.isArray(entries) && entries.some(step.owns)
+        );
+      }
+      case 'yaml-servers':
+        return (text ?? '').includes(SERVER);
+      case 'hooks':
+        // Our composed core, not merely a directory the user may share.
+        return [join(step.dest, 'lib'), join(step.dest, SERVER, 'lib')].some(
+          (lib) => existsSync(join(lib, 'adapter.mjs'))
+        );
+      default:
+        return false;
+    }
+  });
+}
+
 /**
  * Configures every installed client (or the ones in `only`), returning one row
  * per client: what changed, why it was skipped, or what failed. One client's
@@ -1026,12 +1104,24 @@ export function configureClients({
   platform = process.platform,
   only = null,
   check = false,
+  existing = false,
 } = {}) {
-  const context = { root, home, env, platform, check, notes: [] };
+  const context = {
+    root,
+    home,
+    env,
+    platform,
+    check,
+    notes: [],
+    configured: new Set(),
+  };
   const rows = [];
   for (const client of clientSetups(context)) {
     if (only && !only.includes(client.id)) continue;
     if (!client.detect()) continue;
+    // `existing` is the update path: refresh what a person installed, and add
+    // nothing to a client they never configured or have since unconfigured.
+    if (existing && !configuredAlready(client, context)) continue;
     const reason = client.skip?.() ?? null;
     if (reason) {
       rows.push({
@@ -1044,6 +1134,7 @@ export function configureClients({
     }
     try {
       const changed = client.steps().flatMap((step) => apply(step, context));
+      context.configured.add(client.id);
       rows.push({
         id: client.id,
         name: client.name,
@@ -1110,6 +1201,13 @@ if (isMainModule(import.meta.url)) {
   const argv = process.argv.slice(2);
   const at = argv.indexOf('--clients');
   const check = argv.includes('--check');
+  const existing = argv.includes('--configured-only');
+  if (at !== -1 && !argv[at + 1]) {
+    console.error(
+      'usage: token-optimizer-configure-clients [--check] [--configured-only] [--clients <id,...>]'
+    );
+    process.exit(2);
+  }
   const { enabled, only } = selection();
   const chosen =
     at === -1 ? only : argv[at + 1].split(',').map((s) => s.trim());
@@ -1119,7 +1217,7 @@ if (isMainModule(import.meta.url)) {
     );
     process.exit(0);
   }
-  const result = configureClients({ only: chosen, check });
+  const result = configureClients({ only: chosen, check, existing });
   for (const line of describe(result, { check })) console.log(line);
   const failed = result.rows.some((row) => row.status === 'failed');
   const pending =

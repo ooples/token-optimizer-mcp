@@ -31,6 +31,7 @@ import {
   unconfigureClients,
 } from '../../src/scripts/configure-clients.mjs';
 import { parseJsonc, setJsoncMember } from '../../src/scripts/lib/jsonc.mjs';
+import { installClientHooks } from '../../src/scripts/install-client-hooks.mjs';
 import { mergeGuidance } from '../../src/scripts/lib/managed-block.mjs';
 
 type Row = { id: string; status: string; changed?: string[]; reason?: string };
@@ -262,6 +263,25 @@ describe('configure-clients', () => {
     });
     expect(result.status).toBe(0);
     expect(result.stdout).toMatch(/token/i);
+
+    // A project that carries its own copy runs that one; the user-level hook
+    // steps aside rather than doubling every decision and injection.
+    const project = join(root, 'repo');
+    installClientHooks({ client: 'cursor', cwd: project });
+    expect(
+      existsSync(join(project, '.cursor/hooks/token-optimizer/lib/adapter.mjs'))
+    ).toBe(true);
+    const shadowed = spawnSync(process.execPath, [script as string], {
+      input: JSON.stringify({
+        hook_event_name: 'sessionStart',
+        session_id: 's2',
+        workspace_roots: [project],
+      }),
+      encoding: 'utf8',
+      env: { ...process.env, TOKEN_OPTIMIZER_STATE_DIR: join(root, '.state') },
+    });
+    expect(shadowed.status).toBe(0);
+    expect(shadowed.stdout).toBe('');
   });
 
   it('uninstall gives back the files it started from, and keeps what the user changed', () => {
@@ -325,6 +345,68 @@ describe('configure-clients', () => {
     );
   });
 
+  it('leaves a non-list setting under hooks alone', () => {
+    const root = home(['.qwen']);
+    put(root, '.qwen/settings.json', '{\n  "hooks": { "enabled": true }\n}\n');
+    run(root);
+    const hooks = parseJsonc(read(root, '.qwen/settings.json')).hooks;
+    expect(hooks.enabled).toBe(true);
+    expect(Array.isArray(hooks.PreToolUse)).toBe(true);
+  });
+
+  it('refuses to append a table to an inline mcp_servers, which would break Codex', () => {
+    const root = home(['.codex']);
+    const inline = 'mcp_servers = { other = { command = "x" } }\n';
+    put(root, '.codex/config.toml', inline);
+    const result = run(root);
+    expect(read(root, '.codex/config.toml')).toBe(inline);
+    expect(result.notes.join('\n')).toContain(
+      'add [mcp_servers.token-optimizer] yourself'
+    );
+  });
+
+  it('on update, refreshes only clients that already carry our configuration', () => {
+    const root = home(['.cursor', '.factory']);
+    put(
+      root,
+      '.factory/mcp.json',
+      '{\n  "mcpServers": { "token-optimizer": { "command": "old" } }\n}\n'
+    );
+    const result = run(root, { existing: true });
+    expect(status(result)).toEqual({ droid: 'configured' });
+    expect(existsSync(join(root, '.cursor/mcp.json'))).toBe(false);
+    expect(
+      parseJsonc(read(root, '.factory/mcp.json')).mcpServers['token-optimizer']
+        .command
+    ).toBe('npx');
+  });
+
+  it('removes an older version of its own hook files on uninstall', () => {
+    const root = home(['.config/kilo', '.cline']);
+    run(root);
+    const plugin = '.config/kilo/plugin/token-optimizer.js';
+    const wrapper = '.cline/hooks/PreToolUse';
+    put(root, plugin, `${read(root, plugin)}\n// an older release\n`);
+    put(root, wrapper, `${read(root, wrapper)}\n# an older release\n`);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, plugin))).toBe(false);
+    expect(existsSync(join(root, wrapper))).toBe(false);
+  });
+
+  it('reports under --check exactly what a run writes for Gemini and Antigravity', () => {
+    const root = home(['.gemini/config']);
+    put(root, '.gemini/settings.json', '{}\n');
+    const planned = run(root, { check: true }).rows.flatMap(
+      (row) => row.changed ?? []
+    );
+    expect(
+      planned.some((file) =>
+        /config[\\/]rules[\\/]token-optimizer\.md$/.test(file)
+      )
+    ).toBe(false);
+  });
+
   it('reads TOKEN_OPTIMIZER_CONFIGURE_CLIENTS as all, none, or a list', () => {
     expect(selection({})).toEqual({ enabled: true, only: null });
     expect(selection({ TOKEN_OPTIMIZER_CONFIGURE_CLIENTS: 'off' })).toEqual({
@@ -341,6 +423,16 @@ describe('configure-clients', () => {
 });
 
 describe('jsonc editing', () => {
+  it('drops trailing commas without touching the same characters inside strings', () => {
+    expect(
+      parseJsonc('{"a": "jq \'[.a,]\'", "b": [1, /* c */ ], "c": ", }",}')
+    ).toEqual({
+      a: "jq '[.a,]'",
+      b: [1],
+      c: ', }',
+    });
+  });
+
   it('sets one member and leaves every other byte alone', () => {
     const text =
       '{\n  // keep me\n  "a": 1, /* and me */\n  "b": { "c": 2 },\n}\n';
