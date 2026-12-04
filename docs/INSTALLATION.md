@@ -369,21 +369,17 @@ opencode mcp list
 
 The output shows configured servers and their connection status.
 
-#### 3. Add optimization guidance and the local plugin
-
-Copy [`src/integrations/AGENTS.md`](../src/integrations/AGENTS.md) to the project as `AGENTS.md`; the `instructions` entry above loads it. Then copy the ready-made local plugin:
+#### 3. Install the plugin, its hooks, and the guidance
 
 ```bash
-mkdir -p .opencode/plugins
-cp src/integrations/opencode/.opencode/plugins/token-optimizer.js .opencode/plugins/
+npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client opencode
 ```
 
-```powershell
-New-Item -ItemType Directory -Force .opencode/plugins | Out-Null
-Copy-Item src/integrations/opencode/.opencode/plugins/token-optimizer.js .opencode/plugins/
-```
+One command writes the three files OpenCode needs: the hooks to `.opencode/hooks/token-optimizer`, the plugin that runs them to `.opencode/plugins/token-optimizer.js`, and the guidance from [`src/integrations/AGENTS.md`](../src/integrations/AGENTS.md) to `AGENTS.md`, which is the file the `instructions` entry above loads. Locations are derived from the directory you run it in, and re-running updates them in place.
 
-On OpenCode 1.3.3 or earlier (check `opencode --version`), copy `src/integrations/opencode/legacy/.opencode/plugins/token-optimizer.js` to the same place instead. Those releases call every export of a plugin file as a plugin function, so they cannot load the current file, whose default export is the object OpenCode 2.x requires. Both files have the same name, so copying one replaces the other.
+Guidance is written inside `<!-- >>> token-optimizer managed guidance >>> -->` markers, so a project `AGENTS.md` you wrote yourself keeps its content: the block is appended if absent and replaced if present. `--dest` overrides only the hooks directory; when that directory is not shaped like `<root>/.opencode/hooks/token-optimizer` the plugin and guidance cannot be placed, and the command says so rather than writing files outside the directory you named -- because a hooks directory without its plugin is a folder of files that never run.
+
+On OpenCode 1.3.3 or earlier (check `opencode --version`), copy `src/integrations/opencode/legacy/.opencode/plugins/token-optimizer.js` over `.opencode/plugins/token-optimizer.js` afterwards. Those releases call every export of a plugin file as a plugin function, so they cannot load the current file, whose default export is the object OpenCode 2.x requires. Both files have the same name, so copying one replaces the other.
 
 The plugin preserves Token Optimizer usage state in OpenCode's compaction prompt. Under `TOKEN_OPTIMIZER_MODE=enforce` its `tool.execute.before` hook rejects full-file reads over 25 KB and steers the agent to `smart_read`; the default `assist` lets them through. Small and partial reads always pass normally, and `TOKEN_OPTIMIZER_MODE=advise` gives non-blocking guidance. Restart OpenCode after adding the plugin. See the official [OpenCode MCP guide](https://opencode.ai/docs/mcp-servers/) and [plugin hook guide](https://opencode.ai/docs/plugins/).
 
