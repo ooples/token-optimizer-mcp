@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -45,10 +46,18 @@ const createInvoke = (directory) => {
     'hooks',
     'token-optimizer'
   );
-  const script = (entry) => {
-    const local = join(hooks, `${entry}.mjs`);
-    return existsSync(local) ? local : join(beside, `${entry}.mjs`);
-  };
+  // A project plugin, which the global one defers to, still falls back to the
+  // user-level hooks for an entry the project lacks.
+  const user = join(
+    process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
+    'opencode',
+    'hooks',
+    'token-optimizer'
+  );
+  const script = (entry) =>
+    [hooks, beside, user]
+      .map((dir) => join(dir, `${entry}.mjs`))
+      .find((file) => existsSync(file)) ?? join(user, `${entry}.mjs`);
   return (entry, payload) => {
     try {
       const result = spawnSync(HOOK_RUNTIME, [script(entry)], {

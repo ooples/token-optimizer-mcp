@@ -440,12 +440,9 @@ export function installClientHooks({
     // Saved over since it was planned (an editor, another install): the
     // approval was for other bytes, so the file is left as it now is.
     if (item.expected !== undefined) {
-      const now = readIfExists(item.destinationPath);
-      if (
-        now === null
-          ? item.expected !== null
-          : !contentMatches(now, item.expected)
-      ) {
+      // Exact bytes, and missing stays distinct from any content: a file
+      // created meanwhile, or a line-ending-only edit, is still a change.
+      if (readIfExists(item.destinationPath) !== item.expected) {
         kept.push(item.destinationPath);
         continue;
       }

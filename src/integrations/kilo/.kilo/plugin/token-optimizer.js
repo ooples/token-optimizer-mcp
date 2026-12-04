@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -24,12 +25,21 @@ export const TokenOptimizerPlugin = async ({ directory }) => {
   // lacks comes from the global plugin's hooks beside its directory
   // (~/.config/kilo/hooks/token-optimizer), so a partial project copy never
   // leaves a call with no policy at all.
+  // The project plugin, which the global one defers to, still falls back to
+  // the user-level hooks (~/.config/kilo/hooks/token-optimizer) for an entry
+  // the project lacks -- otherwise its presence would switch that policy off.
   const project = join(directory, '.kilo', 'hooks', 'token-optimizer');
-  const global = join(dirname(self), '..', 'hooks', 'token-optimizer');
-  const script = (entry) => {
-    const local = join(project, `${entry}.mjs`);
-    return existsSync(local) ? local : join(global, `${entry}.mjs`);
-  };
+  const beside = join(dirname(self), '..', 'hooks', 'token-optimizer');
+  const user = join(
+    process.env.XDG_CONFIG_HOME || join(homedir(), '.config'),
+    'kilo',
+    'hooks',
+    'token-optimizer'
+  );
+  const script = (entry) =>
+    [project, beside, user]
+      .map((dir) => join(dir, `${entry}.mjs`))
+      .find((file) => existsSync(file)) ?? join(user, `${entry}.mjs`);
   const pending = new Map();
 
   const invoke = (entry, payload) => {

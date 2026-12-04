@@ -35,6 +35,7 @@ import {
   configureClients,
   describe as describeRows,
   selection,
+  takeOverStaleLock,
   unconfigureClients,
 } from '../../src/scripts/configure-clients.mjs';
 import {
@@ -218,6 +219,77 @@ describe('configure-clients', () => {
 
     put(project, '.opencode/plugins/token-optimizer.js', '// project copy\n');
     expect(await TokenOptimizerPlugin({ directory: project })).toEqual({});
+  });
+
+  it('a project plugin with a partial hook copy still runs the user-level entry it lacks', async () => {
+    const root = home(['.config/kilo', '.config/opencode']);
+    run(root, { only: ['kilo', 'opencode'] });
+    const saved = process.env.XDG_CONFIG_HOME;
+    process.env.XDG_CONFIG_HOME = join(root, '.config');
+    try {
+      for (const [client, plugin, hooks] of [
+        ['kilo', 'kilo/plugin', '.kilo/hooks'],
+        ['opencode', 'opencode/plugins', '.opencode/hooks'],
+      ]) {
+        const project = join(root, `repo-${client}`);
+        const global = join(root, '.config', plugin, 'token-optimizer.js');
+        const local = join(
+          project,
+          client === 'kilo' ? '.kilo/plugin' : '.opencode/plugins',
+          'token-optimizer.js'
+        );
+        put(
+          project,
+          local.slice(project.length + 1),
+          readFileSync(global, 'utf8')
+        );
+        // The project carries only pre-tool; session-start is the user's.
+        put(project, `${hooks}/token-optimizer/pre-tool.mjs`, '');
+        const globalHooks = await (
+          await import(pathToFileURL(global).href)
+        ).TokenOptimizerPlugin({ directory: project });
+        expect(globalHooks).toEqual({});
+        const projectHooks = await (
+          await import(pathToFileURL(local).href)
+        ).TokenOptimizerPlugin({ directory: project });
+        const output = { system: [] as string[] };
+        await projectHooks['experimental.chat.system.transform']({}, output);
+        expect(output.system.join('\n')).toMatch(/token/i);
+      }
+    } finally {
+      if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+      else process.env.XDG_CONFIG_HOME = saved;
+    }
+  });
+
+  it('a user hook that only names our script outside its command stays the user’s', () => {
+    const root = home(['.gemini']);
+    const mine = {
+      matcher: 'write_file',
+      hooks: [
+        {
+          type: 'command',
+          command: 'node ./mine.mjs',
+          description: 'like token-optimizer/hooks/post-tool.mjs',
+        },
+      ],
+    };
+    put(
+      root,
+      '.gemini/settings.json',
+      `${JSON.stringify({ hooks: { AfterTool: [mine] } }, null, 2)}\n`
+    );
+    run(root, { only: ['gemini'] });
+    const after = parseJsonc(read(root, '.gemini/settings.json')).hooks
+      .AfterTool;
+    // Not taken for ours: setup adds its own entry beside it.
+    expect(after).toHaveLength(2);
+    expect(after[0]).toEqual(mine);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(
+      parseJsonc(read(root, '.gemini/settings.json')).hooks.AfterTool
+    ).toEqual([mine]);
   });
 
   it('keeps the comments, settings and hooks the user wrote', () => {
@@ -794,6 +866,10 @@ describe('configure-clients', () => {
     run(root, { only: ['cline'] });
     const wrapper = join(root, '.cline/hooks/PreToolUse');
     chmodSync(wrapper, 0o644);
+    // --check reports the permission-only change, and makes none.
+    const planned = run(root, { only: ['cline'], check: true });
+    expect(status(planned)).toEqual({ cline: 'configured' });
+    expect(statSync(wrapper).mode & 0o111).toBe(0);
     expect(status(run(root, { only: ['cline'] }))).toEqual({
       cline: 'configured',
     });
@@ -850,6 +926,85 @@ describe('configure-clients', () => {
     );
     const claims = Object.keys(record.clients.droid?.owned ?? {});
     expect(claims.some((id) => id.startsWith('json:'))).toBe(false);
+  });
+
+  it('rolls back a claim it had already published when the write then fails', () => {
+    const root = home(['.factory']);
+    // The profile writer refuses a file whose lock exists: the claim is saved
+    // first, then the write fails.
+    put(root, '.factory/mcp.json.token-optimizer.lock', '');
+    expect(status(run(root, { only: ['droid'] }))).toEqual({ droid: 'failed' });
+    expect(existsSync(join(root, '.factory/mcp.json'))).toBe(false);
+    const record = JSON.parse(
+      read(root, '.token-optimizer/client-config.json')
+    );
+    const claims = Object.keys(record.clients.droid?.owned ?? {});
+    expect(claims.some((id) => id.includes('.factory/mcp.json'))).toBe(false);
+  });
+
+  it('fails a client whose final record save fails, and a rerun recovers it', () => {
+    const root = home(['.factory']);
+    const save = (
+      at: string,
+      record: { clients: Record<string, { active: boolean }> }
+    ) => {
+      if (record.clients.droid?.active) throw new Error('disk full');
+      const file = join(at, '.token-optimizer', 'client-config.json');
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify(record));
+    };
+    const failed = run(root, { only: ['droid'], save });
+    expect(status(failed)).toEqual({ droid: 'failed' });
+    const record = JSON.parse(
+      read(root, '.token-optimizer/client-config.json')
+    );
+    // Not active, but every write it made is claimed.
+    expect(record.clients.droid.active).toBe(false);
+    expect(
+      Object.keys(record.clients.droid.owned).some((id) =>
+        id.includes('.factory/mcp.json')
+      )
+    ).toBe(true);
+    expect(status(run(root, { only: ['droid'] }))).toEqual({
+      droid: 'current',
+    });
+    expect(
+      JSON.parse(read(root, '.token-optimizer/client-config.json')).clients
+        .droid.active
+    ).toBe(true);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, '.factory/mcp.json'))).toBe(false);
+  });
+
+  it('never writes over a file created, or re-saved with other line endings, after planning', () => {
+    const root = home(['.cursor']);
+    run(root, { only: ['cursor'] });
+    const dest = join(root, '.cursor/hooks/token-optimizer');
+    const lib = join(dest, 'lib');
+    const created = join(dest, 'post-tool.mjs');
+    const crlf = join(dest, 'pre-tool.mjs');
+    rmSync(created);
+    const older = '// ours, older\n';
+    writeFileSync(crlf, older);
+    // An outdated lib file, so the installer asks about it after the entries.
+    writeFileSync(join(lib, 'adapter.mjs'), older);
+    const result = installClientHooks({
+      client: 'cursor',
+      destination: dest,
+      // While asked about a lib file, two saves happen: the missing file is
+      // created holding exactly "null", and the other is re-saved with CRLF.
+      mayReplace: (file: string) => {
+        if (file.startsWith(lib) && !existsSync(created)) {
+          writeFileSync(created, 'null');
+          writeFileSync(crlf, older.replace(/\n/g, '\r\n'));
+        }
+        return true;
+      },
+    });
+    expect(readFileSync(created, 'utf8')).toBe('null');
+    expect(readFileSync(crlf, 'utf8')).toBe('// ours, older\r\n');
+    expect(result.kept).toEqual(expect.arrayContaining([created, crlf]));
   });
 
   it('never overwrites a hook file saved over after it was planned', () => {
@@ -954,6 +1109,164 @@ describe('configure-clients', () => {
         /config[\\/]rules[\\/]token-optimizer\.md$/.test(file)
       )
     ).toBe(false);
+  });
+
+  it('does not claim an identical MCP entry it finds while the client has a record', () => {
+    const root = home(['.factory']);
+    run(root, { only: ['droid'] });
+    const file = join(root, '.token-optimizer', 'client-config.json');
+    const record = JSON.parse(readFileSync(file, 'utf8'));
+    const owned = record.clients.droid.owned as Record<string, string>;
+    for (const id of Object.keys(owned))
+      if (id.startsWith('json:')) delete owned[id];
+    writeFileSync(file, JSON.stringify(record));
+    const mine = read(root, '.factory/mcp.json');
+    // Setup finds the user's identical entry; the record keeps the client.
+    run(root, { only: ['droid'] });
+    const again = JSON.parse(readFileSync(file, 'utf8'));
+    expect(
+      Object.keys(again.clients.droid.owned).some((id) =>
+        id.startsWith('json:')
+      )
+    ).toBe(false);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(read(root, '.factory/mcp.json')).toBe(mine);
+  });
+
+  it('drops the claim on an entry the user edited to the value now shipped', () => {
+    const root = home(['.factory']);
+    run(root, { only: ['droid'] });
+    const mine = read(root, '.factory/mcp.json');
+    // Recorded as an older release wrote it; the file now holds what the
+    // user changed it to, which happens to equal today's value.
+    recordAs(root, '.factory/mcp.json#', { command: 'old' });
+    run(root, { only: ['droid'] });
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(read(root, '.factory/mcp.json')).toBe(mine);
+  });
+
+  it('uninstalls the Kilo and OpenCode rule, plugin and hooks from the root setup used', () => {
+    const root = home(['.config/kilo', '.config/opencode']);
+    run(root, { only: ['kilo', 'opencode'] });
+    const written = [
+      '.config/kilo/rules/token-optimizer.md',
+      '.config/kilo/plugin/token-optimizer.js',
+      '.config/kilo/hooks/token-optimizer/pre-tool.mjs',
+      '.config/opencode/plugins/token-optimizer.js',
+      '.config/opencode/hooks/token-optimizer/pre-tool.mjs',
+      '.config/opencode/AGENTS.md',
+    ];
+    for (const file of written) expect(existsSync(join(root, file))).toBe(true);
+    // An edited plugin is the user's: still kept from the old root.
+    const edited = '.config/kilo/plugin/token-optimizer.js';
+    put(root, edited, `${read(root, edited)}\n// mine\n`);
+    const moved = { PATH: '', XDG_CONFIG_HOME: join(root, 'elsewhere') };
+    unconfigureClients({
+      home: root,
+      env: moved,
+      platform: 'linux',
+      apply: true,
+    });
+    for (const file of written.filter((each) => each !== edited))
+      expect(existsSync(join(root, file))).toBe(false);
+    expect(read(root, edited)).toContain('// mine');
+    expect(existsSync(join(root, '.config/kilo/hooks/token-optimizer'))).toBe(
+      false
+    );
+  });
+
+  it('keeps the claim of a hook script it could not remove, for a retry', () => {
+    // Needs a directory whose entries cannot be removed: POSIX, not as root.
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    const root = home(['.cursor']);
+    run(root, { only: ['cursor'] });
+    const dest = join(root, '.cursor/hooks/token-optimizer');
+    chmodSync(dest, 0o555);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    let rows;
+    try {
+      rows = unconfigureClients({
+        home: root,
+        env,
+        platform: 'linux',
+        apply: true,
+      });
+    } finally {
+      chmodSync(dest, 0o755);
+    }
+    expect(rows.some((row: { failed?: boolean }) => row.failed)).toBe(true);
+    const record = JSON.parse(
+      read(root, '.token-optimizer/client-config.json')
+    );
+    expect(
+      Object.keys(record.clients.cursor.owned).some((id) =>
+        id.startsWith('hookfile:')
+      )
+    ).toBe(true);
+    // Once removable, uninstall finishes the job.
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(dest, 'pre-tool.mjs'))).toBe(false);
+  });
+
+  it('a stale lock another process already took over is left alone', () => {
+    const root = home(['.token-optimizer']);
+    const lock = join(root, '.token-optimizer', 'client-config.json.lock');
+    writeFileSync(lock, 'dead:1');
+    const old = new Date(Date.now() - 60 * 60_000);
+    utimesSync(lock, old, old);
+    // A faster process removed the stale lock and took its own...
+    writeFileSync(lock, 'live:2');
+    utimesSync(lock, old, old);
+    // ...so the slower one, which saw `dead:1`, must not remove it.
+    takeOverStaleLock(lock, 'dead:1');
+    expect(readFileSync(lock, 'utf8')).toBe('live:2');
+    takeOverStaleLock(lock, 'live:2');
+    expect(existsSync(lock)).toBe(false);
+    expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it('serializes processes that all find the same stale lock', () => {
+    const root = home(['.factory', '.token-optimizer']);
+    const lock = join(root, '.token-optimizer', 'client-config.json.lock');
+    writeFileSync(lock, 'dead:1');
+    const old = new Date(Date.now() - 60 * 60_000);
+    utimesSync(lock, old, old);
+    const counter = join(root, 'counter');
+    writeFileSync(counter, '0');
+    const module = pathToFileURL(
+      join(process.cwd(), 'src/scripts/configure-clients.mjs')
+    ).href;
+    const worker = join(root, 'worker.mjs');
+    // Each holds the lock across a read, a pause and a write of a counter: two
+    // holders at once would lose an increment.
+    writeFileSync(
+      worker,
+      [
+        `import { readFileSync, writeFileSync } from 'node:fs';`,
+        `import { withRecordLockForTests } from ${JSON.stringify(module)};`,
+        `const [, , home, counter] = process.argv;`,
+        `withRecordLockForTests(home, () => {`,
+        `  const n = Number(readFileSync(counter, 'utf8'));`,
+        `  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);`,
+        `  writeFileSync(counter, String(n + 1));`,
+        `});`,
+      ].join('\n')
+    );
+    const script = [
+      `const { spawn } = require('node:child_process');`,
+      `const runs = Array.from({ length: 6 }, () => new Promise((done) =>`,
+      `  spawn(process.execPath, ${JSON.stringify([worker, root, counter])}, { stdio: 'inherit' }).on('exit', done)));`,
+      `Promise.all(runs).then((codes) => process.exit(codes.some(Boolean) ? 1 : 0));`,
+    ].join('\n');
+    const result = spawnSync(process.execPath, ['-e', script], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status).toBe(0);
+    expect(readFileSync(counter, 'utf8')).toBe('6');
+    expect(existsSync(lock)).toBe(false);
   });
 
   it('reads TOKEN_OPTIMIZER_CONFIGURE_CLIENTS as all, none, or a list', () => {

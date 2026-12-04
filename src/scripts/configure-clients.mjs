@@ -30,7 +30,7 @@
  * not consent to edit other applications' configuration (#449).
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -43,6 +43,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,22 +113,32 @@ function entryScripts(root, source) {
  * the directory's last two segments, so an entry an older version wrote is
  * still recognised and replaced rather than left to run twice. A path that
  * merely contains ours (`post-tool.mjs.backup`, `my-token-optimizer/...`) is
- * the user's.
+ * the user's, and so is one that only MENTIONS it outside what is run -- a
+ * `description` naming our script does not make the user's command ours.
  */
+const COMMAND_FIELDS = new Set(['command', 'bash', 'powershell']);
+
 function ownedBy(directory, scripts) {
   const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tail = slash(directory).split('/').filter(Boolean).slice(-2).join('/');
   const pattern = new RegExp(
     `(?:^|[\\s"'/=])${escape(tail)}/(?:${scripts.map(escape).join('|')})(?=$|[\\s"'])`
   );
-  const strings = (value) =>
-    typeof value === 'string'
-      ? [value]
+  /** The strings an entry executes: its command fields, at any depth. */
+  const commands = (value) =>
+    Array.isArray(value)
+      ? value.flatMap(commands)
       : value && typeof value === 'object'
-        ? Object.values(value).flatMap(strings)
+        ? Object.entries(value).flatMap(([field, inner]) =>
+            typeof inner === 'string'
+              ? COMMAND_FIELDS.has(field)
+                ? [inner]
+                : []
+              : commands(inner)
+          )
         : [];
   return (entry) =>
-    strings(entry).some((text) =>
+    commands(entry).some((text) =>
       pattern.test(slash(text).replace(/\/{2,}/g, '/'))
     );
 }
@@ -186,6 +197,14 @@ export function clientSetups(context) {
         return at === -1 ? [body, ''] : [body.slice(0, at), body.slice(at + 1)];
       })
       .filter(([, part]) => !path || part === JSON.stringify(path));
+  // Setup targets `current`; uninstall targets every recorded `kind` file
+  // whose path ends with `suffix`, wherever the config root was then.
+  const recorded = (client, kind, current, suffix) =>
+    context.reverting
+      ? claimed(client, kind)
+          .map(([file]) => file)
+          .filter((file) => file.endsWith(suffix))
+      : [current];
   const mcpEntry = (relative, key = 'mcpServers') =>
     shippedJson(root, relative)[key][SERVER];
   const codexHome = env.CODEX_HOME || join(home, '.codex');
@@ -584,21 +603,31 @@ export function clientSetups(context) {
             value: mcpEntry('opencode/opencode.json', 'mcp'),
           })),
           // OpenCode reads ~/.config/opencode/AGENTS.md as global rules.
-          {
+          ...recorded(
+            'opencode',
+            'guidance',
+            join(base, 'AGENTS.md'),
+            '/opencode/AGENTS.md'
+          ).map((file) => ({
             kind: 'guidance',
-            file: join(base, 'AGENTS.md'),
+            file,
             text: shipped(root, 'AGENTS.md'),
-          },
+          })),
           // The global plugin runs the hooks beside its directory, and steps
           // aside for a project that carries its own copy.
-          {
+          ...recorded(
+            'opencode',
+            'file',
+            join(base, 'plugins', `${SERVER}.js`),
+            `/opencode/plugins/${SERVER}.js`
+          ).map((file) => ({
             kind: 'file',
-            file: join(base, 'plugins', `${SERVER}.js`),
+            file,
             text: shipped(
               root,
               'opencode/.opencode/plugins/token-optimizer.js'
             ),
-          },
+          })),
           {
             kind: 'hooks',
             client: 'opencode',
@@ -633,11 +662,13 @@ export function clientSetups(context) {
             path: ['mcp', SERVER],
             value: mcpEntry('kilo/kilo.jsonc', 'mcp'),
           })),
-          {
-            kind: 'file',
-            file: rules,
-            text: shipped(root, 'kilo/token-optimizer.md'),
-          },
+          ...recorded('kilo', 'file', rules, `/kilo/rules/${SERVER}.md`).map(
+            (file) => ({
+              kind: 'file',
+              file,
+              text: shipped(root, 'kilo/token-optimizer.md'),
+            })
+          ),
           ...lists.map(([config, item]) => ({
             kind: 'json-list',
             file: config,
@@ -646,11 +677,16 @@ export function clientSetups(context) {
           })),
           // The plugin finds its hooks beside its own directory, so the global
           // plugin runs ~/.config/kilo/hooks/token-optimizer.
-          {
+          ...recorded(
+            'kilo',
+            'file',
+            join(base, 'plugin', `${SERVER}.js`),
+            `/kilo/plugin/${SERVER}.js`
+          ).map((file) => ({
             kind: 'file',
-            file: join(base, 'plugin', `${SERVER}.js`),
+            file,
             text: shipped(root, 'kilo/.kilo/plugin/token-optimizer.js'),
-          },
+          })),
           { kind: 'hooks', client: 'kilo', dest: join(base, 'hooks', SERVER) },
         ];
       },
@@ -850,28 +886,95 @@ function withRecordLock(home, needed, body) {
       if (error?.code !== 'EEXIST') return body();
     }
     let age = 0;
+    let observed = null;
     try {
       age = Date.now() - statSync(lock).mtimeMs;
+      observed = readFileSync(lock, 'utf8');
     } catch {
       // Released between the open and the stat: try again at once.
     }
     // A lock older than any setup takes is one its process left behind.
-    if (age > 10 * 60_000) rmSync(lock, { force: true });
-    else if (age > 0)
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    if (age > STALE_LOCK_MS) takeOverStaleLock(lock, observed);
+    else if (age > 0) pause(100);
+  }
+  const token = `${process.pid}:${randomBytes(8).toString('hex')}`;
+  try {
+    writeSync(handle, token);
+  } catch {
+    // An unwritable token only weakens the takeover check, never the lock.
   }
   try {
     return body();
   } finally {
     closeSync(handle);
-    rmSync(lock, { force: true });
+    // Never release a lock some other process now holds.
+    let held = null;
+    try {
+      held = readFileSync(lock, 'utf8');
+    } catch {
+      // Already gone.
+    }
+    if (held === token) rmSync(lock, { force: true });
+  }
+}
+
+/** withRecordLock, exported for the multi-process lock test. */
+export const withRecordLockForTests = (home, body) =>
+  withRecordLock(home, true, body);
+
+const STALE_LOCK_MS = 10 * 60_000;
+
+const pause = (ms) =>
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+/**
+ * Removes a stale lock only if it is still the one the caller saw. Two
+ * processes can both find the same stale lock; without this, the slower one
+ * would delete the lock the faster one had just taken and both would write
+ * the record. Removal is serialized by a short-lived `.takeover` lock, and
+ * under it the lock's token is re-read: a changed token means someone already
+ * took over, so the lock is left alone.
+ *
+ * Exported for tests.
+ */
+export function takeOverStaleLock(lock, observed) {
+  const takeover = `${lock}.takeover`;
+  let handle;
+  try {
+    handle = openSync(takeover, 'wx', 0o600);
+  } catch (error) {
+    if (error?.code !== 'EEXIST') return;
+    // A takeover is held for microseconds; one this old outlived its process.
+    try {
+      if (Date.now() - statSync(takeover).mtimeMs > 60_000)
+        rmSync(takeover, { force: true });
+    } catch {
+      // Released meanwhile.
+    }
+    pause(20);
+    return;
+  }
+  try {
+    let current = null;
+    let age = 0;
+    try {
+      current = readFileSync(lock, 'utf8');
+      age = Date.now() - statSync(lock).mtimeMs;
+    } catch {
+      return;
+    }
+    if (current === observed && age > STALE_LOCK_MS)
+      rmSync(lock, { force: true });
+  } finally {
+    closeSync(handle);
+    rmSync(takeover, { force: true });
   }
 }
 
 /** saveRecord for a `finally`: a failure is reported, never thrown past it. */
-function trySave(home, record, notes) {
+function trySave(home, record, notes, save = saveRecord) {
   try {
-    saveRecord(home, record);
+    save(home, record);
   } catch (error) {
     notes.push(
       `${recordPath(home)}: could not be saved (${error?.message || error}); run this again once it is writable`
@@ -1032,8 +1135,10 @@ function apply(step, context) {
       const id = key('json', step.file, JSON.stringify(step.path));
       const existing = valueAt(current, step.path);
       if (JSON.stringify(existing) === JSON.stringify(step.value)) {
-        // Already there: ours only if we recorded writing it.
-        if (owned[id]) owned[id] = hash(step.value);
+        // Already there: ours only if what we recorded is what is there. A
+        // claim on another value means the user edited our entry into this
+        // one -- it is theirs now, and uninstall must leave it.
+        if (owned[id] && owned[id] !== hash(step.value)) delete owned[id];
         return [];
       }
       // An entry setup did not write, or wrote and the user has since
@@ -1197,7 +1302,8 @@ function apply(step, context) {
         const items = node ? node.toJSON() : [];
         const at = items.findIndex((item) => item && item.name === SERVER);
         if (at !== -1 && JSON.stringify(items[at]) === JSON.stringify(value)) {
-          if (owned[id]) owned[id] = hash(value);
+          // As for JSON: a claim on another value is the user's edit.
+          if (owned[id] && owned[id] !== hash(value)) delete owned[id];
           return;
         }
         if (at !== -1 && owned[id] !== hash(items[at])) {
@@ -1476,17 +1582,19 @@ function revert(step, context) {
       // would leave it pointing at nothing.
       if (keptRegistrations(context.steps ?? [], owned, applying)) {
         const ids = Object.keys(owned).filter((id) =>
-          slash(id).startsWith(`hookfile:${slash(step.dest)}/`)
+          id.startsWith('hookfile:')
         );
         return ids.length
           ? keep(step.dest, 'a hook registration you kept still runs it')
           : [];
       }
+      // Every hook file this client's record claims, wherever setup put it --
+      // not only under the directory this environment would choose now (a
+      // moved XDG_CONFIG_HOME would otherwise strand the old copy).
       const removed = [];
       for (const [id, digest] of Object.entries(owned)) {
         if (!id.startsWith('hookfile:')) continue;
         const file = id.slice('hookfile:'.length);
-        if (!slash(file).startsWith(`${slash(step.dest)}/`)) continue;
         const current = read(file);
         if (current === null) {
           done(id, []);
@@ -1503,9 +1611,27 @@ function revert(step, context) {
       }
       if (applying) {
         // Directories this left empty, deepest first; never one still in use.
+        // Each file's chain stops at its hook root: the nearest directory
+        // named token-optimizer, or the file's own directory (Cline's
+        // wrappers sit directly in hooks/).
+        const chain = (file) => {
+          const dirs = [];
+          let dir = dirname(file);
+          const root = slash(file).includes(`/${SERVER}/`)
+            ? file.slice(
+                0,
+                slash(file).lastIndexOf(`/${SERVER}/`) + SERVER.length + 1
+              )
+            : dir;
+          while (slash(dir).length >= slash(root).length) {
+            dirs.push(dir);
+            if (slash(dir) === slash(root)) break;
+            dir = dirname(dir);
+          }
+          return dirs;
+        };
         const directories = [
-          ...new Set(removed.map((file) => dirname(file))),
-          step.dest,
+          ...new Set([...removed.flatMap(chain), step.dest]),
         ].sort((a, b) => b.length - a.length);
         for (const directory of directories) {
           if (existsSync(directory) && !readdirSync(directory).length)
@@ -1633,13 +1759,24 @@ export function configureClients({
   only = null,
   check = false,
   existing = false,
+  // How the record is saved; tests substitute one that fails on cue.
+  save = saveRecord,
 } = {}) {
   return withRecordLock(home, !check, () =>
-    configureLocked({ root, home, env, platform, only, check, existing })
+    configureLocked({ root, home, env, platform, only, check, existing, save })
   );
 }
 
-function configureLocked({ root, home, env, platform, only, check, existing }) {
+function configureLocked({
+  root,
+  home,
+  env,
+  platform,
+  only,
+  check,
+  existing,
+  save,
+}) {
   const record = loadRecord(home);
   const notes = [];
   const context = {
@@ -1652,10 +1789,10 @@ function configureLocked({ root, home, env, platform, only, check, existing }) {
     record,
     configured: new Set(),
     persist: () => {
-      if (!check) saveRecord(home, record);
+      if (!check) save(home, record);
     },
     tryPersist: () => {
-      if (!check) trySave(home, record, notes);
+      if (!check) trySave(home, record, notes, save);
     },
   };
   const rows = [];
@@ -1682,7 +1819,7 @@ function configureLocked({ root, home, env, platform, only, check, existing }) {
         // saved fails the client here, rather than after writes nothing
         // remembers -- which a retry would then find identical and leave
         // unclaimed, and uninstall could never remove.
-        saveRecord(home, record);
+        save(home, record);
       }
       const changed = [];
       for (const step of client.steps()) {
@@ -1694,7 +1831,7 @@ function configureLocked({ root, home, env, platform, only, check, existing }) {
         // Not configured until the record says so: a failed save fails the
         // client (its claims were already published with each write).
         try {
-          saveRecord(home, record);
+          save(home, record);
         } catch (error) {
           entry.active = false;
           throw error;
@@ -1717,7 +1854,7 @@ function configureLocked({ root, home, env, platform, only, check, existing }) {
       if (!check && record.clients[client.id] === entry) {
         if (!entry.active && !Object.keys(entry.owned).length)
           delete record.clients[client.id];
-        trySave(home, record, context.notes);
+        trySave(home, record, context.notes, save);
       }
     }
   }
