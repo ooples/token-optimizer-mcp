@@ -733,7 +733,7 @@ all.
 | `TOKEN_OPTIMIZER_OUTPUT_COMPACT`       | on         | Bash and Grep results over 6 KB compacted, Grep grouped by file; full text kept |
 | `TOKEN_OPTIMIZER_QUIET_ENV`            | on         | quiet defaults (pagers, progress bars, telemetry banners) for agents' shells |
 | `TOKEN_OPTIMIZER_COMPACT_WINDOW`       | `400000`   | `autoCompactWindow` written to Claude Code settings when absent; `off` removes ours |
-| `TOKEN_OPTIMIZER_HARVEST_TURN`         | off        | `1` restores the Stop hook's separate harvest turn                          |
+| `TOKEN_OPTIMIZER_HARVEST_TURN`         | off        | `1` restores the Stop hook's harvest turn and the in-turn recording asks    |
 | `TOKEN_OPTIMIZER_BATCH_GUIDANCE`       | off        | a batching instruction in every request's system prompt                     |
 
 ### Upgrading from 7.6.0
@@ -754,7 +754,8 @@ before it shipped (see #523, #525 and #526).
   - Agents' shells get quiet tool defaults (`TOKEN_OPTIMIZER_QUIET_ENV=0`); a value the user sets always wins.
 - **Long sessions.**
   - A capped keep-warm ping holds a large conversation's cache across idle gaps (`TOKEN_OPTIMIZER_PROXY_KEEPWARM=0`).
-  - The Stop hook's harvest no longer takes a turn of its own (`TOKEN_OPTIMIZER_HARVEST_TURN=1` restores it).
+  - The Stop hook's harvest no longer takes a turn of its own, on Claude Code or Codex (`TOKEN_OPTIMIZER_HARVEST_TURN=1` restores it).
+  - Claude Code and Codex are no longer asked to call `wiki_write` during a turn. #614's paid v2 measured Codex turns that obeyed the ask at 1.58x no optimizer, against 1.01x for the rest. Findings are recorded out of band and by the held next-turn nudge; `TOKEN_OPTIMIZER_HARVEST_TURN=1` restores the asks.
 
 **Written to Claude Code's settings**
 - `autoCompactWindow: 400000`, only when the key is absent. It is recorded, and removed again only while it still holds the value we wrote (`TOKEN_OPTIMIZER_COMPACT_WINDOW=off`, or mode `off`).

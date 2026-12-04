@@ -1,0 +1,199 @@
+{
+  "comparison": "Codex CLI 0.169.0 paid comparison: every admissible product, repetitions or tasks reduced to fit the maintainer's US$100 cap (2026-12-02).",
+  "decisions": {
+    "codex-candidate": "Documents a native Codex integration. Enters the paid comparison only after its product-specific known-answer, failure-recovery, teardown, routing and accounting checks pass.",
+    "codex-mcp-candidate": "Vendor documents an MCP server usable from Codex or from any MCP-capable agent. Runs as an explicitly labelled MCP arm after the same checks; no Claude hooks or other host features are carried over.",
+    "excluded": "Not part of the Codex comparison. The reason is product-specific and stays published; it is not a quality judgement.",
+    "blocked": "A Codex integration is documented but cannot run unmodified on the measured client. The failure is preserved; no patched variant is substituted."
+  },
+  "entries": {
+    "caveman": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks; real-client mock smoke passed."
+    },
+    "claude-mem": {
+      "decision": "codex-candidate",
+      "reason": "Documents `install --ide codex-cli`; offline tree-sitter/npm dependency preparation still pending."
+    },
+    "code-review-graph": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks and MCP; real-client mock smoke passed."
+    },
+    "codegraph": {
+      "decision": "codex-candidate",
+      "reason": "Codex MCP integration; real-client mock smoke and MCP known answer passed."
+    },
+    "edgee": {
+      "decision": "codex-candidate",
+      "reason": "Codex gateway integration; musl release starts, gateway/account routing still pending."
+    },
+    "graphify": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex project integration (requires explicit trust); real-client mock smoke passed."
+    },
+    "headroom": {
+      "decision": "codex-candidate",
+      "reason": "Documented Codex wrapper; failure-line compression fixture passes, product-specific routing/accounting review pending."
+    },
+    "lean-ctx": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks and MCP; real-client mock smoke passed."
+    },
+    "lm-resizer": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks and MCP; real-client mock smoke passed."
+    },
+    "memphis": {
+      "decision": "codex-candidate",
+      "reason": "Codex MCP integration; real-client mock smoke passed. Release binary reports version \"dev\"."
+    },
+    "ponytail": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks; real-client mock smoke passed."
+    },
+    "rtk": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks; real-client mock smoke passed."
+    },
+    "squeez": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks; real-client mock smoke passed."
+    },
+    "talk-tight": {
+      "decision": "codex-candidate",
+      "reason": "Documented Codex plugin (output compression); real-client mock smoke passed."
+    },
+    "token-optimizer": {
+      "decision": "codex-candidate",
+      "reason": "npm token-optimizer 0.2.2 (a different product from this repository); Codex AGENTS.md integration; real-client mock smoke passed."
+    },
+    "tokenade": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks; real-client mock smoke passed."
+    },
+    "tokenjuice": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks; real-client mock smoke passed."
+    },
+    "tokf": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks (source-built variant, labelled); real-client mock smoke passed."
+    },
+    "trs": {
+      "decision": "codex-candidate",
+      "reason": "Native Codex hooks (source-built variant, labelled); real-client mock smoke passed."
+    },
+    "cartoon": {
+      "decision": "codex-candidate",
+      "reason": "docs/agents.md in v0.8.0 documents Codex skills (`npx skills add ... -a codex`) and an MCP server in ~/.codex/config.toml. Previously reviewed only as a Claude integration."
+    },
+    "token-saving-hooks-codex": {
+      "decision": "blocked",
+      "reason": "Its installer writes a legacy `[[hooks]]` table that Codex 0.169.0 rejects (`invalid type: sequence, expected struct HooksToml`)."
+    },
+    "claude-context": {
+      "decision": "codex-mcp-candidate",
+      "reason": "README documents Codex CLI MCP configuration in ~/.codex/config.toml; indexing and embedding costs must be accounted."
+    },
+    "copium": {
+      "decision": "codex-candidate",
+      "reason": "README documents `copium wrap codex` (iKislay/copium, not the unrelated PyPI package); wrapper and MCP costs must be accounted."
+    },
+    "token-smithers": {
+      "decision": "codex-mcp-candidate",
+      "reason": "README: works with any MCP client, Codex named."
+    },
+    "trimemh": {
+      "decision": "codex-candidate",
+      "reason": "Documents `trimemh install --target codex` (optionally with hooks); memory costs must be accounted."
+    },
+    "justokenmax": {
+      "decision": "codex-mcp-candidate",
+      "reason": "README states its stdio MCP server lets any MCP-capable agent call the compressors. Runs MCP-only; its Claude Read hook, commands and skills are not carried over."
+    },
+    "claude-token-efficient": {
+      "decision": "excluded",
+      "reason": "A CLAUDE.md instruction file with Claude-only benchmarks; no Codex or AGENTS.md installation is documented. Copying it into AGENTS.md would be our adaptation, not the product."
+    },
+    "cto": {
+      "decision": "excluded",
+      "reason": "Claude Code-specific documentation optimizer; no Codex mention anywhere in the source."
+    },
+    "llm-token-optimization-stack": {
+      "decision": "excluded",
+      "reason": "A guide combining third-party tools (including this repository's token-optimizer-mcp) with OpenCode/VS Code configuration; no Codex configuration."
+    },
+    "nim-guard": {
+      "decision": "excluded",
+      "reason": "NVIDIA NIM rate-limit/compression proxy configured through opencode.jsonc; no Codex configuration."
+    },
+    "opencode-context-filter": {
+      "decision": "excluded",
+      "reason": "OpenCode proxy for small local models; no Codex configuration."
+    },
+    "opencode-ctx": {
+      "decision": "excluded",
+      "reason": "OpenCode plugin; no Codex configuration."
+    },
+    "opencode-extreme-compress": {
+      "decision": "excluded",
+      "reason": "OpenCode plugin; no Codex configuration."
+    },
+    "opencode-productivity-suite": {
+      "decision": "excluded",
+      "reason": "PowerShell scaffolding scripts for OpenCode; not a token optimizer for Codex."
+    },
+    "qtk": {
+      "decision": "excluded",
+      "reason": "Self-described as OpenCode-only; its README directs Codex users to RTK, which is a Codex candidate."
+    },
+    "ai-context-optimizer": {
+      "decision": "excluded",
+      "reason": "VS Code/Cline extension; no Codex CLI integration."
+    },
+    "compactprompt": {
+      "decision": "excluded",
+      "reason": "Research notebook pipeline; no agent integration."
+    },
+    "lossless-prompt-compressor": {
+      "decision": "excluded",
+      "reason": "Standalone system-prompt compressor; no agent integration documented."
+    },
+    "tokenoptimizer": {
+      "decision": "excluded",
+      "reason": "Standalone web app (main.py, static/index.html) for converting text; no agent integration."
+    },
+    "world-for-broes": {
+      "decision": "excluded",
+      "reason": "A swarm application with its own OpenAI client named codex_client.py; not a Codex CLI integration."
+    },
+    "agent-integration-patterns": {
+      "decision": "excluded",
+      "reason": "Example agent service (Docker, REST/RPC tools); not an optimizer for an existing client."
+    },
+    "agentgauge": {
+      "decision": "excluded",
+      "reason": "Usage analyzer; its Codex parser is planned for v0.2 and does not optimize a session."
+    },
+    "claude-restart-trajectory-analysis": {
+      "decision": "excluded",
+      "reason": "Captured request logs and analysis notes; no installable product."
+    },
+    "promptshrink": {
+      "decision": "excluded",
+      "reason": "README status: specification complete, implementation not started."
+    },
+    "tinker-experiments": {
+      "decision": "excluded",
+      "reason": "Prompt-distillation fine-tuning research; changes model weights, not a client integration."
+    },
+    "tokenlens": {
+      "decision": "excluded",
+      "reason": "Measures meaning lost by compression; does not optimize an agent session."
+    },
+    "token-slayer": {
+      "decision": "excluded",
+      "reason": "withmewtwo/token-slayer is unresolved; an unrelated same-name repository is not substituted."
+    }
+  }
+}

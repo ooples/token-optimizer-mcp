@@ -50,6 +50,7 @@ export const CLIENT_TARGETS = Object.freeze([
   join('src', 'integrations', 'codex', 'hooks', 'lib'),
   join('src', 'integrations', 'codex', 'plugin', 'hooks', 'lib'),
   join('src', 'integrations', 'gemini', 'hooks', 'lib'),
+  join('src', 'integrations', 'antigravity', 'hooks', 'lib'),
   join('src', 'integrations', 'opencode', 'hooks', 'lib'),
   join('src', 'integrations', 'qwen', 'hooks', 'lib'),
   join('src', 'integrations', 'copilot', '.github', 'hooks', 'lib'),

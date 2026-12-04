@@ -137,9 +137,9 @@ const asFileCli = () => {
 const handed = () => JSON.parse(readFileSync(record, 'utf8'));
 
 describe('every supported client declares how it can be harvested', () => {
-  test('all 16 clients have a row -- a CLI or an explicit null', () => {
+  test('all 17 clients have a row -- a CLI or an explicit null', () => {
     const clients = Object.keys(CLIENT_CAPABILITIES);
-    expect(clients.length).toBe(16);
+    expect(clients.length).toBe(17);
     for (const client of clients) {
       expect(Object.prototype.hasOwnProperty.call(CLIENT_HARVEST_CLI, client)).toBe(true);
     }

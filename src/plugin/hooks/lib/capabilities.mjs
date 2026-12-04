@@ -392,6 +392,9 @@ export const CLIENT_PROXY_ENV = Object.freeze({
   // not occur anywhere in the shipped bundle.)
   copilot: 'COPILOT_API_URL',
   gemini: 'GOOGLE_GEMINI_BASE_URL',
+  // Antigravity signs in to Google's hosted service and documents no
+  // model-endpoint override (https://antigravity.google/docs).
+  antigravity: null,
   qwen: 'OPENAI_BASE_URL',
   opencode: 'OPENAI_BASE_URL',
   crush: 'OPENAI_BASE_URL',
@@ -589,6 +592,20 @@ export const CLIENT_HOOK_INSTALLS = Object.freeze({
       stop: 'stop.mjs',
     }),
   }),
+  // Antigravity reads hooks only from ~/.gemini/config/hooks.json, by absolute
+  // command path, so the entries land in a fixed home directory beside it.
+  antigravity: Object.freeze({
+    source: 'src/integrations/antigravity/hooks',
+    base: 'home',
+    dir: '.gemini/config/token-optimizer/hooks',
+    entries: Object.freeze({
+      sessionStart: 'session-start.mjs',
+      preTool: 'pre-tool.mjs',
+      postTool: 'post-tool.mjs',
+      preInvocation: 'pre-invocation.mjs',
+      stop: 'stop.mjs',
+    }),
+  }),
   qwen: Object.freeze({
     source: 'src/integrations/qwen/hooks',
     base: null,
@@ -767,6 +784,9 @@ export const CLIENT_HARVEST_CLI = Object.freeze({
   // machine's gemini is unauthenticated and fails in refreshAuth before any
   // prompt is read.
   gemini: harvestCli('gemini', ['-p'], { delivery: 'arg-stdin' }),
+  // DOCUMENTED: `agy --print <prompt>` runs one prompt headless; the UCR live
+  // study drives it that way (ucr-live-study-driver.mjs), not this harvest.
+  antigravity: harvestCli('agy', ['--print'], { delivery: 'prompt-file' }),
   // DOCUMENTED: qwen-code is a fork of gemini-cli and keeps its flag surface.
   qwen: harvestCli('qwen', ['-p'], { delivery: 'arg-stdin' }),
   // DOCUMENTED: `opencode run <message>` is its non-interactive entry point.
@@ -891,6 +911,9 @@ export function harvestCliFor(client, env = process.env) {
 }
 export const CLIENT_CAPABILITIES = Object.freeze({
   'claude-code': native({
+    // A prompt hook that adds context to the model (task-class.mjs): the
+    // task's own settings decide prompt-time text instead of SessionStart.
+    promptContext: true,
     name: 'Claude Code',
     tier: CAPABILITY_TIERS.CONTINUATION,
     semanticHarvest: 'stop-continuation',
@@ -899,6 +922,9 @@ export const CLIENT_CAPABILITIES = Object.freeze({
     stopDecision: 'block',
   }),
   codex: native({
+    // A prompt hook that adds context to the model (task-class.mjs): the
+    // task's own settings decide prompt-time text instead of SessionStart.
+    promptContext: true,
     name: 'Codex',
     tier: CAPABILITY_TIERS.CONTINUATION,
     semanticHarvest: 'stop-continuation',
@@ -911,6 +937,13 @@ export const CLIENT_CAPABILITIES = Object.freeze({
     stopDecision: 'block',
   }),
   copilot: native({
+    // NOT a prompt-context client, though its prompt hook is registered. The
+    // hooks reference says a config-file userPromptSubmitted hook's output is
+    // dropped; the CLI changelog says its additionalContext reaches the model
+    // since 1.0.65. Unverified on a live CLI, so the block stays at
+    // SessionStart -- delivered either way -- and the prompt hook only
+    // classifies, which the per-call settings still use.
+    promptContext: false,
     name: 'GitHub Copilot CLI',
     tier: CAPABILITY_TIERS.CONTINUATION,
     semanticHarvest: 'agent-stop-continuation',
@@ -920,6 +953,9 @@ export const CLIENT_CAPABILITIES = Object.freeze({
     stopDecision: 'block',
   }),
   gemini: native({
+    // A prompt hook that adds context to the model (task-class.mjs): the
+    // task's own settings decide prompt-time text instead of SessionStart.
+    promptContext: true,
     name: 'Gemini CLI',
     tier: CAPABILITY_TIERS.CONTINUATION,
     semanticHarvest: 'after-agent-retry',
@@ -927,7 +963,30 @@ export const CLIENT_CAPABILITIES = Object.freeze({
     denyStyle: 'top-level',
     stopDecision: 'deny',
   }),
+  // ANTIGRAVITY CLI (agy), a separate client from Gemini CLI since 2026-06-18
+  // (https://antigravity.google/docs/hooks). Hooks live in
+  // ~/.gemini/config/hooks.json; payloads are camelCase (`toolCall`,
+  // `conversationId`, `transcriptPath`). PreToolUse answers with a required
+  // `decision` and may `overwrite` the call's arguments; only SessionStart and
+  // PreInvocation/PostInvocation accept `injectSteps`, so tool-hook text is held
+  // and rides the next PreInvocation. It has no prompt event: PreInvocation's
+  // `lastUserInput` is classified once per prompt. Stop continues with
+  // `decision: "continue"`, and `continuationActive` is its loop guard.
+  antigravity: native({
+    promptContext: true,
+    name: 'Antigravity CLI',
+    tier: CAPABILITY_TIERS.CONTINUATION,
+    semanticHarvest: 'stop-continuation',
+    canDeny: true,
+    contextStyle: 'antigravity',
+    denyStyle: 'top-level',
+    inputRewrite: 'antigravity-overwrite',
+    stopDecision: 'continue',
+  }),
   qwen: native({
+    // A prompt hook that adds context to the model (task-class.mjs): the
+    // task's own settings decide prompt-time text instead of SessionStart.
+    promptContext: true,
     name: 'Qwen Code',
     tier: CAPABILITY_TIERS.CONTINUATION,
     semanticHarvest: 'stop-continuation',
@@ -950,6 +1009,9 @@ export const CLIENT_CAPABILITIES = Object.freeze({
     stopDecision: 'block',
   }),
   cline: native({
+    // A prompt hook that adds context to the model (task-class.mjs): the
+    // task's own settings decide prompt-time text instead of SessionStart.
+    promptContext: true,
     name: 'Cline',
     tier: CAPABILITY_TIERS.OBSERVATION,
     semanticHarvest: 'active-model-rule',

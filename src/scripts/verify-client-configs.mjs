@@ -70,6 +70,13 @@ const EXPECTED = {
     rules: 'token-optimizer.md',
     nativeHooks: true,
   },
+  // User-level: ~/.gemini/config/mcp_config.json and ~/.gemini/config/GEMINI.md.
+  antigravity: {
+    file: 'mcp_config.json',
+    topKey: 'mcpServers',
+    rules: 'GEMINI.md',
+    nativeHooks: true,
+  },
   roo: { file: 'mcp.json', topKey: 'mcpServers', rules: 'token-optimizer.md' },
   // Kilo's schema is genuinely different: an `mcp` key, type "local", command
   // as an ARRAY, and `environment` rather than `env`.
@@ -407,6 +414,7 @@ for (const [key, file, why] of RETIRED) {
 for (const [key, relative] of [
   ['codex', 'hooks'],
   ['gemini', 'hooks'],
+  ['antigravity', 'hooks'],
   ['opencode', 'hooks'],
   ['qwen', 'hooks'],
   ['copilot', '.github/hooks'],
@@ -467,7 +475,14 @@ for (const key of ['codex', 'gemini', 'qwen']) {
 
 /* ---- Native host wiring: validate the files each CLI actually discovers -- */
 
-function readJsonHookManifest(label, relative, expectedEvents, scriptRoot) {
+function readJsonHookManifest(
+  label,
+  relative,
+  expectedEvents,
+  scriptRoot,
+  // Where the events live: `hooks` for most clients; Antigravity names its hook.
+  eventsOf = (parsed) => parsed.hooks
+) {
   const path = join(ROOT, relative);
   if (!existsSync(path)) {
     check(`${label}: native hook manifest exists`, false);
@@ -487,7 +502,8 @@ function readJsonHookManifest(label, relative, expectedEvents, scriptRoot) {
   for (const event of expectedEvents) {
     check(
       `${label}: native manifest declares ${event}`,
-      Array.isArray(parsed.hooks?.[event]) && parsed.hooks[event].length > 0
+      Array.isArray(eventsOf(parsed)?.[event]) &&
+        eventsOf(parsed)[event].length > 0
     );
   }
 
@@ -509,6 +525,13 @@ readJsonHookManifest(
   'src/integrations/copilot/.github/hooks/token-optimizer.json',
   ['sessionStart', 'preToolUse', 'postToolUse', 'agentStop'],
   'src/integrations/copilot/.github/hooks'
+);
+readJsonHookManifest(
+  'antigravity',
+  'src/integrations/antigravity/hooks/hooks.json',
+  ['SessionStart', 'PreInvocation', 'PreToolUse', 'PostToolUse', 'Stop'],
+  'src/integrations/antigravity/hooks',
+  (parsed) => parsed['token-optimizer']
 );
 readJsonHookManifest(
   'cursor',
@@ -644,7 +667,7 @@ console.log(
   `\n${results.length - failed.length}/${results.length} checks passed`
 );
 console.log(
-  'NOTE: all ten generated config shapes are confirmed against published docs;'
+  'NOTE: all eleven generated config shapes are confirmed against published docs;'
 );
 console.log('      the source URL is recorded in each integration README.');
 process.exit(failed.length ? 1 : 0);

@@ -144,6 +144,9 @@ describe('the hooks stop advertising a server that never connected', () => {
       TOKEN_OPTIMIZER_STATE_DIR: join(workspace, '.state'),
       TOKEN_OPTIMIZER_WIKI_DIR: join(workspace, '.wiki'),
       TOKEN_OPTIMIZER_SHARED_DIR: join(workspace, '.shared'),
+      // The in-turn recording asks are opt-in where the harvest is held
+      // (adapter.mjs); these tests exercise them, so they opt in.
+      TOKEN_OPTIMIZER_HARVEST_TURN: '1',
     };
   }
 

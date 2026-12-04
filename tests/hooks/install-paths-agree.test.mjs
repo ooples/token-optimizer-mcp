@@ -43,6 +43,12 @@ describe('the script install and the plugin manifest agree', () => {
     }
   );
 
+  it('registers every manifest event in the script install too', () => {
+    // The direction the check above cannot see: an event only the manifest has.
+    const wired = new Set(WIRING.map((w) => w.event));
+    expect(Object.keys(manifest.hooks).filter((event) => !wired.has(event))).toEqual([]);
+  });
+
   it('hooks the same tools on PreToolUse, which is where routing happens', () => {
     // The one that actually bit: WIRING listed WebFetch and WebSearch while the
     // manifest did not, so plugin installs never saw a web call at all.

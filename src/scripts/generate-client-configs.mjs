@@ -128,6 +128,44 @@ const CLIENTS = [
       'run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client cline` to compose `.clinerules/hooks`; on macOS/Linux mark the extensionless wrappers executable and enable them',
   },
 
+  // A SEPARATE CLIENT FROM GEMINI CLI. Everything is user-level: hooks only
+  // load from ~/.gemini/config/hooks.json (settings.json hooks are ignored),
+  // by absolute command path, and the MCP server takes `command` for stdio
+  // (`serverUrl`, not `httpUrl`, for remote).
+  {
+    key: 'antigravity',
+    name: 'Antigravity CLI',
+    nativeHooks: true,
+    mcpFile: '~/.gemini/config/mcp_config.json',
+    mcpShape: 'mcpServers',
+    rulesFile: '~/.gemini/config/GEMINI.md',
+    rulesFormat: 'md',
+    docs: 'https://antigravity.google/docs/hooks',
+    verified:
+      'hooks.json location, named-hook format, camelCase payloads, decision/overwrite/injectSteps outputs and continuationActive confirmed; mcp_config.json mcpServers shape from /docs/mcp; always-on GEMINI.md from /docs/rules',
+    hookInstall:
+      'run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client antigravity` to compose `~/.gemini/config/token-optimizer/hooks`, then merge `hooks/hooks.json` into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by that absolute path (Antigravity runs absolute commands only)',
+    notes: `## Events
+
+| Event | Entry | What it does |
+| --- | --- | --- |
+| \`SessionStart\` | \`session-start.mjs\` | States the policy as an \`injectSteps\` system message |
+| \`PreInvocation\` | \`pre-invocation.mjs\` | Classifies \`lastUserInput\` once per prompt and delivers held context |
+| \`PreToolUse\` | \`pre-tool.mjs\` | Answers \`decision\` (\`allow\` or \`deny\`); may \`overwrite\` a read with its outline |
+| \`PostToolUse\` | \`post-tool.mjs\` | Captures edits and commands; findings wait for the next \`PreInvocation\` |
+| \`Stop\` | \`stop.mjs\` | Archives the transcript and holds the harvest nudge for the next turn |
+
+Tool hooks cannot inject text in Antigravity, so their findings ride the next
+\`PreInvocation\`, as a system message on the model call that runs anyway. The
+Stop harvest is held the same way rather than continuing the turn;
+\`TOKEN_OPTIMIZER_HARVEST_TURN=1\` restores the continuation, which never runs
+when \`continuationActive\` is set. \`PostInvocation\` is not registered: it
+would start a process after every model call to deliver nothing
+\`PreInvocation\` does not. Hooks placed in
+\`~/.gemini/antigravity-cli/settings.json\` are not loaded.
+`,
+  },
+
   // Project-level .roo/mcp.json is preferred over the global mcp_settings.json:
   // it is version-controllable and takes precedence.
   {
@@ -415,14 +453,14 @@ Tier: **${client.nativeHooks ? 'native hook + rules' : 'rules'}** -- ${
 1. **MCP server** -- merge the contents of \`${client.mcpFile.split('/').pop()}\`
    (in this directory) into your \`${client.mcpFile}\`.
 2. **Rules** -- copy \`${client.rulesFile.split('/').pop()}\` (in this directory)
-   to \`${client.rulesFile}\` in your project.
+   to \`${client.rulesFile}\`${client.rulesFile.startsWith('~') ? '' : ' in your project'}.
 ${client.nativeHooks ? `3. **Hooks** -- ${client.hookInstall}.\n` : ''}
 
 Both destinations are the paths ${client.name}'s own documentation specifies;
 the file names in this directory are flat because a repository cannot ship a
 dot-directory for every client. The destination, not the source name, is what
 matters.
-
+${client.notes ? `\n${client.notes}` : ''}
 ## Provenance
 
 Verified against ${client.docs}

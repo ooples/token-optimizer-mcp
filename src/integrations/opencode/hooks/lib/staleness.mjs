@@ -53,9 +53,9 @@
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { putNode, putEdge, contentHash, nodeId, load } from './wiki.mjs';
+import { putNode, putEdge, contentHash, nodeId, load, loadSymbolsOf } from './wiki.mjs';
 import { hasOutstandingContradiction } from './curate.mjs';
-import { extractSymbols, spanText, symbolKey, extractImports } from './symbols.mjs';
+import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports, languageOf } from './symbols.mjs';
 import { canonicalPath, resolvableCandidates, isFsSafePath } from './paths.mjs';
 import { safeRecord } from './safe-text.mjs';
 
@@ -121,7 +121,7 @@ function symbolSnapshotLimit() {
  * bounded: only regions that findings actually anchor to are stored, and a
  * function is orders of magnitude smaller than the file containing it.
  */
-export function indexFile(dir, rawPath, text, { snapshots = true } = {}) {
+export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null, qualifiedIndex = null } = {}) {
   // This reads rawPath through its own loop rather than readAnySpelling, so it
   // needs the same guard: an unsafe path aborts libuv instead of throwing, and
   // the per-candidate try/catch below cannot catch that.
@@ -180,7 +180,19 @@ export function indexFile(dir, rawPath, text, { snapshots = true } = {}) {
     snapshot,
   });
 
-  const symbols = extractSymbols(path, source);
+  // Qualified anchors the graph already tracks are re-indexed with the rest, so
+  // every re-index (capture, seed, curate) keeps them as fresh as plain names.
+  // A bulk pass hands in `qualifiedIndex` (qualifiedNameIndex) so the graph log
+  // is folded once per pass, not once per Python file.
+  const tracked = languageOf(path) !== 'py' ? []
+    : qualifiedIndex ? [...(qualifiedIndex.get(path) ?? [])]
+      : trackedQualifiedNames(loadSymbolsOf(dir, path).values(), path);
+  const requested = tracked.length ? [...new Set([...requestedSymbols, ...tracked])] : requestedSymbols;
+  const symbols = extractSymbols(path, source, requested);
+  // The names this pass found in the current source, each with whether its
+  // node write was accepted. A symbol node outlives its declaration for
+  // staleness checks, so its presence in the graph does not mean the name still
+  // resolves -- nor, after a rejected refresh, that it holds the current hash.
   for (const symbol of symbols) {
     const body = spanText(source, symbol);
     const symbolNode = putNode(dir, {
@@ -196,11 +208,17 @@ export function indexFile(dir, rawPath, text, { snapshots = true } = {}) {
       snapshot:
         snapshots && body.length <= symbolSnapshotLimit() ? body : undefined,
     });
-    putEdge(dir, fileNode, 'contains', symbolNode);
+    indexedSymbols?.set(symbol.name, Boolean(symbolNode));
+    if (symbolNode && symbol.qualified && qualifiedIndex) addTracked(qualifiedIndex, path, symbol.name);
+    // No edge to a refused node: the edge's own refusal would replace the
+    // node's as the store's latest rejection, which resolveAnchor reports.
+    if (fileNode && symbolNode) putEdge(dir, fileNode, 'contains', symbolNode);
   }
 
   linkImports(dir, path, source, fileNode);
-  linkCalls(dir, path, source, symbols);
+  // A qualified alias repeats a declaration's span: as a caller it would "call"
+  // its own plain name. Call edges stay between the declarations themselves.
+  linkCalls(dir, path, source, symbols.filter((symbol) => !symbol.qualified));
   return fileNode;
 }
 
@@ -359,7 +377,7 @@ export function checkAnchor(anchor) {
   // For a symbol, re-locate it by NAME rather than by line number. Line numbers
   // shift whenever anything above is edited, which would report every function
   // in a file as stale after an unrelated insert at the top.
-  const current = extractSymbols(path, source).find((s) => s.name === anchor.name);
+  const current = resolveSymbol(path, source, anchor.name);
   if (!current) {
     return { fresh: false, before: anchor.snapshot || '', hasBefore: Boolean(anchor.snapshot), after: '', reason: 'symbol no longer found' };
   }
@@ -948,9 +966,10 @@ export function invalidateOnWrite(dir, graph, rawPath, beforeText, afterText) {
   // permanently, because the eager mark is a stored flag that the lazy check
   // never clears. That is worse than the file-level staleness symbols were
   // introduced to avoid.
-  const before = new Map(extractSymbols(path, beforeText ?? '')
+  const requestedSymbols = trackedQualifiedNames(graph.nodes.values(), path);
+  const before = new Map(extractSymbols(path, beforeText ?? '', requestedSymbols)
     .map((s) => [s.name, hash(spanText(beforeText ?? '', s))]));
-  const after = new Map(extractSymbols(path, afterText ?? '')
+  const after = new Map(extractSymbols(path, afterText ?? '', requestedSymbols)
     .map((s) => [s.name, hash(spanText(afterText ?? '', s))]));
 
   const changedSymbols = new Set();
@@ -1003,7 +1022,7 @@ export function invalidateOnWrite(dir, graph, rawPath, beforeText, afterText) {
 
   // Re-index so the anchors carry the new hashes; otherwise the lazy path would
   // report the same change again on every future retrieval.
-  indexFile(dir, path, afterText);
+  indexFile(dir, path, afterText, { requestedSymbols });
   return marked;
 }
 
@@ -1060,10 +1079,11 @@ export function invalidateChangedAnchors(dir, graph, rawPath) {
     changed.push({ node: fileNode, from: fileNode.hash, to: fileDigest });
   }
 
+  const requestedSymbols = trackedQualifiedNames(graph.nodes.values(), path);
   const current = new Map(
     source === null
       ? []
-      : extractSymbols(path, source).map((s) => [s.name, hash(spanText(source, s))])
+      : extractSymbols(path, source, requestedSymbols).map((s) => [s.name, hash(spanText(source, s))])
   );
   for (const node of graph.nodes.values()) {
     if (node.kind !== 'symbol' || node.file !== path) continue;
@@ -1116,8 +1136,33 @@ export function invalidateChangedAnchors(dir, graph, rawPath) {
 
   // Re-index for the same reason the diff path does: otherwise every future
   // retrieval re-reports a change that has already been accounted for.
-  if (source !== null) indexFile(dir, path, source);
+  if (source !== null) indexFile(dir, path, source, { requestedSymbols });
   return marked;
+}
+
+/** Tracked qualified Python names per file, for a bulk pass over many files. */
+export function qualifiedNameIndex(graph) {
+  const index = new Map();
+  for (const node of graph.nodes.values()) {
+    if (node.kind !== 'symbol' || !node.name?.includes('.') || languageOf(node.file) !== 'py') continue;
+    addTracked(index, node.file, node.name);
+  }
+  return index;
+}
+
+function addTracked(index, file, name) {
+  let names = index.get(file);
+  if (!names) index.set(file, (names = new Set()));
+  names.add(name);
+}
+
+function trackedQualifiedNames(nodes, path) {
+  if (languageOf(path) !== 'py') return [];
+  const names = [];
+  for (const node of nodes) {
+    if (node.kind === 'symbol' && node.file === path && node.name?.includes('.')) names.push(node.name);
+  }
+  return names;
 }
 
 /**
@@ -1143,7 +1188,7 @@ function anchorContentNow(anchor) {
   // By NAME, like checkAnchor: line numbers shift whenever anything above is
   // edited, and re-locating by line would report a symbol as moved when only an
   // unrelated insert happened above it.
-  const current = extractSymbols(path, source).find((s) => s.name === anchor.name);
+  const current = resolveSymbol(path, source, anchor.name);
   if (!current) return null;
   return spanText(source, current);
 }

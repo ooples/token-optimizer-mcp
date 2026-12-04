@@ -32,8 +32,8 @@
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { indexFile } from './staleness.mjs';
-import { withBatchedWrites, isSharedDir, logWriteCycles } from './wiki.mjs';
+import { indexFile, qualifiedNameIndex } from './staleness.mjs';
+import { load, withBatchedWrites, isSharedDir, logWriteCycles } from './wiki.mjs';
 import { isFsSafePath } from './paths.mjs';
 import { languageOf } from './symbols.mjs';
 
@@ -161,6 +161,8 @@ export function seedProject(dir, root, {
   // unlink -- 1.3 ms apiece, which spent the entire deadline on a tenth of the
   // tree. The batch is the difference between an index and a stub.
   const writesBefore = logWriteCycles();
+  // Tracked qualified names, folded from the graph once for the whole pass.
+  let qualifiedIndex;
   const indexed = withBatchedWrites(dir, () => {
   while (queue.length) {
     if (files >= maxFiles) { stopped = 'file-cap'; break; }
@@ -176,7 +178,10 @@ export function seedProject(dir, root, {
     }
 
     for (const entry of entries) {
-      if (files >= maxFiles || now() >= deadline) break;
+      // Recorded here as well: when this is the last directory the outer loop
+      // never runs again, and the skipped entries would read as 'complete'.
+      if (files >= maxFiles) { stopped = 'file-cap'; break; }
+      if (now() >= deadline) { stopped = 'deadline'; break; }
 
       const name = entry.name;
       // A dotfile directory we do not explicitly want is skipped wholesale:
@@ -201,7 +206,14 @@ export function seedProject(dir, root, {
         if (!stat.isFile() || stat.size > MAX_FILE_BYTES) continue;
         // ONE READ, handed to indexFile, which would otherwise open it again.
         const source = readFileSync(path, 'utf8');
-        const node = indexFile(dir, path, source, { snapshots: false });
+        // Folded on the first Python file only, and inside the traversal budget.
+        if (languageOf(path) === 'py' && !qualifiedIndex) {
+          qualifiedIndex = qualifiedNameIndex(load(dir));
+          // Reported here: with a flat root the queue is already empty, so the
+          // outer loop would never see the deadline and would say 'complete'.
+          if (now() >= deadline) { stopped = 'deadline'; break; }
+        }
+        const node = indexFile(dir, path, source, { snapshots: false, qualifiedIndex });
         if (node) {
           files += 1;
           symbols += countSymbols(source);

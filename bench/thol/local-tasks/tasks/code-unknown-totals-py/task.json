@@ -1,0 +1,12 @@
+{
+  "id": "code-unknown-totals-py",
+  "title": "Reconcile report totals with a billing export from a deliberately vague request",
+  "kind": "code",
+  "workspace": {
+    "fixture": "unknown-totals-py"
+  },
+  "max_turns": 30,
+  "timeout_s": 900,
+  "success_threshold": 1.0,
+  "baseline_score": 0.0
+}

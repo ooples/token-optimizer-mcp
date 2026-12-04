@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -25,6 +25,8 @@ beforeEach(() => {
     ...process.env,
     TOKEN_OPTIMIZER_MCP_CAPABILITIES: 'wiki_write',
     TOKEN_OPTIMIZER_NUDGE_AFTER: '2',
+    // The default path is under test; a runner's own opt-in must not leak in.
+    TOKEN_OPTIMIZER_HARVEST_TURN: '',
     TOKEN_OPTIMIZER_STATE_DIR: join(workspace, '.state'),
     TOKEN_OPTIMIZER_WIKI_DIR: join(workspace, '.wiki'),
     TOKEN_OPTIMIZER_SHARED_DIR: join(workspace, '.shared'),
@@ -62,7 +64,30 @@ function editPayload(sessionId, file) {
 }
 
 describe('Codex semantic harvest lifecycle', () => {
+  test('by default asks for no recording during the turn', () => {
+    // #614's paid v2: turns whose model obeyed the in-turn ask cost 1.58x no
+    // optimizer, the rest 1.01x. The held Stop nudge is the ask now.
+    const file = join(workspace, 'quiet.ts');
+    writeFileSync(file, 'export const quiet = 1;\n');
+    env.TOKEN_OPTIMIZER_NUDGE_AFTER = '1';
+    for (let i = 0; i < 3; i += 1) {
+      const output = run(POST, editPayload('semantic-quiet', file));
+      const context = String(output?.hookSpecificOutput?.additionalContext ?? '');
+      expect(context).not.toContain('Record what you work out');
+      expect(context).not.toContain('wiki_write');
+    }
+    // The edits were seen and counted; only the ask is withheld, and it is
+    // still held for the next turn by Stop.
+    const saved = readdirSync(env.TOKEN_OPTIMIZER_STATE_DIR)
+      .filter((name) => name.startsWith('semantic-quiet') && name.endsWith('.json'))
+      .map((name) => JSON.parse(readFileSync(join(env.TOKEN_OPTIMIZER_STATE_DIR, name), 'utf8')));
+    expect(saved.map((state) => state.edits)).toEqual([3]);
+    expect(saved[0].recordingGuided).toBe(false);
+    expect(saved[0].recordingNudged).toBe(false);
+  });
+
   test('tracks completed edits and nudges with their actual file names', () => {
+    env.TOKEN_OPTIMIZER_HARVEST_TURN = '1';
     const first = join(workspace, 'first.ts');
     const second = join(workspace, 'second.ts');
     writeFileSync(first, 'export const first = 1;\n');
@@ -90,7 +115,28 @@ describe('Codex semantic harvest lifecycle', () => {
     expect(nudge).not.toContain('Record what you work out');
   });
 
-  test('continues gpt-5.6-sol once to perform its own harvest', () => {
+  test('holds the harvest for the next turn instead of continuing this one', () => {
+    // #614's paid campaign: the continuation re-read the whole context on 26 of
+    // 38 Codex turns and made the product cost 1.41x no optimizer.
+    const file = join(workspace, 'decision.ts');
+    writeFileSync(file, 'export const selected = true;\n');
+    run(POST, editPayload('semantic-held', file));
+    const stop = {
+      hook_event_name: 'Stop',
+      session_id: 'semantic-held',
+      transcript_path: join(workspace, 'rollout.jsonl'),
+      cwd: workspace,
+      model: 'gpt-5.6-sol',
+      stop_hook_active: false,
+    };
+    expect(run(STOP, stop)).toEqual({});
+    const next = run(POST, editPayload('semantic-held', file));
+    expect(next.hookSpecificOutput.additionalContext).toMatch(/Semantic harvest for the previous turn/);
+    expect(next.hookSpecificOutput.additionalContext).toMatch(/active gpt-5\.6-sol model/i);
+  });
+
+  test('with TOKEN_OPTIMIZER_HARVEST_TURN=1, continues gpt-5.6-sol once to perform its own harvest', () => {
+    env.TOKEN_OPTIMIZER_HARVEST_TURN = '1';
     const file = join(workspace, 'decision.ts');
     writeFileSync(file, 'export const selected = true;\n');
     run(POST, editPayload('semantic-2', file));

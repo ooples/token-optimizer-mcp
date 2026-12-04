@@ -15,6 +15,7 @@
  */
 
 import { chromium } from 'playwright';
+import { CLIENT_CAPABILITIES } from '../hooks-core/capabilities.mjs';
 import { spawn } from 'node:child_process';
 import {
   mkdirSync,
@@ -829,7 +830,7 @@ async function main() {
           .count();
         check(
           'evidence lists all supported client capabilities',
-          capabilityCount === 16,
+          capabilityCount === Object.keys(CLIENT_CAPABILITIES).length,
           String(capabilityCount)
         );
         const capabilityText = await page.textContent('#evidence-capabilities');

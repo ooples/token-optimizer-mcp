@@ -68,6 +68,9 @@ function runHook(script, payload, modeValue) {
       // 1 every run, so a shared state root handed one run the "already said"
       // flags an earlier run had saved.
       TOKEN_OPTIMIZER_STATE_DIR: ISOLATED_STATE,
+      // The in-turn recording asks are opt-in where the harvest is held
+      // (adapter.mjs); these tests exercise them, so they opt in.
+      TOKEN_OPTIMIZER_HARVEST_TURN: '1',
     },
   });
 }

@@ -1,0 +1,16 @@
+{
+  "schema": "task-benchmark-report-inputs/1",
+  "analysis": "610-codex-board/1",
+  "rows": {
+    "path": "../campaigns/610-codex-board/results-v1/runs.json",
+    "sha256": "3db65dd25c3f955d9300e6832e546286cb68c259013c9c5ff402679f38db15f1"
+  },
+  "contract": {
+    "path": "610-evidence-contract.json",
+    "sha256": "69964954cda5433c87bc64861b11af7466b8d2ca10bddc311a2e0de9f67eb478"
+  },
+  "hashes": {
+    "path": "../campaigns/610-codex-board/results-v1/artifact-hashes.json",
+    "sha256": "a4dcda3e06cc0ec450481cc06c5bf5cbf4977b1c94cbdb0b3d54e2a1a716b54a"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "code-explain-scheduler-py",
+  "title": "Explain a scheduler's ordering and retry rules from code spread over five modules",
+  "kind": "code",
+  "workspace": {
+    "fixture": "explain-scheduler-py"
+  },
+  "max_turns": 30,
+  "timeout_s": 900,
+  "success_threshold": 1.0,
+  "baseline_score": 0.0
+}

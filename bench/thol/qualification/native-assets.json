@@ -1,0 +1,137 @@
+[
+  {
+    "name": "squeez",
+    "repo": "claudioemmanuel/squeez",
+    "tag": "v1.50.0",
+    "assets": [
+      {
+        "name": "squeez-linux-x86_64",
+        "url": "https://github.com/claudioemmanuel/squeez/releases/download/v1.50.0/squeez-linux-x86_64",
+        "digest": "sha256:20e3b0eaec5be5e5f79128e311399597829cac50d0fe28782fadeb811c6bed0c",
+        "size": 2425800
+      }
+    ]
+  },
+  {
+    "name": "edgee",
+    "repo": "edgee-ai/edgee",
+    "tag": "v0.18.6",
+    "assets": [
+      {
+        "name": "edgee.x86_64-unknown-linux-gnu",
+        "url": "https://github.com/edgee-ai/edgee/releases/download/v0.18.6/edgee.x86_64-unknown-linux-gnu",
+        "digest": "sha256:1b0e5910ce57394f7475a5e6b9731028366cc6b375899f741dd993ae470ffd7c",
+        "size": 26248376
+      },
+      {
+        "name": "edgee.x86_64-unknown-linux-gnu.sha256",
+        "url": "https://github.com/edgee-ai/edgee/releases/download/v0.18.6/edgee.x86_64-unknown-linux-gnu.sha256",
+        "digest": "sha256:b18df867ba95ef26351fe8fcfa55d2e80bde75476822a9ed8b42911e34c23524",
+        "size": 65
+      },
+      {
+        "name": "edgee.x86_64-unknown-linux-musl",
+        "url": "https://github.com/edgee-ai/edgee/releases/download/v0.18.6/edgee.x86_64-unknown-linux-musl",
+        "digest": "sha256:8134f16e0f75d8df0e29584a21ff0057b1cba52d4a70fb0eea034f808a2e4e10",
+        "size": 25615368
+      },
+      {
+        "name": "edgee.x86_64-unknown-linux-musl.sha256",
+        "url": "https://github.com/edgee-ai/edgee/releases/download/v0.18.6/edgee.x86_64-unknown-linux-musl.sha256",
+        "digest": "sha256:fbcbfe3e0247d6d81cdddbffe1f4a26a5afedecab451a9f558d5aa3e7ae4f1f8",
+        "size": 65
+      }
+    ]
+  },
+  {
+    "name": "lean-ctx",
+    "repo": "yvgude/lean-ctx",
+    "tag": "v3.12.11",
+    "assets": [
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-gnu-archive.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-gnu-archive.tar.gz",
+        "digest": "sha256:406c9c6ea29909457439a025e593c0b6149ebc4213e7ab34e8b82111655fbd9e",
+        "size": 3012202
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-gnu-manifest.json",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-gnu-manifest.json",
+        "digest": "sha256:9817708d05e55f7367c3d579d577641ed3925ee3885aca852c995e9001636780",
+        "size": 515
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-gnu-manifest.sig",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-gnu-manifest.sig",
+        "digest": "sha256:14fb56bebf4622d45a80814823e2cce0d8f7f1d6fefaca9ec980a2883ecc1102",
+        "size": 64
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": "sha256:7184e146b86fb6f332e4f5bbf72c3ae205b84d80f8ed6e54b19ec1b17189a85b",
+        "size": 2999383
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-musl-archive.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-musl-archive.tar.gz",
+        "digest": "sha256:c17c91fd6dcb56b34020bee59152d14e582488a9ee67ad753a854825f55f5509",
+        "size": 3097932
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-musl-manifest.json",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-musl-manifest.json",
+        "digest": "sha256:ac72308fa0ea418717abaef8c0b67552f836f416a29eaeb9a76955e19c94ecbf",
+        "size": 515
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-musl-manifest.sig",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-musl-manifest.sig",
+        "digest": "sha256:4952f21b74d2336230f2f9971d7aae8e0b7fa538ee5292654437c7d1d1f7c5d8",
+        "size": 64
+      },
+      {
+        "name": "lean-ctx-cockpit-x86_64-unknown-linux-musl.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-cockpit-x86_64-unknown-linux-musl.tar.gz",
+        "digest": "sha256:ebaf2dd3114c08d9232ba4130976a18e5c2d0ea1510305b099009dcf3029d4aa",
+        "size": 3078211
+      },
+      {
+        "name": "lean-ctx-x86_64-unknown-linux-gnu-cuda.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-x86_64-unknown-linux-gnu-cuda.tar.gz",
+        "digest": "sha256:98e50a16a6609a4635d154b53d6eda238e1f0d0587f380d05d9d22e10cc032d9",
+        "size": 35322717
+      },
+      {
+        "name": "lean-ctx-x86_64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": "sha256:631a7294736f5273e69a982d1ef49116d72e8d06cfe19e230b123c280ba9d8ca",
+        "size": 35439326
+      },
+      {
+        "name": "lean-ctx-x86_64-unknown-linux-musl.tar.gz",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-x86_64-unknown-linux-musl.tar.gz",
+        "digest": "sha256:2530402dda5809afea49eba9c1511bc43cc830b3bf93f7db8cf2eaa75e2b4a57",
+        "size": 35407501
+      },
+      {
+        "name": "thinkery_leanctx_engine-3.12.11-py3-none-manylinux_2_35_x86_64.whl",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/thinkery_leanctx_engine-3.12.11-py3-none-manylinux_2_35_x86_64.whl",
+        "digest": "sha256:53d2fb4995bda899fa253074f3be1d5c20de694347097063740151c657d9450b",
+        "size": 35188535
+      },
+      {
+        "name": "thinkery_leanctx_engine-3.12.11-py3-none-musllinux_1_2_x86_64.whl",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/thinkery_leanctx_engine-3.12.11-py3-none-musllinux_1_2_x86_64.whl",
+        "digest": "sha256:264c1ce5ed2a6364062209afcb6bef6452da4e1c22c9d169590fb67cd7b8b697",
+        "size": 35164222
+      },
+      {
+        "name": "thinkery_leanctx_engine_cuda-3.12.11-py3-none-manylinux_2_35_x86_64.whl",
+        "url": "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/thinkery_leanctx_engine_cuda-3.12.11-py3-none-manylinux_2_35_x86_64.whl",
+        "digest": "sha256:6b47206b438e4b06e576a66ec1fe5c6eba9b9340e8ff006d8ca5e444bbd7fd28",
+        "size": 35071162
+      }
+    ]
+  }
+]
