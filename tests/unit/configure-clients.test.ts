@@ -21,6 +21,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -314,6 +315,7 @@ describe('configure-clients', () => {
         env: {
           ...process.env,
           TOKEN_OPTIMIZER_STATE_DIR: join(root, '.state'),
+          TOKEN_OPTIMIZER_LOG_DIR: join(root, '.logs'),
         },
       });
     const unregistered = fire('s2');
@@ -351,6 +353,14 @@ describe('configure-clients', () => {
     const shadowed = fire('s3');
     expect(shadowed.status).toBe(0);
     expect(shadowed.stdout).toBe('');
+    // Logged as skipped, with its session bound -- not as an anonymous success.
+    const logs = join(root, '.logs');
+    const lines = readdirSync(logs)
+      .flatMap((name) => read(logs, name).split('\n'))
+      .filter((line) => line.includes('shadowed_by_project'));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines[0]).toContain('"outcome":"skipped"');
+    expect(lines[0]).not.toContain('"sessionIdHash":null');
   });
 
   it('uninstall gives back the files it started from, and keeps what the user changed', () => {
@@ -536,6 +546,112 @@ describe('configure-clients', () => {
     const left = parseJsonc(read(root, file)).hooks;
     expect(left.preToolUse).toEqual([edited]);
     expect(left.sessionStart).toBeUndefined();
+    // The kept registration still runs its script, so the runtime stays.
+    expect(
+      existsSync(join(root, '.cursor/hooks/token-optimizer/pre-tool.mjs'))
+    ).toBe(true);
+  });
+
+  it('keeps the claim on a skipped event, so restoring the entry lets uninstall remove it', () => {
+    const root = home(['.cursor']);
+    run(root);
+    const file = '.cursor/hooks.json';
+    const original = read(root, file);
+    const hooks = parseJsonc(original).hooks;
+    put(
+      root,
+      file,
+      setJsoncMember(
+        original,
+        ['hooks', 'preToolUse'],
+        [{ ...hooks.preToolUse[0], timeout: 99 }]
+      )
+    );
+    run(root);
+    put(root, file, original);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, file))).toBe(false);
+    expect(existsSync(join(root, '.cursor/hooks/token-optimizer'))).toBe(false);
+  });
+
+  it('one recorded entry never accounts for a user copy of it', () => {
+    const root = home(['.cursor']);
+    run(root);
+    const file = '.cursor/hooks.json';
+    const entry = parseJsonc(read(root, file)).hooks.preToolUse[0];
+    put(
+      root,
+      file,
+      setJsoncMember(read(root, file), ['hooks', 'preToolUse'], [entry, entry])
+    );
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(parseJsonc(read(root, file)).hooks.preToolUse).toEqual([entry]);
+  });
+
+  it('never overwrites an edited hook script, nor claims one setup did not write', () => {
+    const shippedRoot = home(['.cursor']);
+    run(shippedRoot);
+    const script = '.cursor/hooks/token-optimizer/pre-tool.mjs';
+    const shippedText = read(shippedRoot, script);
+
+    // Placed by the user before setup, byte-identical to ours.
+    const root = home(['.cursor']);
+    put(root, script, shippedText);
+    run(root);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(read(root, script)).toBe(shippedText);
+
+    // Written by setup, then edited: a refresh keeps the edit.
+    const other = home(['.cursor']);
+    run(other);
+    put(other, script, `${shippedText}\n// mine\n`);
+    const again = run(other);
+    expect(read(other, script)).toContain('// mine');
+    expect(again.notes.join('\n')).toContain('pre-tool.mjs: it was edited');
+  });
+
+  it('removes a recorded Antigravity rule even when Gemini now carries the guidance', () => {
+    const root = home(['.gemini/config']);
+    put(root, '.gemini/settings.json', '{}\n');
+    run(root, { only: ['antigravity'] });
+    const rule = '.gemini/config/rules/token-optimizer.md';
+    expect(existsSync(join(root, rule))).toBe(true);
+    run(root, { only: ['gemini'] });
+    const gemini = read(root, '.gemini/GEMINI.md');
+    put(
+      root,
+      '.gemini/GEMINI.md',
+      gemini.replace(/(>>> -->\n)/, '$1my edit\n')
+    );
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, rule))).toBe(false);
+  });
+
+  it('uninstalls from the Kilo config setup wrote, after Kilo moved to another', () => {
+    const root = home(['.config/kilo']);
+    run(root, { only: ['kilo'] });
+    const jsonc = '.config/kilo/kilo.jsonc';
+    expect(parseJsonc(read(root, jsonc)).mcp['token-optimizer']).toBeDefined();
+    const theirs = '{ "mcp": {} }\n';
+    put(root, '.config/kilo/kilo.json', theirs);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, jsonc))).toBe(false);
+    expect(read(root, '.config/kilo/kilo.json')).toBe(theirs);
+  });
+
+  it('touches no client file when the ownership record cannot be saved', () => {
+    const root = home(['.factory']);
+    // A file where the record's directory has to be.
+    put(root, '.token-optimizer', 'not a directory');
+    const result = run(root, { only: ['droid'] });
+    expect(status(result)).toEqual({ droid: 'failed' });
+    expect(existsSync(join(root, '.factory/mcp.json'))).toBe(false);
+    expect(existsSync(join(root, '.factory/AGENTS.md'))).toBe(false);
   });
 
   it('a failed uninstall keeps what it could not remove for a retry, and is not undone by a refresh', () => {
@@ -550,7 +666,9 @@ describe('configure-clients', () => {
       platform: 'linux',
       apply: true,
     });
-    expect(failed.some((row) => row.failed)).toBe(true);
+    const row = failed.find((each) => each.failed);
+    // The failure still reports the guidance it had already removed.
+    expect(row?.changed?.some((path) => path.endsWith('AGENTS.md'))).toBe(true);
     // The update path does not put back the guidance that was removed.
     expect(status(run(root, { existing: true }))).toEqual({});
     put(root, '.factory/mcp.json', good);

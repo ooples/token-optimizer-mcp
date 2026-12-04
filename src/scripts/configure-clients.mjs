@@ -549,28 +549,36 @@ export function clientSetups(context) {
       detect: () => has('kilo') || existsSync(join(xdg, 'kilo')),
       steps: () => {
         const base = join(xdg, 'kilo');
-        const config = existsSync(join(base, 'kilo.json'))
+        const active = existsSync(join(base, 'kilo.json'))
           ? join(base, 'kilo.json')
           : join(base, 'kilo.jsonc');
         const rules = join(base, 'rules', `${SERVER}.md`);
+        // Setup writes the config Kilo reads now; uninstall cleans every one
+        // the record says setup wrote, even if Kilo has since switched files.
+        const claims = Object.keys(context.record?.clients.kilo?.owned ?? {});
+        const configs = context.reverting
+          ? [join(base, 'kilo.jsonc'), join(base, 'kilo.json')].filter((file) =>
+              claims.some((id) => id.includes(`:${slash(file)}#`))
+            )
+          : [active];
         return [
-          {
+          ...configs.map((config) => ({
             kind: 'json',
             file: config,
             path: ['mcp', SERVER],
             value: mcpEntry('kilo/kilo.jsonc', 'mcp'),
-          },
+          })),
           {
             kind: 'file',
             file: rules,
             text: shipped(root, 'kilo/token-optimizer.md'),
           },
-          {
+          ...configs.map((config) => ({
             kind: 'json-list',
             file: config,
             path: ['instructions'],
             item: slash(rules),
-          },
+          })),
           // The plugin finds its hooks beside its own directory, so the global
           // plugin runs ~/.config/kilo/hooks/token-optimizer.
           {
@@ -745,6 +753,17 @@ function saveRecord(home, record) {
   renameSync(temporary, file);
 }
 
+/** saveRecord for a `finally`: a failure is reported, never thrown past it. */
+function trySave(home, record, notes) {
+  try {
+    saveRecord(home, record);
+  } catch (error) {
+    notes.push(
+      `${recordPath(home)}: could not be saved (${error?.message || error}); run this again once it is writable`
+    );
+  }
+}
+
 const hash = (value) =>
   createHash('sha256')
     .update(
@@ -760,13 +779,55 @@ const key = (kind, file, part = '') =>
 const entryDigest = (event, entry) => `${event}:${hash(entry)}`;
 
 /**
+ * Which of `entries` setup wrote, as one boolean per entry. Each recorded
+ * digest accounts for one occurrence: a user's exact copy of an entry we
+ * wrote is the user's, and one record never authorizes changing two.
+ */
+function ownedEntries(step, event, entries, recorded) {
+  const left = new Map();
+  for (const digest of recorded) left.set(digest, (left.get(digest) ?? 0) + 1);
+  return entries.map((entry) => {
+    if (!step.owns(entry)) return false;
+    const digest = entryDigest(event, entry);
+    if (!left.get(digest)) return false;
+    left.set(digest, left.get(digest) - 1);
+    return true;
+  });
+}
+
+/**
+ * Do registrations that uninstall keeps -- ours, edited since -- still run
+ * the hook scripts? Their runtime must stay until nothing references it.
+ */
+function keptRegistrations(steps, owned) {
+  return steps.some((step) => {
+    if (step.kind !== 'hook-events') return false;
+    const recorded = Array.isArray(owned[key('hooks', step.file)])
+      ? owned[key('hooks', step.file)]
+      : [];
+    const text = read(step.file);
+    if (text === null) return false;
+    const hooks = parseJsonc(text).hooks ?? {};
+    return Object.entries(hooks).some(([event, entries]) => {
+      if (!Array.isArray(entries)) return false;
+      const mine = ownedEntries(step, event, entries, recorded);
+      return entries.some((entry, at) => step.owns(entry) && !mine[at]);
+    });
+  });
+}
+
+/**
  * Writes `next` over `file`, keeping one backup. `current` is the text the
  * edit was built from: the write is refused if the file has changed since,
  * so an editor's save in between is never overwritten with a stale edit.
  */
-function commit(file, current, next) {
+function commit(file, current, next, ours = false) {
   const before = current === null ? null : Buffer.from(current, 'utf8');
-  if (before !== null && !existsSync(`${file}.before-token-optimizer`)) {
+  if (
+    before !== null &&
+    !ours &&
+    !existsSync(`${file}.before-token-optimizer`)
+  ) {
     writeFileSync(`${file}.before-token-optimizer`, before, {
       flag: 'wx',
       mode: 0o600,
@@ -792,7 +853,13 @@ function apply(step, context) {
   const { check, root, owned } = context;
   const write = (file, current, next) => {
     if (contentMatches(current, next)) return [];
-    if (!check) commit(file, current, next);
+    if (!check) {
+      const created = key('created', file);
+      // A file setup created has nothing of the user's to back up, and a
+      // backup of it would hide that it was ours to delete on uninstall.
+      commit(file, current, next, Boolean(owned[created]));
+      if (current === null) owned[created] = '1';
+    }
     return [file];
   };
   /** Records `id` as `digest` after `changed` -- the write -- completed. */
@@ -855,7 +922,7 @@ function apply(step, context) {
       const current = read(step.file);
       const parsed = parseJsonc(current ?? '');
       const id = key('hooks', step.file);
-      const recorded = new Set(Array.isArray(owned[id]) ? owned[id] : []);
+      const recorded = Array.isArray(owned[id]) ? owned[id] : [];
       let next = current ?? '';
       if (step.version !== undefined && parsed.version === undefined) {
         next = setJsoncMember(next, ['version'], step.version);
@@ -873,27 +940,25 @@ function apply(step, context) {
         if (event in existing && !Array.isArray(existing[event])) continue;
         const entries = existing[event] ?? [];
         // Ours to replace: an entry setup wrote, still exactly as written.
-        const replaceable = (entry) =>
-          step.owns(entry) && recorded.has(entryDigest(event, entry));
+        const mine = ownedEntries(step, event, entries, recorded);
         // One that runs our script but is not that is the user's -- edited,
         // or added by hand -- and adding ours beside it would run it twice.
-        if (entries.some((entry) => step.owns(entry) && !replaceable(entry))) {
+        if (entries.some((entry, at) => step.owns(entry) && !mine[at])) {
           preserve(step.file, `its ${event} hook runs token-optimizer already`);
+          // The claims on this event's untouched entries still stand.
+          written.push(
+            ...recorded.filter((digest) => digest.startsWith(`${event}:`))
+          );
           continue;
         }
         const ours = step.events[event] ?? [];
         written.push(...ours.map((entry) => entryDigest(event, entry)));
-        const kept = entries.filter((entry) => !replaceable(entry));
+        const kept = entries.filter((_, at) => !mine[at]);
         if (JSON.stringify([...kept, ...ours]) === JSON.stringify(entries))
           continue;
         // In place, so the user's own entries and comments stay as written.
         next = Array.isArray(existing[event])
-          ? editJsoncArray(
-              next,
-              ['hooks', event],
-              (entry) => !replaceable(entry),
-              ours
-            )
+          ? editJsoncArray(next, ['hooks', event], (_, at) => !mine[at], ours)
           : setJsoncMember(next, ['hooks', event], ours);
       }
       return own(id, written, write(step.file, current, next));
@@ -1012,11 +1077,13 @@ function apply(step, context) {
         destination: step.dest,
         check,
         rewrite: step.rewrite ?? null,
-      });
-      if (!check) {
-        for (const file of result.files) {
-          if (!existsSync(file)) continue;
-          owned[key('hookfile', file)] = hash(readFileSync(file, 'utf8'));
+        // A file that differs is replaced only when it is still what setup
+        // wrote; one the user edited, or put there themselves, is kept.
+        mayReplace: (file, text) => owned[key('hookfile', file)] === hash(text),
+        // Claimed as each write lands, so a later failure loses no claim. An
+        // identical file setup did not write is never claimed.
+        onWritten: (file, contents) => {
+          owned[key('hookfile', file)] = hash(contents);
           // Only our own extensionless wrappers are made executable.
           if (
             step.executable &&
@@ -1024,8 +1091,9 @@ function apply(step, context) {
             !/\.[^\\/]+$/.test(file)
           )
             chmodSync(file, 0o755);
-        }
-      }
+        },
+      });
+      for (const file of result.kept) preserve(file, 'it was edited');
       return (check ? result.pending : result.written).length
         ? [step.dest]
         : [];
@@ -1047,20 +1115,28 @@ function revert(step, context) {
     context.notes.push(`${file}: kept, ${why}`);
     return [];
   };
-  const write = (file, current, next) => {
+  const write = (file, current, next, skeleton = []) => {
     if (current === null || contentMatches(current, next)) return [];
-    // A file the install created (no backup was needed) and that now holds
-    // nothing goes back to not existing.
-    const created = !existsSync(`${file}.before-token-optimizer`);
+    // A file the install created and that now holds nothing -- or only the
+    // members setup put there to make it valid, such as `version` -- goes
+    // back to not existing.
+    const createdId = key('created', file);
+    const created =
+      Boolean(owned[createdId]) ||
+      !existsSync(`${file}.before-token-optimizer`);
     let empty = !next.trim();
     try {
-      empty ||= Object.keys(parseJsonc(next)).length === 0;
+      empty ||= Object.keys(parseJsonc(next)).every((member) =>
+        skeleton.includes(member)
+      );
     } catch {
       // Not JSON; only a blank file counts as empty.
     }
     if (applying) {
-      if (created && empty) rmSync(file);
-      else
+      if (created && empty) {
+        rmSync(file);
+        delete owned[createdId];
+      } else
         replaceProfile(
           file,
           Buffer.from(current, 'utf8'),
@@ -1120,22 +1196,28 @@ function revert(step, context) {
       const current = read(step.file);
       if (!Array.isArray(owned[id])) return [];
       if (current === null) return done(id, []);
-      const recorded = new Set(owned[id]);
       const hooks = parseJsonc(current).hooks ?? {};
       let next = current;
       for (const [event, entries] of Object.entries(hooks)) {
         if (!Array.isArray(entries)) continue;
-        const ours = (entry) =>
-          step.owns(entry) && recorded.has(entryDigest(event, entry));
-        if (entries.some((entry) => step.owns(entry) && !ours(entry)))
+        const mine = ownedEntries(step, event, entries, owned[id]);
+        if (entries.some((entry, at) => step.owns(entry) && !mine[at]))
           keep(step.file, `its edited ${event} hook`);
-        const kept = entries.filter((entry) => !ours(entry));
+        const kept = entries.filter((_, at) => !mine[at]);
         if (kept.length === entries.length) continue;
         next = kept.length
-          ? editJsoncArray(next, ['hooks', event], (entry) => !ours(entry))
+          ? editJsoncArray(next, ['hooks', event], (_, at) => !mine[at])
           : prune(next, ['hooks', event]);
       }
-      return done(id, write(step.file, current, next));
+      return done(
+        id,
+        write(
+          step.file,
+          current,
+          next,
+          step.version === undefined ? [] : ['version']
+        )
+      );
     }
     case 'toml-server': {
       const id = key('toml', step.file);
@@ -1167,7 +1249,10 @@ function revert(step, context) {
         return keep(step.file, 'the token-optimizer guidance there was edited');
       return done(id, write(step.file, current, removeGuidance(current)));
     }
-    case 'file': {
+    // A `remove` step names a file an earlier setup may have written; it is
+    // cleaned up exactly like a `file` one: only if recorded and unchanged.
+    case 'file':
+    case 'remove': {
       const id = key('file', step.file);
       const current = read(step.file);
       if (!owned[id]) return [];
@@ -1176,8 +1261,6 @@ function revert(step, context) {
       if (applying) rmSync(step.file);
       return done(id, [step.file]);
     }
-    case 'remove':
-      return [];
     case 'yaml-servers': {
       const current = read(step.file);
       const ids = ['mcpServers', 'rules']
@@ -1218,6 +1301,16 @@ function revert(step, context) {
       );
     }
     case 'hooks': {
+      // A registration the user kept still runs these scripts; removing them
+      // would leave it pointing at nothing.
+      if (keptRegistrations(context.steps ?? [], owned)) {
+        const ids = Object.keys(owned).filter((id) =>
+          slash(id).startsWith(`hookfile:${slash(step.dest)}/`)
+        );
+        return ids.length
+          ? keep(step.dest, 'a hook registration you kept still runs it')
+          : [];
+      }
       const removed = [];
       for (const [id, digest] of Object.entries(owned)) {
         if (!id.startsWith('hookfile:')) continue;
@@ -1282,24 +1375,28 @@ export function unconfigureClients({
     platform,
     notes,
     record,
+    reverting: true,
     configured: new Set(),
   };
   for (const client of clientSetups(context)) {
     const entry = record.clients[client.id];
     if (!entry) continue;
     const owned = applying ? entry.owned : { ...entry.owned };
-    if (applying) {
-      entry.active = false;
-      saveRecord(home, record);
-    }
     try {
+      if (applying) {
+        entry.active = false;
+        saveRecord(home, record);
+      }
       // Every step is tried: one file that cannot be cleaned does not keep
       // the others in place, and its failure is still reported.
       const changed = [];
       const errors = [];
-      for (const step of client.steps().reverse()) {
+      const steps = client.steps();
+      for (const step of [...steps].reverse()) {
         try {
-          changed.push(...revert(step, { ...context, apply: applying, owned }));
+          changed.push(
+            ...revert(step, { ...context, apply: applying, owned, steps })
+          );
         } catch (error) {
           errors.push(error?.message || String(error));
         }
@@ -1309,6 +1406,8 @@ export function unconfigureClients({
           id: client.id,
           name: client.name,
           failed: errors.join('; '),
+          // What was already removed is reported with the error.
+          changed: [...new Set(changed)],
         });
       else if (changed.length)
         rows.push({
@@ -1325,7 +1424,7 @@ export function unconfigureClients({
     } finally {
       if (applying) {
         if (!Object.keys(entry.owned).length) delete record.clients[client.id];
-        saveRecord(home, record);
+        trySave(home, record, notes);
       }
     }
   }
@@ -1382,7 +1481,14 @@ export function configureClients({
         });
         continue;
       }
-      if (!check) record.clients[client.id] = entry;
+      if (!check) {
+        record.clients[client.id] = entry;
+        // Published BEFORE any client file changes: a record that cannot be
+        // saved fails the client here, rather than after writes nothing
+        // remembers -- which a retry would then find identical and leave
+        // unclaimed, and uninstall could never remove.
+        saveRecord(home, record);
+      }
       const changed = [];
       for (const step of client.steps()) {
         changed.push(...apply(step, { ...context, owned }));
@@ -1406,7 +1512,7 @@ export function configureClients({
       if (!check && record.clients[client.id] === entry) {
         if (!entry.active && !Object.keys(entry.owned).length)
           delete record.clients[client.id];
-        saveRecord(home, record);
+        trySave(home, record, context.notes);
       }
     }
   }

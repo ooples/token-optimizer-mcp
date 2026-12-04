@@ -259,7 +259,7 @@ export function editJsoncArray(text, path, keep, append = []) {
   }
   const items = JSON.parse(stripJsonc(next.slice(node.start, node.end)));
   for (let index = items.length - 1; index >= 0; index -= 1) {
-    if (!keep(items[index]))
+    if (!keep(items[index], index))
       next = removeAt(next, containerAt(next, path), index);
   }
   for (const value of append) {

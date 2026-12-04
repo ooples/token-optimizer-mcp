@@ -59,11 +59,12 @@ for (const path of activateShells({ remove: true, apply })) {
 if (!process.env.TOKEN_OPTIMIZER_SETTINGS) {
   const rows = unconfigureClients({ apply });
   for (const row of rows) {
-    console.log(
-      row.failed
-        ? `${row.name}: could not be checked -- ${row.failed}`
-        : `${apply ? 'Removed' : 'Would remove'} the ${row.name} configuration from ${row.changed.join(', ')}`
-    );
+    if (row.changed?.length)
+      console.log(
+        `${apply ? 'Removed' : 'Would remove'} the ${row.name} configuration from ${row.changed.join(', ')}`
+      );
+    if (row.failed)
+      console.log(`${row.name}: could not be fully removed -- ${row.failed}`);
   }
   for (const note of rows.notes) console.log(note);
 }

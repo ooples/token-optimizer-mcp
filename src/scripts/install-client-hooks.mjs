@@ -172,6 +172,13 @@ export function installClientHooks({
   // absolute one. Returns the new text, the text unchanged, or null to leave a
   // file out (a repository manifest that means nothing in that directory).
   rewrite = null,
+  // Asked before an existing file that differs is replaced; false leaves it
+  // as it is (reported in `kept`). The user-level configurator answers from
+  // its ownership record, so a script the user edited is never overwritten.
+  mayReplace = null,
+  // Told of each file as soon as it is written, so a caller recording what
+  // it owns loses nothing when a later write fails.
+  onWritten = null,
 } = {}) {
   const spec = specFor(client, { cwd });
   if (!destination && !spec.defaultDestination) {
@@ -190,6 +197,22 @@ export function installClientHooks({
   const pending = [];
   // Every path this install owns, current or not: what an uninstall may remove.
   const files = [];
+  const kept = [];
+  /** Queues `contents` for `destinationPath` unless it is current or kept. */
+  const plan = (item) => {
+    files.push(item.destinationPath);
+    const current = readIfExists(item.destinationPath);
+    if (contentMatches(current, item.contents)) return;
+    if (
+      current !== null &&
+      mayReplace &&
+      !mayReplace(item.destinationPath, current)
+    ) {
+      kept.push(item.destinationPath);
+      return;
+    }
+    pending.push(item);
+  };
 
   for (const name of entryFiles(from)) {
     const source = join(from, name);
@@ -197,27 +220,28 @@ export function installClientHooks({
     if (rewrite) {
       const contents = rewrite(name, readIfExists(source) ?? '');
       if (contents === null) continue;
-      files.push(destinationPath);
-      if (contentMatches(readIfExists(destinationPath), contents)) continue;
-      pending.push({ kind: 'core', contents, destinationPath, name });
+      plan({ kind: 'core', contents, destinationPath, name });
       continue;
     }
-    files.push(destinationPath);
-    if (
-      contentMatches(readIfExists(destinationPath), readIfExists(source) ?? '')
-    )
-      continue;
-    pending.push({ kind: 'entry', source, destinationPath, name });
+    plan({
+      kind: 'entry',
+      source,
+      contents: readIfExists(source) ?? '',
+      destinationPath,
+      name,
+    });
   }
   for (const name of ordered) {
-    const contents = composeCoreFile(root, name);
-    const destinationPath = join(libraryDirectory, name);
-    files.push(destinationPath);
-    if (contentMatches(readIfExists(destinationPath), contents)) continue;
-    pending.push({ kind: 'core', contents, destinationPath, name });
+    plan({
+      kind: 'core',
+      contents: composeCoreFile(root, name),
+      destinationPath: join(libraryDirectory, name),
+      name,
+    });
   }
 
-  if (check) return { client, destination: target, written, pending, files };
+  const report = { client, destination: target, written, pending, files, kept };
+  if (check) return report;
 
   for (const item of pending) {
     mkdirSync(dirname(item.destinationPath), { recursive: true });
@@ -227,8 +251,9 @@ export function installClientHooks({
       writeAtomic(item.destinationPath, item.contents);
     }
     written.push(relative(target, item.destinationPath));
+    onWritten?.(item.destinationPath, item.contents);
   }
-  return { client, destination: target, written, pending, files };
+  return report;
 }
 
 if (isMainModule(import.meta.url)) {

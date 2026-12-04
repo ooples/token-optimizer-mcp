@@ -1471,9 +1471,13 @@ function shadowedByProject(clientName, raw) {
 
 /**
  * Steps aside for the project copy, still answering the way the client
- * requires: Cline reads a reply on every hook, and Stop requires JSON.
+ * requires: Cline reads a reply on every hook, and Stop requires JSON. The
+ * exit is recorded as skipped and attributed to its session, not counted as a
+ * completed run nobody can place.
  */
-function leaveToProject(client, event) {
+function leaveToProject(client, event, invocation, raw, input) {
+  invocation.bind(raw, null, input.bytes);
+  invocation.skip('shadowed_by_project');
   if (client?.contextStyle === 'cline')
     emit({ cancel: false, contextModification: '', errorMessage: '' });
   else if (event === 'stop') emit({});
@@ -1534,7 +1538,8 @@ async function runHook(clientName, event, invocation) {
   if (event === 'post-tool-failure') {
     const input = await readPayloadResult({ timeoutMs: 1000 });
     const raw = input.payload || {};
-    if (shadowedByProject(clientName, raw)) leaveToProject(client, event);
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId = raw.session_id ?? raw.sessionId ?? 'default';
@@ -1569,7 +1574,8 @@ async function runHook(clientName, event, invocation) {
     // the Stop harvest rides the model call that is being made anyway.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
-    if (shadowedByProject(clientName, raw)) leaveToProject(client, event);
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId =
@@ -1627,7 +1633,8 @@ async function runHook(clientName, event, invocation) {
     // must never be held up or rejected by the optimizer.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
-    if (shadowedByProject(clientName, raw)) leaveToProject(client, event);
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId =
@@ -1682,7 +1689,8 @@ async function runHook(clientName, event, invocation) {
     // the host supplies one.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
-    if (shadowedByProject(clientName, raw)) leaveToProject(client, event);
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const cwd = payloadCwd(raw);
@@ -1837,7 +1845,8 @@ async function runHook(clientName, event, invocation) {
 
   const input = await readPayloadResult();
   const raw = input.payload;
-  if (shadowedByProject(clientName, raw)) leaveToProject(client, event);
+  if (shadowedByProject(clientName, raw))
+    leaveToProject(client, event, invocation, raw, input);
   if (!raw) {
     invocation.noteInput(input.status, input.bytes);
     // Stop requires JSON on stdout even when it has nothing to add.
