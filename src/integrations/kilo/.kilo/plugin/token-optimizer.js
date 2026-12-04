@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Kilo's plugin API is in-process while the other clients execute command
@@ -7,7 +9,18 @@ import { join } from 'node:path';
  * graph delivery, structural capture, and metrics stay in the shared engine.
  */
 export const TokenOptimizerPlugin = async ({ directory }) => {
-  const hooks = join(directory, '.kilo', 'hooks', 'token-optimizer');
+  // A project's own hooks win, as its config does. Otherwise this is the
+  // global plugin (~/.config/kilo/plugin), whose hooks sit beside its
+  // directory: ~/.config/kilo/hooks/token-optimizer.
+  const project = join(directory, '.kilo', 'hooks', 'token-optimizer');
+  const hooks = existsSync(project)
+    ? project
+    : join(
+        dirname(fileURLToPath(import.meta.url)),
+        '..',
+        'hooks',
+        'token-optimizer'
+      );
   const pending = new Map();
 
   const invoke = (entry, payload) => {

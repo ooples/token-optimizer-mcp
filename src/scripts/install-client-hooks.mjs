@@ -167,6 +167,11 @@ export function installClientHooks({
   destination,
   cwd = process.cwd(),
   check = false,
+  // A user-level install runs the same entries from a fixed home directory, so
+  // a wrapper that names its script by project path is rewritten to the
+  // absolute one. Returns the new text, the text unchanged, or null to leave a
+  // file out (a repository manifest that means nothing in that directory).
+  rewrite = null,
 } = {}) {
   const spec = specFor(client, { cwd });
   if (!destination && !spec.defaultDestination) {
@@ -183,10 +188,21 @@ export function installClientHooks({
   const ordered = [...names.filter((n) => n !== last), last];
   const written = [];
   const pending = [];
+  // Every path this install owns, current or not: what an uninstall may remove.
+  const files = [];
 
   for (const name of entryFiles(from)) {
     const source = join(from, name);
     const destinationPath = join(target, name);
+    if (rewrite) {
+      const contents = rewrite(name, readIfExists(source) ?? '');
+      if (contents === null) continue;
+      files.push(destinationPath);
+      if (contentMatches(readIfExists(destinationPath), contents)) continue;
+      pending.push({ kind: 'core', contents, destinationPath, name });
+      continue;
+    }
+    files.push(destinationPath);
     if (
       contentMatches(readIfExists(destinationPath), readIfExists(source) ?? '')
     )
@@ -196,11 +212,12 @@ export function installClientHooks({
   for (const name of ordered) {
     const contents = composeCoreFile(root, name);
     const destinationPath = join(libraryDirectory, name);
+    files.push(destinationPath);
     if (contentMatches(readIfExists(destinationPath), contents)) continue;
     pending.push({ kind: 'core', contents, destinationPath, name });
   }
 
-  if (check) return { client, destination: target, written, pending };
+  if (check) return { client, destination: target, written, pending, files };
 
   for (const item of pending) {
     mkdirSync(dirname(item.destinationPath), { recursive: true });
@@ -211,7 +228,7 @@ export function installClientHooks({
     }
     written.push(relative(target, item.destinationPath));
   }
-  return { client, destination: target, written, pending };
+  return { client, destination: target, written, pending, files };
 }
 
 if (isMainModule(import.meta.url)) {

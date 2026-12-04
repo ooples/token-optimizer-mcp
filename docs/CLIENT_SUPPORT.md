@@ -91,6 +91,50 @@ veto they do not have.
 All ten generated configuration shapes are confirmed against published documentation,
 with the source URL recorded in each integration's README.
 
+## User-level configuration
+
+`token-optimizer-install` (and `token-optimizer-update` after an upgrade) writes
+these for each client it finds, from `src/scripts/configure-clients.mjs`. Paths
+are each client's documented user-level locations, checked against the client's
+documentation on 2026-12-04. `~/.config` means `$XDG_CONFIG_HOME` when it is set.
+
+| Client | MCP server | Guidance | Hooks |
+| --- | --- | --- | --- |
+| Codex | `~/.codex/config.toml` `[mcp_servers.token-optimizer]` | `~/.codex/AGENTS.md` (block) | `~/.codex/hooks/`, merged into `~/.codex/hooks.json` |
+| GitHub Copilot CLI | `~/.copilot/mcp-config.json` | `~/.copilot/copilot-instructions.md` (block) | `~/.copilot/hooks/token-optimizer.json` and `token-optimizer/` |
+| Gemini CLI | `~/.gemini/settings.json` `mcpServers` | `~/.gemini/GEMINI.md` (block) | `~/.gemini/token-optimizer/hooks/`, in `settings.json` `hooks` |
+| Antigravity CLI | `~/.gemini/config/mcp_config.json` | `~/.gemini/config/rules/token-optimizer.md` | `~/.gemini/config/token-optimizer/hooks/`, in `config/hooks.json` |
+| Qwen Code | `~/.qwen/settings.json` `mcpServers` | `~/.qwen/QWEN.md` (block) | `~/.qwen/hooks/token-optimizer/`, in `settings.json` `hooks` |
+| Cursor | `~/.cursor/mcp.json` | none: user rules are not file-based | `~/.cursor/hooks/token-optimizer/`, in `~/.cursor/hooks.json` |
+| Windsurf | `~/.codeium/windsurf/mcp_config.json` | `~/.codeium/windsurf/memories/global_rules.md` (block) | `~/.codeium/windsurf/hooks/token-optimizer/`, in `hooks.json` |
+| Cline | `~/.cline/data/settings/cline_mcp_settings.json` | `~/.cline/rules/token-optimizer.md` | `~/.cline/hooks/` (one file per event) |
+| Kilo | `~/.config/kilo/kilo.jsonc` `mcp` | `~/.config/kilo/rules/token-optimizer.md`, listed in `instructions` | `~/.config/kilo/plugin/token-optimizer.js` and `hooks/token-optimizer/` |
+| Roo Code | `<editor>/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | `~/.roo/rules/token-optimizer.md` | none |
+| Zed | `~/.config/zed/settings.json` (`%APPDATA%\Zed` on Windows) `context_servers` | none: Zed has no global rules file | none |
+| Amp | `~/.config/amp/settings.json` `amp.mcpServers` | `~/.config/amp/AGENTS.md` (block) | none |
+| Continue | `~/.continue/config.yaml` `mcpServers` | the same file, `rules` | none |
+| Crush | `~/.config/crush/crush.json` `mcp` | `~/.config/crush/CRUSH.md` (block) | none |
+| Factory Droid | `~/.factory/mcp.json` | `~/.factory/AGENTS.md` (block) | none |
+
+"(block)" means a section between `token-optimizer managed guidance` markers in
+a file that is otherwise yours. These cases are left alone, and the installer
+says why:
+
+- **Codex plugin enabled** (`[plugins."token-optimizer@token-optimizer"]`): the
+  plugin already declares the server and hooks.
+- **Gemini extension installed** (`~/.gemini/extensions/token-optimizer`): the
+  same.
+- **A Cline hook slot already holds a hook of your own**: Cline runs one file
+  per event, so it is not ours to replace.
+- **Crush with a `crushrc`**: that is Crush's current format, which this does
+  not edit. The line to add is printed.
+
+Antigravity loads `~/.gemini/GEMINI.md` as well as its own rules, so when Gemini
+CLI's block is there it gets no second copy. Cline's current configuration
+documentation puts its MCP file at `~/.cline/data/settings/cline_mcp_settings.json`,
+which supersedes the `~/.cline/mcp.json` noted above. OpenCode's user-level
+setup follows #630, which places its plugin.
+
 ## Configuration, all clients
 
 The MCP server advertises its 18 essential tools by default. Set

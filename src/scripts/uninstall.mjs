@@ -31,6 +31,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { activateShells } from './managed-shell.mjs';
 import { activateWindowsCommands } from './windows-commands.mjs';
+import { unconfigureClients } from './configure-clients.mjs';
 import { removeDefaultRouting } from '../../dist/proxy/default-routing.js';
 import { applyCompactWindow } from '../../dist/proxy/compact-window.js';
 
@@ -52,6 +53,17 @@ for (const path of activateShells({ remove: true, apply })) {
   console.log(
     `${apply ? 'Removed' : 'Would remove'} managed client activation from ${path}`
   );
+}
+// What token-optimizer-install configured in the other clients on this
+// machine: our MCP entries, hooks and guidance blocks, never the user's own.
+if (!process.env.TOKEN_OPTIMIZER_SETTINGS) {
+  for (const row of unconfigureClients({ apply })) {
+    console.log(
+      row.failed
+        ? `${row.name}: could not be checked -- ${row.failed}`
+        : `${apply ? 'Removed' : 'Would remove'} the ${row.name} configuration from ${row.changed.join(', ')}`
+    );
+  }
 }
 // BEFORE THE HOOK RECORD IS TOUCHED, because this entry is the one that breaks a client if it
 // outlives us: settings.json would keep naming a proxy that is no longer there. It is removed even

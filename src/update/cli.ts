@@ -17,7 +17,10 @@
  * that `checkForUpdate` already makes for `doctor`.
  */
 
-import { argv, stdout } from 'node:process';
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { argv, execPath, stdout } from 'node:process';
+import { fileURLToPath } from 'node:url';
 import type { UpdateReport } from './check.js';
 import { UpdateState, checkForUpdate, describeUpdate } from './check.js';
 import type { ApplyOptions, UpgradeResult } from './apply.js';
@@ -124,6 +127,37 @@ export interface MainDependencies {
     options: ApplyOptions
   ) => Promise<UpgradeResult>;
   readonly write?: (text: string) => void;
+  /** Re-applies the client configuration from the upgraded package. */
+  readonly reconfigure?: () => Promise<string>;
+}
+
+/**
+ * Runs the UPGRADED package's client configurator.
+ *
+ * An upgrade replaces the package in place, so the script at this path is the
+ * new version's -- and so are the hook entries it composes into each client's
+ * user-level directory. Without this step those copies stayed at the version
+ * they were installed with: an update moved the server every client launches
+ * (`@latest`) and left behind the hooks that call it.
+ */
+function reconfigureClients(): Promise<string> {
+  const script = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+    'src',
+    'scripts',
+    'configure-clients.mjs'
+  );
+  return new Promise((resolve) => {
+    execFile(execPath, [script], { timeout: 120_000 }, (error, out, err) => {
+      resolve(
+        error
+          ? `Client configuration did not complete: ${String(err || error.message).trim()}`
+          : String(out).trim()
+      );
+    });
+  });
 }
 
 export async function main(
@@ -167,6 +201,10 @@ export async function main(
   } else {
     write(`${describeUpdate(report).join('\n')}\n${result.message}\n`);
     if (result.output !== null) write(`${result.output}\n`);
+  }
+  if (result.outcome === UpgradeOutcome.Upgraded) {
+    const configured = await (dependencies.reconfigure ?? reconfigureClients)();
+    if (!parsed.json && configured) write(`${configured}\n`);
   }
   return exitCode(result.outcome);
 }

@@ -19,6 +19,7 @@ import { activateShells } from './managed-shell.mjs';
 import { activateWindowsCommands } from './windows-commands.mjs';
 import { launcherCommands } from './managed-clients.mjs';
 import { repairCodexStartup } from './codex-startup.mjs';
+import { configureClients, describe, selection } from './configure-clients.mjs';
 import { maintainDefaultRouting } from '../../dist/proxy/default-routing.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -92,6 +93,18 @@ try {
     console.log(
       'The local compression proxy could not be started, so Claude Code was left unchanged.'
     );
+
+  // EVERY OTHER CLIENT ON THIS MACHINE, not only Claude Code: the MCP server,
+  // guidance and hooks each one's own documentation names, at user level.
+  // TOKEN_OPTIMIZER_CONFIGURE_CLIENTS=off skips it, or names the clients to do.
+  // A test pointing the installer at a scratch settings file configures none.
+  const clientSelection = selection();
+  if (clientSelection.enabled && !process.env.TOKEN_OPTIMIZER_SETTINGS) {
+    console.log('');
+    console.log('Other agent clients:');
+    for (const line of describe(configureClients({ root, only: clientSelection.only })))
+      console.log(`  ${line}`);
+  }
 
   console.log('');
   console.log('Verify it actually works with: npx token-optimizer-doctor');
