@@ -25,6 +25,8 @@ beforeEach(() => {
     ...process.env,
     TOKEN_OPTIMIZER_MCP_CAPABILITIES: 'wiki_write',
     TOKEN_OPTIMIZER_NUDGE_AFTER: '2',
+    // The default path is under test; a runner's own opt-in must not leak in.
+    TOKEN_OPTIMIZER_HARVEST_TURN: '',
     TOKEN_OPTIMIZER_STATE_DIR: join(workspace, '.state'),
     TOKEN_OPTIMIZER_WIKI_DIR: join(workspace, '.wiki'),
     TOKEN_OPTIMIZER_SHARED_DIR: join(workspace, '.shared'),
