@@ -22,6 +22,7 @@
 import {
   copyFileSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
@@ -136,7 +137,13 @@ function clientRootFor(spec, target) {
   if (!spec.plugin) return null;
   const hooksParent = dirname(target);
   const dotDir = dirname(hooksParent);
-  if (basename(hooksParent) !== 'hooks' || basename(dotDir) !== '.opencode') {
+  // All three levels: `.opencode/hooks/custom` is not the layout either, and
+  // placing extras for it would write outside the directory the caller named.
+  if (
+    basename(target) !== 'token-optimizer' ||
+    basename(hooksParent) !== 'hooks' ||
+    basename(dotDir) !== '.opencode'
+  ) {
     return null;
   }
   return dirname(dotDir);
@@ -164,20 +171,44 @@ const GUIDANCE_END = '<!-- <<< token-optimizer managed guidance <<< -->';
  * delete whatever the user wrote after it.
  */
 function mergeGuidance(existing, contents) {
-  const block = `${GUIDANCE_BEGIN}\n${contents.trimEnd()}\n${GUIDANCE_END}\n`;
-  // readIfExists() reports a missing file as null, and an empty file as ''
-  if (existing === null || existing === undefined) return { contents: block };
+  const region = `${GUIDANCE_BEGIN}\n${contents.trimEnd()}\n${GUIDANCE_END}`;
+  // null is a file that does not exist; an empty file is ''
+  if (existing === null || existing === undefined) return { contents: `${region}\n` };
   const start = existing.indexOf(GUIDANCE_BEGIN);
   const stop = existing.indexOf(GUIDANCE_END);
   if (start === -1 && stop === -1) {
     // additive: the whole existing file is kept, the block is appended
-    return { contents: `${existing.trimEnd()}\n\n${block}` };
+    return { contents: `${existing.trimEnd()}\n\n${region}\n` };
   }
-  if (start === -1 || stop < start || existing.indexOf(GUIDANCE_BEGIN, start + 1) !== -1) {
+  // Exactly one begin and one end, in order; a repeated marker of either
+  // kind leaves no single region to replace.
+  if (
+    start === -1 ||
+    stop < start ||
+    existing.indexOf(GUIDANCE_BEGIN, start + 1) !== -1 ||
+    existing.indexOf(GUIDANCE_END, stop + 1) !== -1
+  ) {
     return { refused: true };
   }
-  const rebuilt = existing.slice(0, start) + block + existing.slice(stop + GUIDANCE_END.length);
+  // Only the marker-delimited text is replaced; what surrounds it, including
+  // the newline before any instructions after it, is kept as it was, so a
+  // reinstall writes the same bytes.
+  const rebuilt =
+    existing.slice(0, start) + region + existing.slice(stop + GUIDANCE_END.length);
   return { contents: `${rebuilt.trimEnd()}\n` };
+}
+
+/**
+ * The guidance file's text: null when it does not exist, undefined when it
+ * exists and cannot be read. The two differ: merging into a file that could
+ * not be read would replace the project's instructions with ours alone.
+ */
+function readGuidance(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    return error && error.code === 'ENOENT' ? null : undefined;
+  }
 }
 
 /** Every file under `from`, as destination-relative paths, skipping any lib dir. */
@@ -296,8 +327,12 @@ export function installClientHooks({
       }
       const destinationPath = pathFrom(clientRoot, entry.dir);
       extraDestinations[kind] = destinationPath;
-      const existing = readIfExists(destinationPath);
       if (kind === 'guidance') {
+        const existing = readGuidance(destinationPath);
+        if (existing === undefined) {
+          extraRefusals.push(destinationPath);
+          continue;
+        }
         const merged = mergeGuidance(existing, contents);
         if (merged.refused) {
           extraRefusals.push(destinationPath);
@@ -312,7 +347,7 @@ export function installClientHooks({
         });
         continue;
       }
-      if (contentMatches(existing, contents)) continue;
+      if (contentMatches(readIfExists(destinationPath), contents)) continue;
       pending.push({ kind, contents, destinationPath, name: basename(destinationPath) });
     }
   }
@@ -326,7 +361,9 @@ export function installClientHooks({
   const guidanceTarget = extraDestinations.guidance ?? null;
   const pluginPending = pendingExtras.has('plugin');
   const guidancePending = pendingExtras.has('guidance');
-  const extrasPending = pluginPending || guidancePending;
+  // A refused guidance file is missing guidance too: still something to fix.
+  const extrasPending =
+    pluginPending || guidancePending || extraRefusals.length > 0;
 
   const report = {
     client,
@@ -338,6 +375,7 @@ export function installClientHooks({
     guidance: guidanceTarget,
     guidancePending,
     guidanceRefused: extraRefusals,
+    extrasPending,
     extrasSkipped,
   };
 
@@ -397,15 +435,16 @@ if (isMainModule(import.meta.url)) {
       } else if (result.plugin) {
         console.log(`  plugin present: ${result.plugin}`);
       }
-      if (result.guidancePending) {
+      if (result.guidanceRefused.length) {
+        for (const path of result.guidanceRefused) {
+          console.log(`  guidance NOT changed, merge it by hand: ${path}`);
+        }
+      } else if (result.guidancePending) {
         console.log(
           `  guidance MISSING, so the tool routing policy is not loaded: ${result.guidance}`
         );
       } else if (result.guidance) {
         console.log(`  guidance present: ${result.guidance}`);
-      }
-      for (const path of result.guidanceRefused ?? []) {
-        console.log(`  guidance NOT changed, merge it by hand: ${path}`);
       }
       if (result.extrasSkipped) {
         console.log(
@@ -421,9 +460,12 @@ if (isMainModule(import.meta.url)) {
         ? `${client} hooks already current in ${result.destination}`
         : `installed ${client} hooks: ${result.written.length} file(s) in ${result.destination}`
     );
-    for (const kind of ['plugin', 'guidance']) {
-      const where = result[kind];
-      if (where) console.log(`  ${kind}: ${where}`);
+    if (result.plugin) console.log(`  plugin: ${result.plugin}`);
+    for (const path of result.guidanceRefused) {
+      console.log(`  guidance NOT changed, merge it by hand: ${path}`);
+    }
+    if (result.guidance && !result.guidanceRefused.length) {
+      console.log(`  guidance: ${result.guidance}`);
     }
     if (result.extrasSkipped) {
       console.log(

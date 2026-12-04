@@ -169,4 +169,92 @@ describe('the check and the CLI refuse to call a dead install current', () => {
       rmSync(bare, { recursive: true, force: true });
     }
   });
+
+  it('a hooks directory under .opencode/hooks with another name is not the layout', () => {
+    const root = mkdtempSync(join(tmpdir(), 'to-custom-'));
+    try {
+      const custom = join(root, '.opencode', 'hooks', 'custom');
+      const result = installClientHooks({ client: 'opencode', destination: custom });
+      expect(result.extrasSkipped).toBe(true);
+      expect(existsSync(join(root, 'AGENTS.md'))).toBe(false);
+      expect(existsSync(join(root, '.opencode', 'plugins', 'token-optimizer.js'))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a block with a repeated end marker', () => {
+    const { root, hooks } = layoutSandbox();
+    const own = join(root, 'AGENTS.md');
+    try {
+      const text =
+        '# Rules\n<!-- >>> token-optimizer managed guidance >>> -->\nold\n' +
+        '<!-- <<< token-optimizer managed guidance <<< -->\nmine\n' +
+        '<!-- <<< token-optimizer managed guidance <<< -->\n';
+      writeFileSync(own, text);
+      const result = installClientHooks({ client: 'opencode', destination: hooks });
+      expect(result.guidanceRefused).toEqual([own]);
+      expect(readFileSync(own, 'utf8')).toBe(text);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('is idempotent when project instructions follow the managed block', () => {
+    const { root, hooks } = layoutSandbox();
+    const own = join(root, 'AGENTS.md');
+    try {
+      installClientHooks({ client: 'opencode', destination: hooks });
+      writeFileSync(own, `${readFileSync(own, 'utf8')}\n# After\n\nkeep me\n`);
+      const before = readFileSync(own, 'utf8');
+      const again = installClientHooks({ client: 'opencode', destination: hooks });
+      expect(again.guidancePending).toBe(false);
+      expect(readFileSync(own, 'utf8')).toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('never replaces a guidance file it cannot read', () => {
+    const { root, hooks } = layoutSandbox();
+    // A directory exists at the path but cannot be read as a file.
+    const own = join(root, 'AGENTS.md');
+    try {
+      mkdirSync(own, { recursive: true });
+      writeFileSync(join(own, 'keep.txt'), 'mine');
+      const result = installClientHooks({ client: 'opencode', destination: hooks });
+      expect(result.guidanceRefused).toEqual([own]);
+      expect(readFileSync(join(own, 'keep.txt'), 'utf8')).toBe('mine');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('--check and install both report a refused guidance file, and --check fails', () => {
+    const { root, hooks } = layoutSandbox();
+    const own = join(root, 'AGENTS.md');
+    try {
+      installClientHooks({ client: 'opencode', destination: hooks });
+      writeFileSync(
+        own,
+        '# Rules\n<!-- >>> token-optimizer managed guidance >>> -->\nno end\n'
+      );
+      const check = spawnSync(
+        process.execPath,
+        [SCRIPT, '--client', 'opencode', '--dest', hooks, '--check'],
+        { encoding: 'utf8' }
+      );
+      expect(check.status).toBe(1);
+      expect(check.stdout).toContain('guidance NOT changed');
+      const install = spawnSync(
+        process.execPath,
+        [SCRIPT, '--client', 'opencode', '--dest', hooks],
+        { encoding: 'utf8' }
+      );
+      expect(install.stdout).toContain('guidance NOT changed');
+      expect(install.stdout).not.toContain(`  guidance: ${own}`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
