@@ -5,6 +5,112 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.12.0](https://github.com/ooples/token-optimizer-mcp/compare/v7.11.0...v7.12.0) (2026-12-04)
+
+
+### Features
+
+* add an opt-in local task classifier ([6ce3e20](https://github.com/ooples/token-optimizer-mcp/commit/6ce3e202d0133f0c184d52fe0ecc15335bef2a3d))
+* **bench:** check paid candidates against what their sources publish now ([da4edab](https://github.com/ooples/token-optimizer-mcp/commit/da4edab28296365419d928f54bc430dbfa8d5daa))
+* **bench:** move the 13 drifted candidates to their current releases ([f2ec5b5](https://github.com/ooples/token-optimizer-mcp/commit/f2ec5b5020255c84020412a3c789dc19d07e65a5))
+* **bench:** paid codex campaign runner, explain/unknown tasks, agent image ([fe7c8ed](https://github.com/ooples/token-optimizer-mcp/commit/fe7c8edf9d554c6f592313f21875f17267ae78ee))
+* **bench:** publish a paid-comparison decision for every field entry ([4d296b5](https://github.com/ooples/token-optimizer-mcp/commit/4d296b50e41469de011106a9ff09ddb9e9519e2c))
+* **bench:** publish the paid codex campaign results and fix the explain verifier ([279808f](https://github.com/ooples/token-optimizer-mcp/commit/279808f92fe6b3ea0d07add3895c67f952dc1358))
+* freeze and score independent task classifier comparisons ([885789f](https://github.com/ooples/token-optimizer-mcp/commit/885789f540f138bc0ec2e60589fc49020743ce38))
+* **hooks:** add an optional local learned task classifier ([09eff40](https://github.com/ooples/token-optimizer-mcp/commit/09eff4046d6046f3247fc9a41db93438bad98a5b))
+* **hooks:** antigravity cli as a full native client ([80e2acb](https://github.com/ooples/token-optimizer-mcp/commit/80e2acb73e047f1ef47b73c5e7161af5195826e3))
+* **hooks:** antigravity cli as a full native client ([4e0533e](https://github.com/ooples/token-optimizer-mcp/commit/4e0533e216295fda77ad8584e7f11c522a3c7290))
+* **hooks:** classify each task and apply that task's settings ([5fee6a3](https://github.com/ooples/token-optimizer-mcp/commit/5fee6a31764cb21f3c7dba1f8a06f73605cfc44c))
+* **hooks:** classify each task and apply that task's settings ([#610](https://github.com/ooples/token-optimizer-mcp/issues/610)) ([d5c0af5](https://github.com/ooples/token-optimizer-mcp/commit/d5c0af550767431947c0cab3c2f3df848d5b5f5a))
+* **hooks:** resolve task follow-ups from recent conversation ([6c3bd71](https://github.com/ooples/token-optimizer-mcp/commit/6c3bd71d52e7ae65d496e9b0100f474bcada5c3b))
+* **hooks:** retune prompt classifier on a dev set; held-out 30 -&gt; 90/100 ([4f0f510](https://github.com/ooples/token-optimizer-mcp/commit/4f0f510afd053f742e15f34285eac5a6ebde7ffb))
+* **hooks:** task-classification telemetry, holdout arm and measure-only fold ([bf19b00](https://github.com/ooples/token-optimizer-mcp/commit/bf19b0081005e3796320cf33472cdf49fe69355e))
+* **hooks:** turn the output-discipline block off for survey tasks ([e92b984](https://github.com/ooples/token-optimizer-mcp/commit/e92b984ca8402c3ba6dfad3e2fd37e928e16260a))
+* **install:** configure every installed agent client at user level ([f1dafc1](https://github.com/ooples/token-optimizer-mcp/commit/f1dafc1f6144fd67306aa63a0961f66b3d535eb1))
+* **install:** configure every installed agent client at user level ([27ec8b3](https://github.com/ooples/token-optimizer-mcp/commit/27ec8b3e686627464a8b3a1299967c1faa2e22bd))
+
+
+### Bug Fixes
+
+* **bench:** bind the historical verdict to published input digests ([cb39c9a](https://github.com/ooples/token-optimizer-mcp/commit/cb39c9a3821c49cf2ca56f8e52d4b2154f7ed5f1))
+* **bench:** fix the /code-review findings before the paid run ([6f69f5d](https://github.com/ooples/token-optimizer-mcp/commit/6f69f5d61962a9174744fec965d7d1dbac340a03))
+* **bench:** gate reports and qualify current integrations ([8ad59d6](https://github.com/ooples/token-optimizer-mcp/commit/8ad59d61d483e2409fce07133fcae0bdd22a44bb))
+* **bench:** qualify integrations against versioned frozen study inputs ([ac648d1](https://github.com/ooples/token-optimizer-mcp/commit/ac648d1a686b08a1037b6823125f9f7a58b8a147))
+* **bench:** restore empty directories when grading retained workspaces ([c06ee49](https://github.com/ooples/token-optimizer-mcp/commit/c06ee49d7be6a8454a85c960a7f7e1b9ad624f74))
+* **ci:** read npm 12 pack reports and the moved installer paths ([#608](https://github.com/ooples/token-optimizer-mcp/issues/608)) ([16a927f](https://github.com/ooples/token-optimizer-mcp/commit/16a927f3afee5f7641f346c554b3e0e387ba835e))
+* **classifier:** exclude trained prompts and align model diagnostics ([425a38e](https://github.com/ooples/token-optimizer-mcp/commit/425a38e6e18f9320c6281003f955498b7f7ca0c6))
+* **classifier:** hash only the text the resolver reads when excluding training prompts ([6d2cb39](https://github.com/ooples/token-optimizer-mcp/commit/6d2cb39fca377c39d54dbe8b40fa58e69a869b64))
+* **classifier:** review fixes for the local task classifier ([a3bfd87](https://github.com/ooples/token-optimizer-mcp/commit/a3bfd87c59d7ef87bdc614bbb80f4797f9c1557d))
+* **clients:** claim hook files as written and keep what users own ([e5dba49](https://github.com/ooples/token-optimizer-mcp/commit/e5dba4909295b68afddd48dc4bab1629ce62df44))
+* **clients:** close the remaining ownership, lock and fallback cases ([efabcce](https://github.com/ooples/token-optimizer-mcp/commit/efabcce94642f1d877e5cfdfad291adc96003ad1))
+* **clients:** keep hooks a kept plugin runs; never break a takeover ([bf5c2a1](https://github.com/ooples/token-optimizer-mcp/commit/bf5c2a19372f7e87de04733682c90752f3d11264))
+* **clients:** own hook entries per digest and record progress safely ([1ccfd7c](https://github.com/ooples/token-optimizer-mcp/commit/1ccfd7c26aeddfe5c12f5d0bd6c807c58fb048af))
+* **clients:** publish claims before writes and serialize record updates ([558912e](https://github.com/ooples/token-optimizer-mcp/commit/558912e4eb271491a7ed33d7701a130d61b50c2d))
+* **clients:** record what setup wrote and own only that ([f3d4601](https://github.com/ooples/token-optimizer-mcp/commit/f3d46012e6e5864540219f57d7448e51ff40ba1d))
+* **codex:** preserve connected apps during learned pruning ([#619](https://github.com/ooples/token-optimizer-mcp/issues/619)) ([79f2418](https://github.com/ooples/token-optimizer-mcp/commit/79f2418426fcfa2bf539c5cd95a454300226b934))
+* cut the fixed context our claude code arm pays where control pays none ([#594](https://github.com/ooples/token-optimizer-mcp/issues/594)) ([5f9975a](https://github.com/ooples/token-optimizer-mcp/commit/5f9975a5d993064d36fcddfe452b0b7e207a323a))
+* **deps:** update audited production dependencies ([#623](https://github.com/ooples/token-optimizer-mcp/issues/623)) ([56fa2d5](https://github.com/ooples/token-optimizer-mcp/commit/56fa2d5087e8cb667a950d45c35f07b1db63984d))
+* **hooks:** address [#610](https://github.com/ooples/token-optimizer-mcp/issues/610) review: window, parallel saves, scopes, copilot ([7ce17cd](https://github.com/ooples/token-optimizer-mcp/commit/7ce17cdf39362ab544a0fe63ea950ad28e657997))
+* **hooks:** align cline lifecycle and claude subagent state ([7deb360](https://github.com/ooples/token-optimizer-mcp/commit/7deb360e54455a6ef152ea51b86a62c35b9f55a2))
+* **hooks:** an empty compaction capture keeps its timestamp ([b078d15](https://github.com/ooples/token-optimizer-mcp/commit/b078d1570d35a03d8dea01d805735b03205d9ef8))
+* **hooks:** certify and verify the antigravity client ([bd4efd3](https://github.com/ooples/token-optimizer-mcp/commit/bd4efd3fca1f47e7db1739dc3aba5c85b231ba84))
+* **hooks:** checkpoint measured sessions only after outcomes are written; never evict ([e040c4f](https://github.com/ooples/token-optimizer-mcp/commit/e040c4f15382ed707fbad6e21222d4294df9db70))
+* **hooks:** close the review findings on the task-class code ([786e167](https://github.com/ooples/token-optimizer-mcp/commit/786e1679c23617adab0e1fcc5d52c810fa632a2c))
+* **hooks:** close the review findings on the task-class code ([8b18e26](https://github.com/ooples/token-optimizer-mcp/commit/8b18e261a9ef94bec4492884e605dbd595edca69))
+* **hooks:** close the task-class review findings ([aa90fa4](https://github.com/ooples/token-optimizer-mcp/commit/aa90fa428ee964a6fe6ce1b0945cce0d8c4b7886))
+* **hooks:** compaction anchors, merge rules, cline workspace ([#610](https://github.com/ooples/token-optimizer-mcp/issues/610) review) ([191a05a](https://github.com/ooples/token-optimizer-mcp/commit/191a05a272d5b38cc273cd9887dcc74b18709279))
+* **hooks:** exact measure checkpoints, codex usage dedupe and negated verb lists ([0d652ee](https://github.com/ooples/token-optimizer-mcp/commit/0d652eefc3bc314ac1904a1c04030de59e697d16))
+* **hooks:** hold the codex stop harvest for the next turn instead of continuing ([d01b9fd](https://github.com/ooples/token-optimizer-mcp/commit/d01b9fdf7e7d71f74eb13a7b40b53fd3f84b717d))
+* **hooks:** hold the codex stop harvest for the next turn instead of continuing ([c5d6253](https://github.com/ooples/token-optimizer-mcp/commit/c5d6253848ba044185f3954183683e8cae9d8e41))
+* **hooks:** hold the local task model to the switching bar and load it lazily ([1d0bdc0](https://github.com/ooples/token-optimizer-mcp/commit/1d0bdc0d54607c89aa9d276ff705cd2255e55991))
+* **hooks:** key measure checkpoints by transcript path and serialize measures per ledger ([ff4f72a](https://github.com/ooples/token-optimizer-mcp/commit/ff4f72a68c5e7e02917a94032782b19b39c77199))
+* **hooks:** never stat a remote or device path a prompt names ([d3f04dc](https://github.com/ooples/token-optimizer-mcp/commit/d3f04dcac4c9a2fed9d2feff0d020adc1a8dab86))
+* **hooks:** no in-turn recording ask where the harvest is held ([c51e23e](https://github.com/ooples/token-optimizer-mcp/commit/c51e23e8869d17ad31dc89a73a66bb6e07d1f6cb))
+* **hooks:** no in-turn recording ask where the harvest is held ([277f54e](https://github.com/ooples/token-optimizer-mcp/commit/277f54e0ba1e6af688ae0984e8be5606d4e0f35c))
+* **hooks:** rank outcomes by transcript version and keep restorations on failed appends ([9893d59](https://github.com/ooples/token-optimizer-mcp/commit/9893d596b96a0f5d778b06015999a4c1fcd619a3))
+* **hooks:** respect byte caps on Ubuntu 26.04 pipes ([#620](https://github.com/ooples/token-optimizer-mcp/issues/620)) ([a14fa80](https://github.com/ooples/token-optimizer-mcp/commit/a14fa80a2aff2be119bc9dfafa132b9eb6b35465))
+* **hooks:** retry failed outcome writes on regular folds and reclaim only the stale lock ([df757af](https://github.com/ooples/token-optimizer-mcp/commit/df757afdf85cbfb7b38ab58503b793516b05c071))
+* **install:** address review of the client configurator ([b304cfb](https://github.com/ooples/token-optimizer-mcp/commit/b304cfb0e0b04571b143b2cc576f0af5c0176778))
+* **install:** place the OpenCode plugin and guidance, not only the hooks ([974f95c](https://github.com/ooples/token-optimizer-mcp/commit/974f95c0eb76c43d6b39a00597bec64b5809d27c))
+* **install:** place the plugin and guidance that opencode actually loads ([01f184e](https://github.com/ooples/token-optimizer-mcp/commit/01f184eb561b5220653dbf629d925bb93593a2e8))
+* **install:** refuse ambiguous or unreadable guidance and report it ([6efd3c0](https://github.com/ooples/token-optimizer-mcp/commit/6efd3c0312440e493650822802dd29d782664a00))
+* **install:** skip powershell activation when windows has no documents folder ([#591](https://github.com/ooples/token-optimizer-mcp/issues/591)) ([36ba792](https://github.com/ooples/token-optimizer-mcp/commit/36ba792955d0c56f6c8580a175d27570892488f8))
+* keep numbered choice separator parsing linear ([905c811](https://github.com/ooples/token-optimizer-mcp/commit/905c8117ff337e9d8869bc0afb76443fca981f08))
+* preserve task settings for shared option markers ([12ec5b4](https://github.com/ooples/token-optimizer-mcp/commit/12ec5b44f809e6231fc3963befce99e6e211b280))
+* remove survey override after failed codex cost gate ([c260897](https://github.com/ooples/token-optimizer-mcp/commit/c2608974c3fd55d9109377c4baba2905f578c6e4))
+* resolve class-qualified python graph anchors ([#613](https://github.com/ooples/token-optimizer-mcp/issues/613)) ([ac56f26](https://github.com/ooples/token-optimizer-mcp/commit/ac56f263cba676e9f685896b9913eaea00bf6e5f))
+* resolve explicit approvals before learned task fallback ([e7a6ddb](https://github.com/ooples/token-optimizer-mcp/commit/e7a6ddb5c862c957cb621852b7da01798089f399))
+* **scripts:** count client capabilities from the registry in the wiki ui check ([572da68](https://github.com/ooples/token-optimizer-mcp/commit/572da68be45ba30f780764f2a18d19d1c3f6176f))
+* smart_grep wire shape and disclose envelope floor from the [#565](https://github.com/ooples/token-optimizer-mcp/issues/565) campaign ([#592](https://github.com/ooples/token-optimizer-mcp/issues/592)) ([9e48a3f](https://github.com/ooples/token-optimizer-mcp/commit/9e48a3fb513628212f48dacd8aa1cb4ca51cb9de))
+* **store:** compare the repository top level by physical path ([#626](https://github.com/ooples/token-optimizer-mcp/issues/626)) ([91d5d4c](https://github.com/ooples/token-optimizer-mcp/commit/91d5d4c29a0e2fd71739342f02a07c1dd70476f9))
+* **task-class:** stop survey misfiring on real follow-up prompts ([147f8e5](https://github.com/ooples/token-optimizer-mcp/commit/147f8e5ae5e36c251efdaf0b4bdc8f8cec9f140d))
+
+
+### Refactoring
+
+* **bench:** rename fixture-source constants codeql read as billing data ([164d216](https://github.com/ooples/token-optimizer-mcp/commit/164d216d8eee862b85dd5fb0628bab4012ae3990))
+
+
+### Documentation
+
+* **bench:** record the paid harvest follow-ups and the passing out-of-band run ([bbb69a8](https://github.com/ooples/token-optimizer-mcp/commit/bbb69a8f47762e58b86f497bbac64a4dca4e9b12))
+* **hooks:** name post-tool as the deferred harvest's delivery channel ([46b326b](https://github.com/ooples/token-optimizer-mcp/commit/46b326b15963900e6eec90a8f45df75724aa0687))
+
+
+### CI/CD
+
+* **deps:** bump actions/cache from 4 to 6 ([#601](https://github.com/ooples/token-optimizer-mcp/issues/601)) ([d7deae9](https://github.com/ooples/token-optimizer-mcp/commit/d7deae99200bc0c4ed3f2e9c91f11714921464ee))
+* **deps:** bump actions/github-script from 7 to 9 ([#599](https://github.com/ooples/token-optimizer-mcp/issues/599)) ([57fa801](https://github.com/ooples/token-optimizer-mcp/commit/57fa801c661083b645d8b6b72dd0c93cbe4b81aa))
+* **deps:** bump actions/setup-node from 4 to 7 ([#595](https://github.com/ooples/token-optimizer-mcp/issues/595)) ([84abe6f](https://github.com/ooples/token-optimizer-mcp/commit/84abe6f463006bddf435361bb7f544135aade1a4))
+* **deps:** bump actions/setup-python from 5 to 7 ([#596](https://github.com/ooples/token-optimizer-mcp/issues/596)) ([e0b65bc](https://github.com/ooples/token-optimizer-mcp/commit/e0b65bcb025960bd8a025910b81a9da741f45fd0))
+* **deps:** bump peter-evans/create-pull-request from 6 to 8 ([#597](https://github.com/ooples/token-optimizer-mcp/issues/597)) ([a09b311](https://github.com/ooples/token-optimizer-mcp/commit/a09b3112ed66aff7b9764d8689e5f94543319601))
+* **deps:** bump the github-actions group with 2 updates ([#616](https://github.com/ooples/token-optimizer-mcp/issues/616)) ([b1d1824](https://github.com/ooples/token-optimizer-mcp/commit/b1d182405b3018495f2f86bfc0ffdef9ac64d3ff))
+* **deps:** bump the github-actions-major group with 2 updates ([#607](https://github.com/ooples/token-optimizer-mcp/issues/607)) ([5a213c1](https://github.com/ooples/token-optimizer-mcp/commit/5a213c127c96554a7df6753354fdb10e3a564362))
+* group dependabot majors; fix master lock file and chalk 6 build ([#606](https://github.com/ooples/token-optimizer-mcp/issues/606)) ([3ad76b4](https://github.com/ooples/token-optimizer-mcp/commit/3ad76b4da8977e148f4e4a86773a470b5daa8ab3))
+* lint each non-merge pr commit; skip merge commits ([#625](https://github.com/ooples/token-optimizer-mcp/issues/625)) ([6de0de6](https://github.com/ooples/token-optimizer-mcp/commit/6de0de6f0b98068890fa737f657b31e4468a34ea))
+* skip the onnx runtime's cuda download in the quality gate ([d40e4df](https://github.com/ooples/token-optimizer-mcp/commit/d40e4dfdf9fdab897218333bd8a7d7075e7203ec))
+* skip the onnx runtime's cuda download in the quality gate ([666a23c](https://github.com/ooples/token-optimizer-mcp/commit/666a23c7fd6ece730d232f4aaaf962a4335e530c))
+
 ## [7.11.0](https://github.com/ooples/token-optimizer-mcp/compare/v7.10.0...v7.11.0) (2026-11-14)
 
 
