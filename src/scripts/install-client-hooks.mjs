@@ -173,7 +173,8 @@ const GUIDANCE_END = '<!-- <<< token-optimizer managed guidance <<< -->';
 function mergeGuidance(existing, contents) {
   const region = `${GUIDANCE_BEGIN}\n${contents.trimEnd()}\n${GUIDANCE_END}`;
   // null is a file that does not exist; an empty file is ''
-  if (existing === null || existing === undefined) return { contents: `${region}\n` };
+  if (existing === null || existing === undefined)
+    return { contents: `${region}\n` };
   const start = existing.indexOf(GUIDANCE_BEGIN);
   const stop = existing.indexOf(GUIDANCE_END);
   if (start === -1 && stop === -1) {
@@ -194,7 +195,9 @@ function mergeGuidance(existing, contents) {
   // the newline before any instructions after it, is kept as it was, so a
   // reinstall writes the same bytes.
   const rebuilt =
-    existing.slice(0, start) + region + existing.slice(stop + GUIDANCE_END.length);
+    existing.slice(0, start) +
+    region +
+    existing.slice(stop + GUIDANCE_END.length);
   return { contents: `${rebuilt.trimEnd()}\n` };
 }
 
@@ -283,8 +286,10 @@ export function installClientHooks({
   // as it is (reported in `kept`). The user-level configurator answers from
   // its ownership record, so a script the user edited is never overwritten.
   mayReplace = null,
-  // Told of each file as soon as it is written, so a caller recording what
-  // it owns loses nothing when a later write fails.
+  // Told of each file just BEFORE it is written, so a caller can record the
+  // intent first; a write whose intent cannot be recorded is not made.
+  onWriting = null,
+  // Told of each file as soon as it is written.
   onWritten = null,
 } = {}) {
   const spec = specFor(client, { cwd });
@@ -318,7 +323,8 @@ export function installClientHooks({
       kept.push(item.destinationPath);
       return;
     }
-    pending.push(item);
+    // The bytes this decision was made on; the write is refused if they change.
+    pending.push({ ...item, expected: current });
   };
 
   for (const name of entryFiles(from)) {
@@ -363,7 +369,9 @@ export function installClientHooks({
       // readIfExists() yields null for a missing file: a registry entry that
       // points at nothing must fail loudly, not install an empty plugin.
       if (!contents) {
-        throw new Error(`${kind} source missing from the package: ${entry.source}`);
+        throw new Error(
+          `${kind} source missing from the package: ${entry.source}`
+        );
       }
       const destinationPath = pathFrom(clientRoot, entry.dir);
       extraDestinations[kind] = destinationPath;
@@ -388,7 +396,12 @@ export function installClientHooks({
         continue;
       }
       if (contentMatches(readIfExists(destinationPath), contents)) continue;
-      pending.push({ kind, contents, destinationPath, name: basename(destinationPath) });
+      pending.push({
+        kind,
+        contents,
+        destinationPath,
+        name: basename(destinationPath),
+      });
     }
   }
 
@@ -424,6 +437,20 @@ export function installClientHooks({
   if (check) return report;
 
   for (const item of pending) {
+    // Saved over since it was planned (an editor, another install): the
+    // approval was for other bytes, so the file is left as it now is.
+    if (item.expected !== undefined) {
+      const now = readIfExists(item.destinationPath);
+      if (
+        now === null
+          ? item.expected !== null
+          : !contentMatches(now, item.expected)
+      ) {
+        kept.push(item.destinationPath);
+        continue;
+      }
+    }
+    onWriting?.(item.destinationPath, item.contents);
     mkdirSync(dirname(item.destinationPath), { recursive: true });
     if (item.kind === 'entry') {
       copyFileSync(item.source, item.destinationPath);
@@ -493,7 +520,9 @@ if (isMainModule(import.meta.url)) {
         console.log(
           `  plugin and guidance skipped: --dest is not a ${client} layout,`
         );
-        console.log('    so the project root cannot be derived. Install without --dest to place them.');
+        console.log(
+          '    so the project root cannot be derived. Install without --dest to place them.'
+        );
       }
       // A missing plugin is a broken install even when every hook file is current.
       process.exit(files === 0 && !result.extrasPending ? 0 : 1);

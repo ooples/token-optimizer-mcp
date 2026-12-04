@@ -1437,6 +1437,19 @@ const PROJECT_REGISTRATIONS = Object.freeze({
  * an event the project both has the entry script for and registers. A project
  * that registers PreToolUse alone still gets the user-level session start.
  */
+/**
+ * A registration file without its comments: a command the project commented
+ * out (`# node .clinerules/...`, `// "command": ...`) registers nothing, and
+ * must not make the user-level hook step aside for a copy that never runs.
+ */
+function activeText(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*(?:#|\/\/|rem\b|::)/i.test(line))
+    .join('\n');
+}
+
 function shadowedByProject(clientName, raw) {
   const install = CLIENT_HOOK_INSTALLS[clientName];
   const relative =
@@ -1458,7 +1471,9 @@ function shadowedByProject(clientName, raw) {
   return (PROJECT_REGISTRATIONS[clientName] ?? []).some(
     ([file, marker, perScript = true]) => {
       try {
-        const text = readFileSync(resolve(root, ...file.split('/')), 'utf8');
+        const text = activeText(
+          readFileSync(resolve(root, ...file.split('/')), 'utf8')
+        );
         return text.includes(perScript ? `${marker}${script}` : marker);
       } catch {
         return false;

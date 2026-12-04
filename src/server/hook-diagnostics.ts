@@ -182,10 +182,12 @@ export function summarizeHookDiagnostics(
     successRate: runs.length
       ? (successes.length + skipped.length + blocked.length) / runs.length
       : null,
+    // A handoff to a project's own copy of the hooks is an intended skip: it
+    // stays counted, but does not mark the window degraded.
     healthStatus:
       failures.length || timeouts.length
         ? 'failing'
-        : skipped.length
+        : skipped.some((event) => event.reason !== 'shadowed_by_project')
           ? 'degraded'
           : runs.length
             ? 'healthy'

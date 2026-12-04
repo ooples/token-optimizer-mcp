@@ -53,7 +53,8 @@ beforeEach(() => {
 afterEach(() => {
   if (previous.logDir === undefined) delete process.env.TOKEN_OPTIMIZER_LOG_DIR;
   else process.env.TOKEN_OPTIMIZER_LOG_DIR = previous.logDir;
-  if (previous.maxBytes === undefined) delete process.env.TOKEN_OPTIMIZER_LOG_MAX_BYTES;
+  if (previous.maxBytes === undefined)
+    delete process.env.TOKEN_OPTIMIZER_LOG_MAX_BYTES;
   else process.env.TOKEN_OPTIMIZER_LOG_MAX_BYTES = previous.maxBytes;
   delete process.env.TOKEN_OPTIMIZER_VERSION;
   rmSync(workspace, { recursive: true, force: true });
@@ -69,7 +70,9 @@ describe('cross-client hook observability', () => {
         tool_use_id: 'tool-1',
         tool_name: 'apply_patch',
         cwd: workspace,
-        tool_input: { command: 'secret source content that must not be logged' },
+        tool_input: {
+          command: 'secret source content that must not be logged',
+        },
       },
       { tool_name: 'apply_patch' },
       321
@@ -142,10 +145,14 @@ describe('cross-client hook observability', () => {
     process.env.TOKEN_OPTIMIZER_LOG_MAX_BYTES = '1';
     writeHookEvent({ client: 'codex', outcome: 'success', durationMs: 10 });
     writeHookEvent({ client: 'codex', outcome: 'failure', durationMs: 20 });
-    writeHookEvent({ client: 'claude-code', outcome: 'timeout', durationMs: 30 });
+    writeHookEvent({
+      client: 'claude-code',
+      outcome: 'timeout',
+      durationMs: 30,
+    });
 
-    const files = readdirSync(process.env.TOKEN_OPTIMIZER_LOG_DIR).filter((name) =>
-      name.endsWith('.jsonl')
+    const files = readdirSync(process.env.TOKEN_OPTIMIZER_LOG_DIR).filter(
+      (name) => name.endsWith('.jsonl')
     );
     expect(files.length).toBeGreaterThan(1);
     const health = hookHealthSummary();
@@ -153,7 +160,10 @@ describe('cross-client hook observability', () => {
     expect(health.failures).toBe(1);
     expect(health.timeouts).toBe(1);
     expect(health.byClient.codex).toMatchObject({ total: 2, failures: 1 });
-    expect(health.byClient['claude-code']).toMatchObject({ total: 1, timeouts: 1 });
+    expect(health.byClient['claude-code']).toMatchObject({
+      total: 1,
+      timeouts: 1,
+    });
     expect(health).not.toHaveProperty('logDirectory');
     expect(hookHealthSummary({ includeLogDirectory: true }).logDirectory).toBe(
       process.env.TOKEN_OPTIMIZER_LOG_DIR
@@ -195,11 +205,47 @@ describe('cross-client hook observability', () => {
     });
   });
 
+  test('a handoff to a project copy is skipped, but not degraded', () => {
+    // The shape leaveToProject records: skipped, reason shadowed_by_project.
+    writeHookEvent({
+      event: 'hook.completed',
+      outcome: 'skipped',
+      reason: 'shadowed_by_project',
+      client: 'cursor',
+      hookEvent: 'pre-tool',
+      invocationId: 'handoff-probe',
+    });
+    expect(hookHealthSummary()).toMatchObject({
+      skipped: 1,
+      healthStatus: 'healthy',
+    });
+
+    writeHookEvent({
+      event: 'hook.completed',
+      outcome: 'skipped',
+      reason: 'stdin_closed',
+      client: 'cursor',
+      hookEvent: 'pre-tool',
+      invocationId: 'other-skip',
+    });
+    expect(hookHealthSummary().healthStatus).toBe('degraded');
+  });
+
   test('fails open before the host timeout when stdin never closes', async () => {
     const started = Date.now();
     const child = spawn(
       process.execPath,
-      [join(ROOT, 'src', 'integrations', 'codex', 'plugin', 'hooks', 'pre-tool.mjs')],
+      [
+        join(
+          ROOT,
+          'src',
+          'integrations',
+          'codex',
+          'plugin',
+          'hooks',
+          'pre-tool.mjs'
+        ),
+      ],
       {
         cwd: workspace,
         env: {
@@ -213,7 +259,9 @@ describe('cross-client hook observability', () => {
 
     const result = await new Promise((resolve, reject) => {
       child.once('error', reject);
-      child.once('exit', (code) => resolve({ code, elapsed: Date.now() - started }));
+      child.once('exit', (code) =>
+        resolve({ code, elapsed: Date.now() - started })
+      );
     });
     expect(result.code).toBe(0);
     // NO WALL-CLOCK BOUND. This used to assert `result.elapsed < 2500`: a
@@ -249,7 +297,9 @@ describe('cross-client hook observability', () => {
       [join(ROOT, 'src', 'plugin', 'hooks', 'pretooluse-router.mjs')],
       {
         cwd: workspace,
-        env: childEnv({ TOKEN_OPTIMIZER_LOG_DIR: join(workspace, 'claude-logs') }),
+        env: childEnv({
+          TOKEN_OPTIMIZER_LOG_DIR: join(workspace, 'claude-logs'),
+        }),
         stdio: ['pipe', 'pipe', 'pipe'],
       }
     );
@@ -278,8 +328,14 @@ describe('cross-client hook observability', () => {
       ['gemini', ['integrations', 'gemini', 'hooks', 'pre-tool.mjs']],
       ['qwen', ['integrations', 'qwen', 'hooks', 'pre-tool.mjs']],
       ['opencode', ['integrations', 'opencode', 'hooks', 'pre-tool.mjs']],
-      ['copilot', ['integrations', 'copilot', '.github', 'hooks', 'pre-tool.mjs']],
-      ['cline', ['integrations', 'cline', 'hooks', 'token-optimizer', 'pre-tool.mjs']],
+      [
+        'copilot',
+        ['integrations', 'copilot', '.github', 'hooks', 'pre-tool.mjs'],
+      ],
+      [
+        'cline',
+        ['integrations', 'cline', 'hooks', 'token-optimizer', 'pre-tool.mjs'],
+      ],
       ['cursor', ['integrations', 'cursor', 'hooks', 'pre-tool.mjs']],
       ['windsurf', ['integrations', 'windsurf', 'hooks', 'pre-tool.mjs']],
       ['kilo', ['integrations', 'kilo', 'hooks', 'pre-tool.mjs']],
@@ -288,11 +344,15 @@ describe('cross-client hook observability', () => {
     const results = await Promise.all(
       adapters.map(async ([client, entryParts]) => {
         const logDirectory = join(workspace, `${client}-logs`);
-        const child = spawn(process.execPath, [join(ROOT, 'src', ...entryParts)], {
-          cwd: workspace,
-          env: childEnv({ TOKEN_OPTIMIZER_LOG_DIR: logDirectory }),
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
+        const child = spawn(
+          process.execPath,
+          [join(ROOT, 'src', ...entryParts)],
+          {
+            cwd: workspace,
+            env: childEnv({ TOKEN_OPTIMIZER_LOG_DIR: logDirectory }),
+            stdio: ['pipe', 'pipe', 'pipe'],
+          }
+        );
         child.stdin.end(
           JSON.stringify({
             session_id: `${client}-session`,
@@ -312,11 +372,13 @@ describe('cross-client hook observability', () => {
       })
     );
 
-    expect(results.map(({ client }) => client)).toEqual(adapters.map(([client]) => client));
+    expect(results.map(({ client }) => client)).toEqual(
+      adapters.map(([client]) => client)
+    );
     for (const { client, exitCode, event } of results) {
       expect(exitCode).toBe(0);
       expect(event).toMatchObject({
-      schemaVersion: 2,
+        schemaVersion: 2,
         service: 'token-optimizer',
         serviceVersion: PACKAGE_VERSION,
         client,
@@ -334,7 +396,17 @@ describe('cross-client hook observability', () => {
     const logDirectory = join(workspace, 'stop-logs');
     const child = spawn(
       process.execPath,
-      [join(ROOT, 'src', 'integrations', 'codex', 'plugin', 'hooks', 'stop.mjs')],
+      [
+        join(
+          ROOT,
+          'src',
+          'integrations',
+          'codex',
+          'plugin',
+          'hooks',
+          'stop.mjs'
+        ),
+      ],
       {
         cwd: workspace,
         env: {
@@ -374,20 +446,32 @@ describe('cross-client hook observability', () => {
     writeHookEvent({ client: 'codex', outcome: 'success', durationMs: 10 });
     writeHookEvent({ client: 'gemini', outcome: 'success', durationMs: 20 });
 
-    const summaryRun = spawnSync(process.execPath, [join(ROOT, 'src', 'scripts', 'export-diagnostics.mjs')], {
-      cwd: workspace,
-      env: process.env,
-      encoding: 'utf8',
-    });
+    const summaryRun = spawnSync(
+      process.execPath,
+      [join(ROOT, 'src', 'scripts', 'export-diagnostics.mjs')],
+      {
+        cwd: workspace,
+        env: process.env,
+        encoding: 'utf8',
+      }
+    );
     expect(summaryRun.status).toBe(0);
     const summary = JSON.parse(summaryRun.stdout);
-    expect(summary.scope).toEqual({ windowHours: 24, eventPayloadIncluded: false });
+    expect(summary.scope).toEqual({
+      windowHours: 24,
+      eventPayloadIncluded: false,
+    });
     expect(summary.summary.total).toBe(2);
     expect(summary).not.toHaveProperty('events');
 
     const eventRun = spawnSync(
       process.execPath,
-      [join(ROOT, 'src', 'scripts', 'export-diagnostics.mjs'), '--include-events', '--limit', '1'],
+      [
+        join(ROOT, 'src', 'scripts', 'export-diagnostics.mjs'),
+        '--include-events',
+        '--limit',
+        '1',
+      ],
       { cwd: workspace, env: process.env, encoding: 'utf8' }
     );
     expect(eventRun.status).toBe(0);

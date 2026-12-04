@@ -126,8 +126,9 @@ export function setJsoncMember(text, path, value) {
   const unit = /\n([ \t]+)"/.exec(source)?.[1] || '  ';
   let depth = 0;
   for (; depth < path.length; depth += 1) {
-    const member = node.members.find((m) => m.key === path[depth]);
-    if (!member) break;
+    const at = lastIndexOfKey(node, path[depth]);
+    if (at === -1) break;
+    const member = node.members[at];
     if (depth === path.length - 1) {
       const indent = lineIndent(source, member.value.start);
       return (
@@ -169,41 +170,21 @@ const NL = '\n';
 
 export function deleteJsoncMember(text, path) {
   if (!text || !text.trim()) return text;
-  let node = scanValue(text, 0);
-  for (let depth = 0; depth < path.length; depth += 1) {
-    if (!node.object) return text;
-    const at = node.members.findIndex((m) => m.key === path[depth]);
-    if (at === -1) return text;
-    const member = node.members[at];
-    if (depth < path.length - 1) {
-      node = member.value;
-      continue;
-    }
-    const after = skip(text, member.value.end);
-    let start;
-    let end;
-    if (text[after] === ',') {
-      // Not the last: the member, its comma, and its line if it had one.
-      const lineStart = text.lastIndexOf(NL, member.keyStart - 1) + 1;
-      start = text.slice(lineStart, member.keyStart).trim()
-        ? member.keyStart
-        : lineStart;
-      end = after + 1;
-      const lineEnd = text.indexOf(NL, end);
-      if (lineEnd !== -1 && !text.slice(end, lineEnd).trim()) end = lineEnd + 1;
-    } else if (at > 0) {
-      // The last: from the end of the one before, taking the comma between.
-      start = node.members[at - 1].value.end;
-      end = member.value.end;
-    } else {
-      // The only one: the object is left empty.
-      start = node.start + 1;
-      end = skip(text, member.value.end);
-      return `${text.slice(0, start)}${text.slice(end)}`;
-    }
-    return text.slice(0, start) + text.slice(end);
+  const parent = containerAt(text, path.slice(0, -1));
+  if (!parent?.object) return text;
+  const at = lastIndexOfKey(parent, path[path.length - 1]);
+  return at === -1 ? text : removeAt(text, parent, at);
+}
+
+/**
+ * The index of the member named `key`, the LAST one when the key repeats --
+ * the one JSON.parse keeps, so an edit changes what the parse reported.
+ */
+function lastIndexOfKey(node, key) {
+  for (let at = node.members.length - 1; at >= 0; at -= 1) {
+    if (node.members[at].key === key) return at;
   }
-  return text;
+  return -1;
 }
 
 /** The container at `path`, scanned, or null when it is absent. */
@@ -211,33 +192,45 @@ function containerAt(text, path) {
   let node = scanValue(text, 0);
   for (const key of path) {
     if (!node.object) return null;
-    const member = node.members.find((m) => m.key === key);
-    if (!member) return null;
-    node = member.value;
+    const at = lastIndexOfKey(node, key);
+    if (at === -1) return null;
+    node = node.members[at].value;
   }
   return node;
 }
 
 /**
  * Removes the member or item at `index` of a scanned container, with the one
- * comma that separated it and, when it had its own line, that line.
+ * comma that separated it and, when it had its own line, that line. A comment
+ * on a neighbour's line stays where it was.
  */
 function removeAt(text, node, index) {
   const member = node.members[index];
   const after = skip(text, member.value.end);
+  const lineStart = text.lastIndexOf(NL, member.keyStart - 1) + 1;
+  const ownLine = !text.slice(lineStart, member.keyStart).trim();
   if (text[after] === ',') {
-    const lineStart = text.lastIndexOf(NL, member.keyStart - 1) + 1;
-    const start = text.slice(lineStart, member.keyStart).trim()
-      ? member.keyStart
-      : lineStart;
+    const start = ownLine ? lineStart : member.keyStart;
     let end = after + 1;
     const lineEnd = text.indexOf(NL, end);
     if (lineEnd !== -1 && !text.slice(end, lineEnd).trim()) end = lineEnd + 1;
     return text.slice(0, start) + text.slice(end);
   }
   if (index > 0) {
+    // The last: the comma after the one before goes, and this item from its
+    // own line on -- not everything between, which may be a user's comment.
+    let comma = node.members[index - 1].value.end;
+    while (comma < text.length && /\s/.test(text[comma])) comma += 1;
+    const start = ownLine && lineStart > 0 ? lineStart - 1 : member.keyStart;
+    if (text[comma] !== ',' || comma > start) {
+      return (
+        text.slice(0, node.members[index - 1].value.end) +
+        text.slice(member.value.end)
+      );
+    }
     return (
-      text.slice(0, node.members[index - 1].value.end) +
+      text.slice(0, comma) +
+      text.slice(comma + 1, start) +
       text.slice(member.value.end)
     );
   }

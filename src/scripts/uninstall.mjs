@@ -56,8 +56,12 @@ for (const path of activateShells({ remove: true, apply })) {
 }
 // What token-optimizer-install configured in the other clients on this
 // machine: our MCP entries, hooks and guidance blocks, never the user's own.
+// A client that could not be fully cleaned fails the command, on every exit
+// path below: a script checking only the status must not read it as clean.
+let clientsFailed = false;
 if (!process.env.TOKEN_OPTIMIZER_SETTINGS) {
   const rows = unconfigureClients({ apply });
+  clientsFailed = rows.some((row) => row.failed);
   for (const row of rows) {
     if (row.changed?.length)
       console.log(
@@ -129,7 +133,7 @@ if (!manifest) {
     'If hooks were installed by hand, remove the token-optimizer entries from your'
   );
   console.log('settings.json and delete ~/.claude-global/hooks/ yourself.');
-  process.exit(0);
+  process.exit(clientsFailed ? 1 : 0);
 }
 
 const plan = removalPlan(manifest);
@@ -180,7 +184,7 @@ if (!apply) {
   console.log(
     'Dry run -- nothing was changed. Re-run with --apply to carry this out.'
   );
-  process.exit(0);
+  process.exit(clientsFailed ? 1 : 0);
 }
 
 const result = uninstall({ apply: true, manifest });
@@ -246,3 +250,5 @@ if (existsSync(settingsPath)) {
       : `${found.entries.length} entry/entries remain in ${settingsPath} -- remove them by hand.`
   );
 }
+
+if (clientsFailed) process.exitCode = 1;

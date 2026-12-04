@@ -17,12 +17,15 @@ import { describe, expect, it } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -34,7 +37,11 @@ import {
   selection,
   unconfigureClients,
 } from '../../src/scripts/configure-clients.mjs';
-import { parseJsonc, setJsoncMember } from '../../src/scripts/lib/jsonc.mjs';
+import {
+  editJsoncArray,
+  parseJsonc,
+  setJsoncMember,
+} from '../../src/scripts/lib/jsonc.mjs';
 import { installClientHooks } from '../../src/scripts/install-client-hooks.mjs';
 import { mergeGuidance } from '../../src/scripts/lib/managed-block.mjs';
 
@@ -374,6 +381,24 @@ describe('configure-clients', () => {
     expect(otherEvent.status).toBe(0);
     expect(otherEvent.stdout).toMatch(/token/i);
 
+    // A commented-out command registers nothing either.
+    writeFileSync(
+      join(project, '.cursor/hooks.json'),
+      [
+        '{',
+        '  "version": 1,',
+        '  "hooks": {',
+        '    "sessionStart": [',
+        '      // { "command": "node .cursor/hooks/token-optimizer/session-start.mjs" }',
+        '    ]',
+        '  }',
+        '}',
+      ].join('\n')
+    );
+    const commented = fire('s2c');
+    expect(commented.status).toBe(0);
+    expect(commented.stdout).toMatch(/token/i);
+
     writeFileSync(
       join(project, '.cursor/hooks.json'),
       JSON.stringify({
@@ -395,7 +420,10 @@ describe('configure-clients', () => {
       .filter((line) => line.includes('shadowed_by_project'));
     expect(lines.length).toBeGreaterThan(0);
     expect(lines[0]).toContain('"outcome":"skipped"');
-    expect(lines[0]).not.toContain('"sessionIdHash":null');
+    const skip = JSON.parse(lines[0]);
+    expect(skip.sessionIdHash).toBe(
+      createHash('sha256').update('s3').digest('hex').slice(0, 16)
+    );
   });
 
   it('uninstall gives back the files it started from, and keeps what the user changed', () => {
@@ -724,6 +752,184 @@ describe('configure-clients', () => {
     const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
     unconfigureClients({ home: root, env, platform: 'linux', apply: true });
     expect(existsSync(join(root, '.factory/mcp.json'))).toBe(false);
+  });
+
+  it('uninstalls Kilo from the config root setup used, after XDG_CONFIG_HOME moved', () => {
+    const root = home(['.config/kilo']);
+    run(root, { only: ['kilo'] });
+    const jsonc = '.config/kilo/kilo.jsonc';
+    expect(existsSync(join(root, jsonc))).toBe(true);
+    const moved = { PATH: '', XDG_CONFIG_HOME: join(root, 'elsewhere') };
+    unconfigureClients({
+      home: root,
+      env: moved,
+      platform: 'linux',
+      apply: true,
+    });
+    expect(existsSync(join(root, jsonc))).toBe(false);
+  });
+
+  it('keeps the Copilot scripts while an edited manifest still runs them', () => {
+    const root = home(['.copilot']);
+    run(root, { only: ['copilot'] });
+    const manifest = '.copilot/hooks/token-optimizer.json';
+    put(root, manifest, `${read(root, manifest).trimEnd()}\n\n`);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    const rows = unconfigureClients({
+      home: root,
+      env,
+      platform: 'linux',
+      apply: true,
+    });
+    expect(existsSync(join(root, manifest))).toBe(true);
+    expect(
+      readdirSync(join(root, '.copilot/hooks/token-optimizer')).length
+    ).toBeGreaterThan(0);
+    expect(rows.notes.join('\n')).toContain('still runs it');
+  });
+
+  it('restores the execute bit of a current Cline wrapper', () => {
+    if (process.platform === 'win32') return; // no execute bits to observe
+    const root = home(['.cline']);
+    run(root, { only: ['cline'] });
+    const wrapper = join(root, '.cline/hooks/PreToolUse');
+    chmodSync(wrapper, 0o644);
+    expect(status(run(root, { only: ['cline'] }))).toEqual({
+      cline: 'configured',
+    });
+    expect(statSync(wrapper).mode & 0o111).toBe(0o111);
+  });
+
+  it('keeps a hooks.json it created once the user changed its version', () => {
+    const root = home(['.cursor']);
+    run(root, { only: ['cursor'] });
+    const file = '.cursor/hooks.json';
+    put(root, file, setJsoncMember(read(root, file), ['version'], 2));
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(parseJsonc(read(root, file))).toEqual({ version: 2 });
+  });
+
+  it('keeps the hook scripts when the registration could not be removed', () => {
+    const root = home(['.cursor']);
+    run(root, { only: ['cursor'] });
+    const file = '.cursor/hooks.json';
+    // Unparseable: its removal fails, so the registration stays in place.
+    put(root, file, `${read(root, file)}{`);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    const rows = unconfigureClients({
+      home: root,
+      env,
+      platform: 'linux',
+      apply: true,
+    });
+    expect(rows.some((row) => row.failed)).toBe(true);
+    expect(
+      existsSync(join(root, '.cursor/hooks/token-optimizer/pre-tool.mjs'))
+    ).toBe(true);
+  });
+
+  it('takes over a lock its process left behind, and releases its own', () => {
+    const root = home(['.factory']);
+    const lock = join(root, '.token-optimizer', 'client-config.json.lock');
+    put(root, '.token-optimizer/client-config.json.lock', '');
+    const old = new Date(Date.now() - 60 * 60_000);
+    utimesSync(lock, old, old);
+    expect(status(run(root, { only: ['droid'] }))).toEqual({
+      droid: 'configured',
+    });
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  it('rolls back the claim of a write that failed', () => {
+    // A directory where the MCP file goes: the write fails.
+    const root = home(['.factory/mcp.json']);
+    expect(status(run(root, { only: ['droid'] }))).toEqual({ droid: 'failed' });
+    const record = JSON.parse(
+      read(root, '.token-optimizer/client-config.json')
+    );
+    const claims = Object.keys(record.clients.droid?.owned ?? {});
+    expect(claims.some((id) => id.startsWith('json:'))).toBe(false);
+  });
+
+  it('never overwrites a hook file saved over after it was planned', () => {
+    const root = home(['.cursor']);
+    run(root, { only: ['cursor'] });
+    const dest = join(root, '.cursor/hooks/token-optimizer');
+    const first = join(dest, 'post-tool.mjs');
+    const second = join(dest, 'pre-tool.mjs');
+    writeFileSync(first, '// ours, older\n');
+    writeFileSync(second, '// ours, older\n');
+    const result = installClientHooks({
+      client: 'cursor',
+      destination: dest,
+      // Approves both; while asked about the second, an editor saves the first.
+      mayReplace: (file: string) => {
+        if (file === second) writeFileSync(first, '// saved meanwhile\n');
+        return true;
+      },
+    });
+    expect(readFileSync(first, 'utf8')).toBe('// saved meanwhile\n');
+    expect(result.kept).toContain(first);
+    expect(readFileSync(second, 'utf8')).not.toBe('// ours, older\n');
+  });
+
+  it('uninstall exits nonzero when a client could not be fully removed', () => {
+    const root = home(['.factory']);
+    run(root, { only: ['droid'] });
+    put(root, '.factory/mcp.json', '{ not json');
+    const result = spawnSync(
+      process.execPath,
+      [join(process.cwd(), 'src/scripts/uninstall.mjs')],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          HOME: root,
+          USERPROFILE: root,
+          XDG_CONFIG_HOME: join(root, '.config'),
+          PATH: '',
+          TOKEN_OPTIMIZER_SETTINGS: '',
+        },
+      }
+    );
+    expect(result.stdout).toContain('could not be fully removed');
+    expect(result.status).toBe(1);
+  });
+
+  it('keeps comments beside a retained hook, and edits the array JSON.parse reads', () => {
+    const text = [
+      '{',
+      '  "hooks": {',
+      '    "pre": [',
+      '      {"command": "./mine.sh"}, // keep this hook',
+      '      {"command": "ours"}',
+      '    ]',
+      '  }',
+      '}',
+      '',
+    ].join('\n');
+    const kept = editJsoncArray(
+      text,
+      ['hooks', 'pre'],
+      (entry: { command: string }) => entry.command !== 'ours'
+    );
+    expect(kept).toContain('// keep this hook');
+    expect(parseJsonc(kept).hooks.pre).toEqual([{ command: './mine.sh' }]);
+
+    const twice = [
+      '{',
+      '  "hooks": { "pre": [ {"command": "first"} ] },',
+      '  "hooks": { "pre": [ {"command": "ours"}, {"command": "mine"} ] }',
+      '}',
+    ].join('\n');
+    const edited = editJsoncArray(
+      twice,
+      ['hooks', 'pre'],
+      (_: unknown, at: number) => at !== 0
+    );
+    expect(parseJsonc(edited).hooks.pre).toEqual([{ command: 'mine' }]);
+    expect(edited).toContain('"first"');
   });
 
   it('keeps an MCP entry the user has the same value of, which the record does not name', () => {

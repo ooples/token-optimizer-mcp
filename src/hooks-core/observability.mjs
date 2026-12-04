@@ -425,7 +425,10 @@ export function beginHookInvocation(client, event, options = {}) {
     Math.max(
       0,
       (options.deadlineMs ??
-        positiveInteger('TOKEN_OPTIMIZER_HOOK_DEADLINE_MS', DEFAULT_DEADLINE_MS)) -
+        positiveInteger(
+          'TOKEN_OPTIMIZER_HOOK_DEADLINE_MS',
+          DEFAULT_DEADLINE_MS
+        )) -
         (Number.isFinite(globalThis.__tokenOptimizerHookStartedAt)
           ? Math.max(0, Date.now() - globalThis.__tokenOptimizerHookStartedAt)
           : 0)
@@ -669,10 +672,12 @@ export function hookHealthSummary(options = {}) {
     successRate: runs.length
       ? (successes.length + skipped.length + blocked.length) / runs.length
       : null,
+    // A handoff to a project's own copy of the hooks is an intended skip: it
+    // stays counted, but does not mark the window degraded.
     healthStatus:
       failures.length || timeouts.length
         ? 'failing'
-        : skipped.length
+        : skipped.some((event) => event.reason !== 'shadowed_by_project')
           ? 'degraded'
           : runs.length
             ? 'healthy'
