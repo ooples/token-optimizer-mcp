@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -74,6 +74,14 @@ describe('Codex semantic harvest lifecycle', () => {
       expect(context).not.toContain('Record what you work out');
       expect(context).not.toContain('wiki_write');
     }
+    // The edits were seen and counted; only the ask is withheld, and it is
+    // still held for the next turn by Stop.
+    const saved = readdirSync(env.TOKEN_OPTIMIZER_STATE_DIR)
+      .filter((name) => name.startsWith('semantic-quiet') && name.endsWith('.json'))
+      .map((name) => JSON.parse(readFileSync(join(env.TOKEN_OPTIMIZER_STATE_DIR, name), 'utf8')));
+    expect(saved.map((state) => state.edits)).toEqual([3]);
+    expect(saved[0].recordingGuided).toBe(false);
+    expect(saved[0].recordingNudged).toBe(false);
   });
 
   test('tracks completed edits and nudges with their actual file names', () => {
