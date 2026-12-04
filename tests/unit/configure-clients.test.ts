@@ -1210,6 +1210,37 @@ describe('configure-clients', () => {
     expect(existsSync(join(dest, 'pre-tool.mjs'))).toBe(false);
   });
 
+  it('keeps the hook scripts when the registration file cannot be removed', () => {
+    // Needs a directory whose entries cannot be removed: POSIX, not as root.
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    const root = home(['.cursor']);
+    run(root, { only: ['cursor'] });
+    const registration = join(root, '.cursor/hooks.json');
+    const script = join(root, '.cursor/hooks/token-optimizer/pre-tool.mjs');
+    const before = readFileSync(registration, 'utf8');
+    // .cursor refuses changes; the hook directory below it stays writable.
+    chmodSync(join(root, '.cursor'), 0o555);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    let rows;
+    try {
+      rows = unconfigureClients({
+        home: root,
+        env,
+        platform: 'linux',
+        apply: true,
+      });
+    } finally {
+      chmodSync(join(root, '.cursor'), 0o755);
+    }
+    expect(rows.some((row: { failed?: boolean }) => row.failed)).toBe(true);
+    expect(readFileSync(registration, 'utf8')).toBe(before);
+    expect(existsSync(script)).toBe(true);
+    // Once removable, uninstall finishes the job.
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(registration)).toBe(false);
+    expect(existsSync(script)).toBe(false);
+  });
+
   it('a stale lock another process already took over is left alone', () => {
     const root = home(['.token-optimizer']);
     const lock = join(root, '.token-optimizer', 'client-config.json.lock');
