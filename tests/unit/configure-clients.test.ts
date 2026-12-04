@@ -320,6 +320,23 @@ describe('configure-clients', () => {
     expect(unregistered.status).toBe(0);
     expect(unregistered.stdout).toMatch(/token/i);
 
+    // Registering another event does not cover this one: the project's
+    // preToolUse alone leaves session start to the user-level hook.
+    writeFileSync(
+      join(project, '.cursor/hooks.json'),
+      JSON.stringify({
+        version: 1,
+        hooks: {
+          preToolUse: [
+            { command: 'node .cursor/hooks/token-optimizer/pre-tool.mjs' },
+          ],
+        },
+      })
+    );
+    const otherEvent = fire('s2b');
+    expect(otherEvent.status).toBe(0);
+    expect(otherEvent.stdout).toMatch(/token/i);
+
     writeFileSync(
       join(project, '.cursor/hooks.json'),
       JSON.stringify({
@@ -485,6 +502,74 @@ describe('configure-clients', () => {
       '#!/bin/sh\n# runs token-optimizer my way\n'
     );
     expect(status(run(root))).toEqual({ cline: 'skipped' });
+  });
+
+  it('never replaces a different token-optimizer entry setup did not write', () => {
+    const root = home(['.factory']);
+    const mine =
+      '{\n  "mcpServers": { "token-optimizer": { "command": "mine" } }\n}\n';
+    put(root, '.factory/mcp.json', mine);
+    const result = run(root, { only: ['droid'] });
+    expect(read(root, '.factory/mcp.json')).toBe(mine);
+    expect(result.notes.join('\n')).toContain('not the one setup wrote');
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(read(root, '.factory/mcp.json')).toBe(mine);
+  });
+
+  it('keeps an edited hook entry on refresh and uninstall, and does not add a second', () => {
+    const root = home(['.cursor']);
+    run(root);
+    const file = '.cursor/hooks.json';
+    const hooks = parseJsonc(read(root, file)).hooks;
+    const edited = { ...hooks.preToolUse[0], timeout: 99 };
+    put(
+      root,
+      file,
+      setJsoncMember(read(root, file), ['hooks', 'preToolUse'], [edited])
+    );
+    const again = run(root);
+    expect(parseJsonc(read(root, file)).hooks.preToolUse).toEqual([edited]);
+    expect(again.notes.join('\n')).toContain('preToolUse hook');
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    const left = parseJsonc(read(root, file)).hooks;
+    expect(left.preToolUse).toEqual([edited]);
+    expect(left.sessionStart).toBeUndefined();
+  });
+
+  it('a failed uninstall keeps what it could not remove for a retry, and is not undone by a refresh', () => {
+    const root = home(['.factory']);
+    run(root, { only: ['droid'] });
+    const good = read(root, '.factory/mcp.json');
+    put(root, '.factory/mcp.json', `${good}}{ not json`);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    const failed = unconfigureClients({
+      home: root,
+      env,
+      platform: 'linux',
+      apply: true,
+    });
+    expect(failed.some((row) => row.failed)).toBe(true);
+    // The update path does not put back the guidance that was removed.
+    expect(status(run(root, { existing: true }))).toEqual({});
+    put(root, '.factory/mcp.json', good);
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, '.factory/mcp.json'))).toBe(false);
+  });
+
+  it('records what a partly failed setup wrote, so uninstall still removes it', () => {
+    const root = home(['.factory', '.factory/AGENTS.md']);
+    const result = run(root, { only: ['droid'] });
+    expect(status(result)).toEqual({ droid: 'failed' });
+    expect(
+      parseJsonc(read(root, '.factory/mcp.json')).mcpServers['token-optimizer']
+    ).toBeDefined();
+    // Not active: an update does not finish a setup that failed.
+    expect(status(run(root, { existing: true }))).toEqual({});
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(existsSync(join(root, '.factory/mcp.json'))).toBe(false);
   });
 
   it('keeps an MCP entry the user has the same value of, which the record does not name', () => {

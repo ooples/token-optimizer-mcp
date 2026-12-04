@@ -37,6 +37,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -729,10 +730,19 @@ function loadRecord(home) {
   }
 }
 
+/**
+ * Publishes the record atomically: a complete temporary file, then a rename
+ * over the old one, so a concurrent reader sees the old record or the new one
+ * and never a truncated file it would read as "nothing configured".
+ */
 function saveRecord(home, record) {
   const file = recordPath(home);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+  const temporary = `${file}.${process.pid}.tmp`;
+  writeFileSync(temporary, `${JSON.stringify(record, null, 2)}\n`, {
+    mode: 0o600,
+  });
+  renameSync(temporary, file);
 }
 
 const hash = (value) =>
@@ -745,6 +755,9 @@ const hash = (value) =>
 /** The record key for one owned item. */
 const key = (kind, file, part = '') =>
   `${kind}:${slash(file)}${part ? `#${part}` : ''}`;
+
+/** The record's digest for one hook entry, scoped to its event. */
+const entryDigest = (event, entry) => `${event}:${hash(entry)}`;
 
 /**
  * Writes `next` over `file`, keeping one backup. `current` is the text the
@@ -770,13 +783,22 @@ function valueAt(text, path) {
   return node;
 }
 
-/** Runs one step, returning the files it changed (or would change, under check). */
+/**
+ * Runs one step, returning the files it changed (or would change, under check).
+ * Ownership is recorded only once the write it describes has succeeded: a
+ * refused or failed write leaves no claim on content that is not there.
+ */
 function apply(step, context) {
   const { check, root, owned } = context;
   const write = (file, current, next) => {
     if (contentMatches(current, next)) return [];
     if (!check) commit(file, current, next);
     return [file];
+  };
+  /** Records `id` as `digest` after `changed` -- the write -- completed. */
+  const own = (id, digest, changed) => {
+    owned[id] = digest;
+    return changed;
   };
   const preserve = (file, why) => {
     context.notes.push(`${file}: ${why}, so it was left as you have it`);
@@ -793,18 +815,22 @@ function apply(step, context) {
         if (owned[id]) owned[id] = hash(step.value);
         return [];
       }
-      // An entry we wrote and the user has since changed is theirs now.
-      if (existing !== undefined && owned[id] && owned[id] !== hash(existing)) {
+      // An entry setup did not write, or wrote and the user has since
+      // changed, is theirs: it is never replaced, so never lost on uninstall.
+      if (existing !== undefined && owned[id] !== hash(existing)) {
         return preserve(
           step.file,
-          `its ${step.path.join('.')} entry was edited`
+          `its ${step.path.join('.')} entry is not the one setup wrote`
         );
       }
-      owned[id] = hash(step.value);
-      return write(
-        step.file,
-        current,
-        setJsoncMember(current ?? '', step.path, step.value)
+      return own(
+        id,
+        hash(step.value),
+        write(
+          step.file,
+          current,
+          setJsoncMember(current ?? '', step.path, step.value)
+        )
       );
     }
     case 'json-list': {
@@ -813,18 +839,23 @@ function apply(step, context) {
       const items = Array.isArray(list) ? list : [];
       const id = key('list', step.file, step.item);
       if (items.includes(step.item)) return [];
-      owned[id] = '1';
-      return write(
-        step.file,
-        current,
-        Array.isArray(list)
-          ? editJsoncArray(current, step.path, () => true, [step.item])
-          : setJsoncMember(current ?? '', step.path, [step.item])
+      return own(
+        id,
+        '1',
+        write(
+          step.file,
+          current,
+          Array.isArray(list)
+            ? editJsoncArray(current, step.path, () => true, [step.item])
+            : setJsoncMember(current ?? '', step.path, [step.item])
+        )
       );
     }
     case 'hook-events': {
       const current = read(step.file);
       const parsed = parseJsonc(current ?? '');
+      const id = key('hooks', step.file);
+      const recorded = new Set(Array.isArray(owned[id]) ? owned[id] : []);
       let next = current ?? '';
       if (step.version !== undefined && parsed.version === undefined) {
         next = setJsoncMember(next, ['version'], step.version);
@@ -835,31 +866,37 @@ function apply(step, context) {
         ...Object.keys(existing),
         ...Object.keys(step.events),
       ]);
+      const written = [];
       for (const event of events) {
         // A setting that shares the object, such as `hooks.enabled`, is not
         // an event list and is not ours to touch.
         if (event in existing && !Array.isArray(existing[event])) continue;
+        const entries = existing[event] ?? [];
+        // Ours to replace: an entry setup wrote, still exactly as written.
+        const replaceable = (entry) =>
+          step.owns(entry) && recorded.has(entryDigest(event, entry));
+        // One that runs our script but is not that is the user's -- edited,
+        // or added by hand -- and adding ours beside it would run it twice.
+        if (entries.some((entry) => step.owns(entry) && !replaceable(entry))) {
+          preserve(step.file, `its ${event} hook runs token-optimizer already`);
+          continue;
+        }
         const ours = step.events[event] ?? [];
-        const kept = (existing[event] ?? []).filter(
-          (entry) => !step.owns(entry)
-        );
-        if (
-          JSON.stringify([...kept, ...ours]) ===
-          JSON.stringify(existing[event] ?? [])
-        )
+        written.push(...ours.map((entry) => entryDigest(event, entry)));
+        const kept = entries.filter((entry) => !replaceable(entry));
+        if (JSON.stringify([...kept, ...ours]) === JSON.stringify(entries))
           continue;
         // In place, so the user's own entries and comments stay as written.
         next = Array.isArray(existing[event])
           ? editJsoncArray(
               next,
               ['hooks', event],
-              (entry) => !step.owns(entry),
+              (entry) => !replaceable(entry),
               ours
             )
           : setJsoncMember(next, ['hooks', event], ours);
       }
-      owned[key('hooks', step.file)] = '1';
-      return write(step.file, current, next);
+      return own(id, written, write(step.file, current, next));
     }
     case 'toml-server': {
       const current = read(step.file);
@@ -889,8 +926,7 @@ function apply(step, context) {
         );
         return [];
       }
-      owned[id] = hash(merged);
-      return write(step.file, current, next);
+      return own(id, hash(merged), write(step.file, current, next));
     }
     case 'guidance': {
       const current = read(step.file);
@@ -913,34 +949,37 @@ function apply(step, context) {
         );
         return [];
       }
-      owned[id] = hash(step.text.trim());
-      return write(step.file, current, merged.contents);
+      if (body !== null && !owned[id] && body === step.text.trim()) return [];
+      return own(
+        id,
+        hash(step.text.trim()),
+        write(step.file, current, merged.contents)
+      );
     }
     case 'file': {
       const current = read(step.file);
       const id = key('file', step.file);
-      if (
-        current !== null &&
-        !contentMatches(current, step.text) &&
-        owned[id] !== hash(current)
-      ) {
+      if (current !== null && owned[id] !== hash(current)) {
+        // Identical but unrecorded is the user's copy; leave it unclaimed.
+        if (contentMatches(current, step.text)) return [];
         return preserve(step.file, 'it differs from what was installed');
       }
-      owned[id] = hash(step.text);
-      return write(step.file, current, step.text);
+      return own(id, hash(step.text), write(step.file, current, step.text));
     }
     case 'remove': {
       const id = key('file', step.file);
       const current = read(step.file);
       if (current === null || owned[id] !== hash(current)) return [];
-      if (!check) rmSync(step.file);
-      delete owned[id];
+      if (!check) {
+        rmSync(step.file);
+        delete owned[id];
+      }
       return [step.file];
     }
     case 'yaml-servers': {
       const current = read(step.file);
       const document = YAML.parseDocument(current ?? CONTINUE_SKELETON);
-      const changed = [];
+      const claims = [];
       const upsert = (list, value) => {
         const id = key('yaml', step.file, list);
         const node = document.get(list);
@@ -951,20 +990,20 @@ function apply(step, context) {
           return;
         }
         if (at !== -1 && owned[id] !== hash(items[at])) {
-          preserve(step.file, `its edited ${list} entry`);
+          preserve(step.file, `its ${list} entry is not the one setup wrote`);
           return;
         }
         if (!node) document.set(list, document.createNode([value]));
         else if (at === -1) node.add(document.createNode(value));
         else node.set(at, document.createNode(value));
-        owned[id] = hash(value);
-        changed.push(list);
+        claims.push([id, hash(value)]);
       };
       upsert('mcpServers', step.value);
       upsert('rules', { name: SERVER, rule: step.rule.trim() });
-      return changed.length
-        ? write(step.file, current, document.toString())
-        : [];
+      if (!claims.length) return [];
+      const changed = write(step.file, current, document.toString());
+      for (const [id, digest] of claims) owned[id] = digest;
+      return changed;
     }
     case 'hooks': {
       const result = installClientHooks({
@@ -999,7 +1038,8 @@ function apply(step, context) {
 /**
  * Undoes one step, returning the files it changed (or would, without `apply`).
  * Only what the record says we wrote AND that still hashes to it; everything
- * else is the user's, and a kept item is named in the notes.
+ * else is the user's, and a kept item is named in the notes. A key is released
+ * only after its removal succeeded, so a refused write is retried next time.
  */
 function revert(step, context) {
   const { apply: applying, owned } = context;
@@ -1039,8 +1079,10 @@ function revert(step, context) {
     }
     return next;
   };
-  const release = (id) => {
-    if (applying) delete owned[id];
+  /** Releases `ids` once `changed` -- the removal -- has completed. */
+  const done = (ids, changed) => {
+    if (applying) for (const id of [].concat(ids)) delete owned[id];
+    return changed;
   };
 
   switch (step.kind) {
@@ -1048,50 +1090,60 @@ function revert(step, context) {
       const id = key('json', step.file, JSON.stringify(step.path));
       const current = read(step.file);
       const value = valueAt(current, step.path);
-      if (!owned[id] || value === undefined) return [];
+      if (!owned[id]) return [];
+      if (value === undefined) return done(id, []);
       if (hash(value) !== owned[id])
         return keep(step.file, `its ${step.path.join('.')} entry was edited`);
-      release(id);
-      return write(step.file, current, prune(current, step.path));
+      return done(id, write(step.file, current, prune(current, step.path)));
     }
     case 'json-list': {
       const id = key('list', step.file, step.item);
       const current = read(step.file);
       const list = valueAt(current, step.path);
-      if (!owned[id] || !Array.isArray(list) || !list.includes(step.item))
-        return [];
-      release(id);
+      if (!owned[id]) return [];
+      if (!Array.isArray(list) || !list.includes(step.item))
+        return done(id, []);
       const rest = list.filter((item) => item !== step.item);
-      return write(
-        step.file,
-        current,
-        rest.length
-          ? editJsoncArray(current, step.path, (item) => item !== step.item)
-          : prune(current, step.path)
+      return done(
+        id,
+        write(
+          step.file,
+          current,
+          rest.length
+            ? editJsoncArray(current, step.path, (item) => item !== step.item)
+            : prune(current, step.path)
+        )
       );
     }
     case 'hook-events': {
+      const id = key('hooks', step.file);
       const current = read(step.file);
-      if (current === null || !owned[key('hooks', step.file)]) return [];
-      release(key('hooks', step.file));
+      if (!Array.isArray(owned[id])) return [];
+      if (current === null) return done(id, []);
+      const recorded = new Set(owned[id]);
       const hooks = parseJsonc(current).hooks ?? {};
       let next = current;
       for (const [event, entries] of Object.entries(hooks)) {
         if (!Array.isArray(entries)) continue;
-        const kept = entries.filter((entry) => !step.owns(entry));
+        const ours = (entry) =>
+          step.owns(entry) && recorded.has(entryDigest(event, entry));
+        if (entries.some((entry) => step.owns(entry) && !ours(entry)))
+          keep(step.file, `its edited ${event} hook`);
+        const kept = entries.filter((entry) => !ours(entry));
         if (kept.length === entries.length) continue;
         next = kept.length
-          ? editJsoncArray(next, ['hooks', event], (entry) => !step.owns(entry))
+          ? editJsoncArray(next, ['hooks', event], (entry) => !ours(entry))
           : prune(next, ['hooks', event]);
       }
-      return write(step.file, current, next);
+      return done(id, write(step.file, current, next));
     }
     case 'toml-server': {
       const id = key('toml', step.file);
       const current = read(step.file);
-      if (!owned[id] || current === null) return [];
-      const server = TOML.parse(current).mcp_servers?.[SERVER];
-      if (!server) return [];
+      if (!owned[id]) return [];
+      const server =
+        current === null ? null : TOML.parse(current).mcp_servers?.[SERVER];
+      if (!server) return done(id, []);
       if (hash(server) !== owned[id])
         return keep(step.file, 'its token-optimizer server was edited');
       // The table we appended, verbatim; anything else is not ours to rewrite.
@@ -1102,83 +1154,93 @@ function revert(step, context) {
       const at = text.lastIndexOf(table);
       if (at === -1)
         return keep(step.file, 'its token-optimizer table was reformatted');
-      release(id);
       const next = `${text.slice(0, at).replace(/\n+$/, '\n')}${text.slice(at + table.length).replace(/^\n+/, '')}`;
-      return write(step.file, current, next.trim() ? next : '');
+      return done(id, write(step.file, current, next.trim() ? next : ''));
     }
     case 'guidance': {
       const id = key('guidance', step.file);
       const current = read(step.file);
+      if (!owned[id]) return [];
       const body = guidanceBody(current);
-      if (!owned[id] || body === null) return [];
+      if (body === null) return done(id, []);
       if (hash(body) !== owned[id])
         return keep(step.file, 'the token-optimizer guidance there was edited');
-      release(id);
-      return write(step.file, current, removeGuidance(current));
+      return done(id, write(step.file, current, removeGuidance(current)));
     }
     case 'file': {
       const id = key('file', step.file);
       const current = read(step.file);
-      if (!owned[id] || current === null) return [];
+      if (!owned[id]) return [];
+      if (current === null) return done(id, []);
       if (hash(current) !== owned[id]) return keep(step.file, 'it was edited');
-      release(id);
       if (applying) rmSync(step.file);
-      return [step.file];
+      return done(id, [step.file]);
     }
     case 'remove':
       return [];
     case 'yaml-servers': {
       const current = read(step.file);
-      if (current === null) return [];
+      const ids = ['mcpServers', 'rules']
+        .map((list) => [list, key('yaml', step.file, list)])
+        .filter(([, id]) => owned[id]);
+      if (!ids.length) return [];
+      if (current === null)
+        return done(
+          ids.map(([, id]) => id),
+          []
+        );
       const document = YAML.parseDocument(current);
-      let removed = false;
-      for (const list of ['mcpServers', 'rules']) {
-        const id = key('yaml', step.file, list);
+      const released = [];
+      for (const [list, id] of ids) {
         const node = document.get(list);
-        if (!owned[id] || !node) continue;
-        const items = node.toJSON();
+        const items = node ? node.toJSON() : [];
         const at = items.findIndex((item) => item && item.name === SERVER);
-        if (at === -1) continue;
+        if (at === -1) {
+          released.push(id);
+          continue;
+        }
         if (hash(items[at]) !== owned[id]) {
           keep(step.file, `its token-optimizer ${list} entry was edited`);
           continue;
         }
         node.delete(at);
         if (!node.items.length) document.delete(list);
-        release(id);
-        removed = true;
+        released.push(id);
       }
-      if (!removed) return [];
       // The skeleton written for a file that did not exist is ours too.
       const onlySkeleton =
         JSON.stringify(document.toJSON() ?? {}) ===
           JSON.stringify(YAML.parse(CONTINUE_SKELETON)) &&
         !existsSync(`${step.file}.before-token-optimizer`);
-      return write(step.file, current, onlySkeleton ? '' : document.toString());
+      return done(
+        released,
+        write(step.file, current, onlySkeleton ? '' : document.toString())
+      );
     }
     case 'hooks': {
-      const ours = [];
+      const removed = [];
       for (const [id, digest] of Object.entries(owned)) {
         if (!id.startsWith('hookfile:')) continue;
         const file = id.slice('hookfile:'.length);
         if (!slash(file).startsWith(`${slash(step.dest)}/`)) continue;
         const current = read(file);
         if (current === null) {
-          release(id);
+          done(id, []);
           continue;
         }
         if (hash(current) !== digest) {
           keep(file, 'it was edited');
           continue;
         }
-        ours.push(file);
-        release(id);
+        // One at a time, each key released only once its file is gone.
+        if (applying) rmSync(file);
+        done(id, []);
+        removed.push(file);
       }
       if (applying) {
-        for (const file of ours) rmSync(file);
         // Directories this left empty, deepest first; never one still in use.
         const directories = [
-          ...new Set(ours.map((file) => dirname(file))),
+          ...new Set(removed.map((file) => dirname(file))),
           step.dest,
         ].sort((a, b) => b.length - a.length);
         for (const directory of directories) {
@@ -1186,7 +1248,7 @@ function revert(step, context) {
             rmSync(directory, { recursive: true });
         }
       }
-      return ours.length ? [step.dest] : [];
+      return removed.length ? [step.dest] : [];
     }
     default:
       throw new Error(`unknown step ${step.kind}`);
@@ -1196,6 +1258,12 @@ function revert(step, context) {
 /**
  * Removes what configureClients wrote, from every client the record names. A
  * dry run unless `apply`, like the rest of the uninstall.
+ *
+ * THE INTENT IS RECORDED BEFORE THE CLEANUP. A client is marked inactive as
+ * soon as its uninstall starts, so a cleanup that fails halfway -- a file the
+ * client cannot parse, a save in between -- is never undone by the update
+ * path re-adding what was already removed. The keys of what is still there
+ * stay, so running uninstall again finishes the job.
  */
 export function unconfigureClients({
   root = ROOT,
@@ -1220,20 +1288,29 @@ export function unconfigureClients({
     const entry = record.clients[client.id];
     if (!entry) continue;
     const owned = applying ? entry.owned : { ...entry.owned };
+    if (applying) {
+      entry.active = false;
+      saveRecord(home, record);
+    }
     try {
-      const changed = client
-        .steps()
-        .reverse()
-        .flatMap((step) =>
-          revert(step, { ...context, apply: applying, owned })
-        );
-      if (applying) {
-        // Inactive from here on, even if something was kept: an edited rule
-        // left in place is not a request to configure the client again.
-        entry.active = false;
-        if (!Object.keys(entry.owned).length) delete record.clients[client.id];
+      // Every step is tried: one file that cannot be cleaned does not keep
+      // the others in place, and its failure is still reported.
+      const changed = [];
+      const errors = [];
+      for (const step of client.steps().reverse()) {
+        try {
+          changed.push(...revert(step, { ...context, apply: applying, owned }));
+        } catch (error) {
+          errors.push(error?.message || String(error));
+        }
       }
-      if (changed.length)
+      if (errors.length)
+        rows.push({
+          id: client.id,
+          name: client.name,
+          failed: errors.join('; '),
+        });
+      else if (changed.length)
         rows.push({
           id: client.id,
           name: client.name,
@@ -1245,9 +1322,13 @@ export function unconfigureClients({
         name: client.name,
         failed: error?.message || String(error),
       });
+    } finally {
+      if (applying) {
+        if (!Object.keys(entry.owned).length) delete record.clients[client.id];
+        saveRecord(home, record);
+      }
     }
   }
-  if (applying) saveRecord(home, record);
   return Object.assign(rows, { notes });
 }
 
@@ -1259,6 +1340,9 @@ export function unconfigureClients({
  * `existing` is the update path: it refreshes only clients the record shows
  * as configured, and adds nothing to a client nobody configured or that was
  * since unconfigured.
+ *
+ * What each step wrote is recorded even when a later step fails, so uninstall
+ * can still remove it; the client is marked active only when all succeeded.
  */
 export function configureClients({
   root = ROOT,
@@ -1284,6 +1368,8 @@ export function configureClients({
   for (const client of clientSetups(context)) {
     if (only && !only.includes(client.id)) continue;
     if (existing && !record.clients[client.id]?.active) continue;
+    const entry = record.clients[client.id] ?? { active: false, owned: {} };
+    const owned = check ? { ...entry.owned } : entry.owned;
     try {
       if (!client.detect()) continue;
       const reason = client.skip?.() ?? null;
@@ -1296,17 +1382,13 @@ export function configureClients({
         });
         continue;
       }
-      const entry = record.clients[client.id] ?? { active: false, owned: {} };
-      const owned = check ? { ...entry.owned } : entry.owned;
-      const changed = client
-        .steps()
-        .flatMap((step) => apply(step, { ...context, owned }));
-      context.configured.add(client.id);
-      if (!check) {
-        entry.active = true;
-        record.clients[client.id] = entry;
-        saveRecord(home, record);
+      if (!check) record.clients[client.id] = entry;
+      const changed = [];
+      for (const step of client.steps()) {
+        changed.push(...apply(step, { ...context, owned }));
       }
+      context.configured.add(client.id);
+      if (!check) entry.active = true;
       rows.push({
         id: client.id,
         name: client.name,
@@ -1320,6 +1402,12 @@ export function configureClients({
         status: 'failed',
         reason: error?.message || String(error),
       });
+    } finally {
+      if (!check && record.clients[client.id] === entry) {
+        if (!entry.active && !Object.keys(entry.owned).length)
+          delete record.clients[client.id];
+        saveRecord(home, record);
+      }
     }
   }
   return { rows, notes: context.notes };

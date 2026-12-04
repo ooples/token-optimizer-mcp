@@ -70,7 +70,7 @@ import {
   projectRootFor,
   unrootedRoot,
 } from './wiki.mjs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CLIENT_HOOK_INSTALLS } from './capabilities.mjs';
@@ -1407,12 +1407,22 @@ const PROJECT_REGISTRATIONS = Object.freeze({
     ['.windsurf/hooks.json', '.windsurf/hooks/token-optimizer/'],
     ['.devin/hooks.json', '.windsurf/hooks/token-optimizer/'],
   ],
+  // One wrapper per event; each names the entry script that event runs.
   cline: [
-    ['.clinerules/hooks/PreToolUse', '.clinerules/hooks/token-optimizer/'],
-    ['.clinerules/hooks/PreToolUse.ps1', '.clinerules/hooks/token-optimizer/'],
+    'TaskStart',
+    'PreToolUse',
+    'PostToolUse',
+    'UserPromptSubmit',
+    'TaskResume',
+  ].flatMap((name) => [
+    [`.clinerules/hooks/${name}`, '.clinerules/hooks/token-optimizer/'],
+    [`.clinerules/hooks/${name}.ps1`, '.clinerules/hooks/token-optimizer/'],
+  ]),
+  // A plugin registers every event at once, so its marker names no script.
+  kilo: [['.kilo/plugin/token-optimizer.js', 'TokenOptimizerPlugin', false]],
+  opencode: [
+    ['.opencode/plugins/token-optimizer.js', 'TokenOptimizerPlugin', false],
   ],
-  kilo: [['.kilo/plugin/token-optimizer.js', 'TokenOptimizerPlugin']],
-  opencode: [['.opencode/plugins/token-optimizer.js', 'TokenOptimizerPlugin']],
 });
 
 /**
@@ -1423,8 +1433,9 @@ const PROJECT_REGISTRATIONS = Object.freeze({
  * Windsurf and Cline run user and project hooks side by side. A project that
  * registers its own copy would otherwise get every hook twice: two routing
  * decisions, two captures, two context injections. The project copy is the
- * one the repository chose, so the user-level one steps aside -- but only when
- * the project both has the copy and registers it.
+ * one the repository chose, so the user-level one steps aside -- but only for
+ * an event the project both has the entry script for and registers. A project
+ * that registers PreToolUse alone still gets the user-level session start.
  */
 function shadowedByProject(clientName, raw) {
   const install = CLIENT_HOOK_INSTALLS[clientName];
@@ -1433,20 +1444,27 @@ function shadowedByProject(clientName, raw) {
   if (!relative || !raw || typeof raw !== 'object') return false;
   const root = payloadCwd(raw);
   const own = resolve(dirname(fileURLToPath(import.meta.url)));
+  // This event's entry script, as the client launched it.
+  const script = basename(process.argv[1] ?? '');
+  if (!script.endsWith('.mjs')) return false;
   const hooks = resolve(root, ...relative.split('/'));
-  const copy = [join(hooks, 'lib'), join(hooks, 'token-optimizer', 'lib')].some(
-    (lib) => lib !== own && existsSync(join(lib, 'adapter.mjs'))
+  const copy = [hooks, join(hooks, 'token-optimizer')].some(
+    (dir) =>
+      join(dir, 'lib') !== own &&
+      existsSync(join(dir, 'lib', 'adapter.mjs')) &&
+      existsSync(join(dir, script))
   );
   if (!copy) return false;
-  return (PROJECT_REGISTRATIONS[clientName] ?? []).some(([file, marker]) => {
-    try {
-      return readFileSync(resolve(root, ...file.split('/')), 'utf8').includes(
-        marker
-      );
-    } catch {
-      return false;
+  return (PROJECT_REGISTRATIONS[clientName] ?? []).some(
+    ([file, marker, perScript = true]) => {
+      try {
+        const text = readFileSync(resolve(root, ...file.split('/')), 'utf8');
+        return text.includes(perScript ? `${marker}${script}` : marker);
+      } catch {
+        return false;
+      }
     }
-  });
+  );
 }
 
 /**
