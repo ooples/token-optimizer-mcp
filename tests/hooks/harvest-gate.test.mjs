@@ -262,6 +262,25 @@ describe('the Claude Code Stop hook', () => {
     expect(JSON.stringify(out.nextToolCall())).not.toMatch(/Semantic harvest/);
   });
 
+  test('Codex holds the harvest for the next turn too, instead of continuing this one', () => {
+    // #614's paid campaign: the continuation re-read the whole context on 26 of
+    // 38 Codex turns and made the product cost 1.41x no optimizer.
+    PLUGIN = join(process.cwd(), 'src', 'integrations', 'codex', 'hooks');
+    try {
+      const out = stopAfterEdits([
+        prompt('rename it'),
+        call('a', 'Edit'),
+        result('a', 'ok'),
+      ]);
+      expect(out.decision).toBeUndefined();
+      const next = out.nextToolCall();
+      expect(next.hookSpecificOutput.additionalContext).toMatch(/Semantic harvest for the previous turn/);
+      expect(JSON.stringify(out.nextToolCall())).not.toMatch(/Semantic harvest/);
+    } finally {
+      PLUGIN = join(process.cwd(), 'src', 'plugin', 'hooks');
+    }
+  });
+
   test('another client keeps the prompt: only Claude Code transcripts are read', () => {
     // Copilot shares this Stop adapter, and its transcript need not record
     // failures the way Claude Code's does (review on #520).

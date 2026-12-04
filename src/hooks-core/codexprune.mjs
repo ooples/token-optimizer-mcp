@@ -47,14 +47,17 @@ import { fileURLToPath } from 'node:url';
 import { writeAtomically } from './policy.mjs';
 import {
   candidates,
+  costUnitsOf,
   excludeFromGit,
   foldSession,
   loadStore,
   MAX_FOLD_BYTES,
   saveStore,
+  storePath,
   takeNotice,
   toolpruneSettings,
 } from './toolprune.mjs';
+import { ledgerPath, readTaskEvents, recordOutcomes, withMeasureLock } from './task-ledger.mjs';
 
 export const CODEX_STORE_FILE = 'codexprune.json';
 export const CONFIG_RELATIVE = '.codex/config.toml';
@@ -249,6 +252,14 @@ export function codexSessionUsage(path, { maxBytes = MAX_FOLD_BYTES, mentionCand
   let typed = 0;
   let fallbackPrompts = 0;
   let lastAt = 0;
+  // PER PROMPT, for task classification's ledger (task-ledger.mjs), as
+  // toolprune.mjs computes them for Claude Code: each token_count event bills
+  // its last call to the prompt open at the time. Codex counts cached input
+  // inside input_tokens, so it is split out before costUnitsOf prices it.
+  const segments = [];
+  let lastTotalKey = null;
+  const typedSegments = [];
+  const fallbackSegments = [];
   for (const line of text.split('\n')) {
     if (!line) continue;
     let entry;
@@ -271,7 +282,29 @@ export function codexSessionUsage(path, { maxBytes = MAX_FOLD_BYTES, mentionCand
           .map((block) => (typeof block?.text === 'string' ? block.text : ''))
           .join('\n')
           .trim();
-        if (body && !/^(?:<|# AGENTS\.md instructions)/.test(body)) fallbackPrompts += 1;
+        if (body && !/^(?:<|# AGENTS\.md instructions)/.test(body)) {
+          fallbackPrompts += 1;
+          fallbackSegments.push({ at: Number.isFinite(at) ? at : 0, costUnits: 0, outputTokens: 0 });
+        }
+      }
+      continue;
+    }
+    if (entry.type === 'event_msg' && payload.type === 'token_count') {
+      const last = payload.info?.last_token_usage;
+      const open = (typedSegments.length ? typedSegments : fallbackSegments).at(-1);
+      // Codex re-sends the stored usage snapshot with rate-limit updates. Only a
+      // token_count whose cumulative total advanced is a new call; two calls with
+      // identical per-call usage still differ in their cumulative totals.
+      const total = payload.info?.total_token_usage;
+      const totalKey = total ? [total.input_tokens, total.cached_input_tokens, total.output_tokens, total.reasoning_output_tokens].map((v) => Number(v) || 0).join(':') : null;
+      if (totalKey !== null && totalKey === lastTotalKey) continue;
+      if (totalKey !== null) lastTotalKey = totalKey;
+      if (last && open) {
+        const input = Number(last.input_tokens) || 0;
+        const cached = Math.min(input, Number(last.cached_input_tokens) || 0);
+        const output = Number(last.output_tokens) || 0;
+        open.costUnits += costUnitsOf({ input_tokens: input - cached, cache_read_input_tokens: cached, output_tokens: output });
+        open.outputTokens += output > 0 ? output : 0;
       }
       continue;
     }
@@ -279,6 +312,9 @@ export function codexSessionUsage(path, { maxBytes = MAX_FOLD_BYTES, mentionCand
     const item = payload.item || {};
     if (item.type === 'UserMessage') {
       typed += 1;
+      // Costs before the first typed prompt belong to the fallback count's
+      // segments; from here on the typed prompts are the segments.
+      typedSegments.push({ at: Number.isFinite(at) ? at : 0, costUnits: 0, outputTokens: 0 });
       const said = promptText(item);
       const withImage = (item.content || []).some((block) => IMAGE_BLOCK.test(String(block?.type)));
       for (const cap of watch) {
@@ -297,7 +333,8 @@ export function codexSessionUsage(path, { maxBytes = MAX_FOLD_BYTES, mentionCand
     }
     if (/^Collab/i.test(String(item.type))) used.add('multi_agent');
   }
-  return { prompts: typed || fallbackPrompts, used: [...used], mentioned: [...mentioned], lastAt };
+  segments.push(...(typed ? typedSegments : fallbackSegments));
+  return { prompts: typed || fallbackPrompts, used: [...used], mentioned: [...mentioned], lastAt, segments };
 }
 
 /** Every rollout under `sessionsDir` touched within `maxAgeMs`, newest last. */
@@ -583,8 +620,65 @@ function repairLegacyApps(dir, root, options) {
   }
 }
 
+/*
+ * WHAT A MEASURE-ONLY CODEX FOLD HAS COSTED, apart from the pruning store, for
+ * the same reason as toolprune.mjs's MEASURED_FILE: costing prompts for the
+ * task report must not become pruning evidence.
+ */
+export const CODEX_MEASURED_FILE = 'codexprune-measured.json';
+
+function ledgerSessions(env) {
+  let known = null;
+  return (id) => {
+    known ??= new Set(readTaskEvents(env).map((row) => row.s));
+    return known.has(id);
+  };
+}
+
+/** Per-prompt costs of this project's classified Codex sessions, and nothing else. */
+export function runCodexMeasure(args) {
+  return withMeasureLock(args.env ?? process.env, () => measureCodex(args)) ?? { mode: 'measure', folded: 0, busy: true };
+}
+
+function measureCodex({ dir, root, sessionsDir = join(codexHome(), 'sessions'), env = process.env, now = Date.now() }) {
+  let measured;
+  try {
+    measured = new Map(Object.entries(JSON.parse(readFileSync(storePath(dir, CODEX_MEASURED_FILE), 'utf8')) || {}));
+  } catch {
+    measured = new Map();
+  }
+  const ledgerKnows = ledgerSessions(env);
+  let folded = 0;
+  for (const { path, mtimeMs } of listRollouts(sessionsDir, { now })) {
+    const meta = rolloutMeta(path);
+    if (!meta || !belongsTo(meta.cwd, root)) continue;
+    // Exact mtime: any newer write (even within the same second) is measured again.
+    if ((Number(measured.get(meta.id)) || 0) >= mtimeMs || !ledgerKnows(meta.id)) continue;
+    const usage = codexSessionUsage(path);
+    // A failed read or a failed ledger append is not checkpointed, so the next
+    // measure retries it; a parsed session with no prompts is.
+    if (!usage) continue;
+    if (usage.prompts > 0) {
+      if (!recordOutcomes(meta.id, usage.segments, env, { measuredAt: mtimeMs })) continue;
+      folded += 1;
+    }
+    measured.set(meta.id, mtimeMs);
+  }
+  try {
+    mkdirSync(dir, { recursive: true });
+    // Kept for as long as listRollouts can return the rollout, so an unchanged
+    // session is never measured twice; older ones are never listed again.
+    const kept = [...measured].filter(([, mtimeMs]) => now - Number(mtimeMs) <= SESSION_MAX_AGE_MS);
+    writeAtomically(storePath(dir, CODEX_MEASURED_FILE), JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // Unrecorded: the next measure costs these sessions again.
+  }
+  return { mode: 'measure', folded };
+}
+
 export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessions'), env = process.env, home = codexHome(env), now = Date.now(), checkTracked }) {
   const settings = toolpruneSettings(env);
+  const ledgerKnows = ledgerSessions(env);
   // Connected apps must remain available for future prompts, regardless of past use.
   settings.keep.add('apps');
   // In every mode: an auto fold that also adds capabilities to a tracked file is refused, and that must not leave the
@@ -593,19 +687,31 @@ export function runCodexFold({ dir, root, sessionsDir = join(codexHome(), 'sessi
   let store = loadStore(dir, CODEX_STORE_FILE);
   store.catalog = { tools: CODEX_CAPABILITIES.map((cap) => cap.id), probedAt: now, clientVersion: null };
   const folded = new Map(store.sessions.map((session) => [session.sessionId, session.endedAt || 0]));
+  // Sessions whose outcome rows failed to append: retried on the next fold even
+  // though the session itself is folded (its restorations already applied).
+  const outcomesPending = new Set(Array.isArray(store.outcomesPending) ? store.outcomesPending : []);
   let foldedNow = 0;
   for (const { path, mtimeMs } of listRollouts(sessionsDir, { now })) {
     const meta = rolloutMeta(path);
     if (!meta || !belongsTo(meta.cwd, root)) continue;
-    if (folded.has(meta.id) && folded.get(meta.id) >= mtimeMs - 1000) continue;
+    // Exact: endedAt is at least the rollout's mtime, so any later write -- a
+    // final token_count within the same second -- is folded again.
+    const current = folded.has(meta.id) && folded.get(meta.id) >= mtimeMs;
+    if (current && !outcomesPending.has(meta.id)) continue;
     const usage = codexSessionUsage(path, { mentionCandidates: store.applied });
     if (!usage || usage.prompts === 0) continue;
-    // Used while switched off means the switch did not hold or the person
-    // turned it back on: either way it is wanted, so it is given back.
-    const absent = usage.used.filter((id) => store.applied.includes(id));
-    store = foldSession(store, { ...usage, sessionId: meta.id, absent, lastAt: Math.max(usage.lastAt, mtimeMs) }, { now });
-    foldedNow += 1;
+    if (!current) {
+      // Used while switched off means the switch did not hold or the person
+      // turned it back on: either way it is wanted, so it is given back.
+      const absent = usage.used.filter((id) => store.applied.includes(id));
+      store = foldSession(store, { ...usage, sessionId: meta.id, absent, lastAt: Math.max(usage.lastAt, mtimeMs) }, { now });
+      foldedNow += 1;
+    }
+    // What each prompt cost, for the task-classification report.
+    if (!ledgerKnows(meta.id) || recordOutcomes(meta.id, usage.segments, env, { measuredAt: mtimeMs })) outcomesPending.delete(meta.id);
+    else outcomesPending.add(meta.id);
   }
+  store.outcomesPending = [...outcomesPending];
   if (settings.mode === 'off') {
     saveStore(dir, store, CODEX_STORE_FILE);
     return { mode: 'off', folded: foldedNow };
@@ -664,16 +770,20 @@ export function takeCodexNotice(dir, options = {}) {
 /** Called at a Codex SessionStart: folds in a detached process, returns at once. */
 export function scheduleCodexFold({ dir, root, env = process.env }) {
   if (env.TOKEN_OPTIMIZER_SIDECALL || !dir || !root) return false;
+  let measureOnly = false;
   if (toolpruneSettings(env).mode === 'off') {
     try {
       repairLegacyApps(dir, root, { home: codexHome(env) });
     } catch {
       // An unavailable local store must not prevent the session from starting.
     }
-    return false;
+    // Pruning is off, but classified prompts still need their costs: a
+    // measure-only fold, as Claude Code's SessionStart schedules (toolprune.mjs).
+    if (!existsSync(ledgerPath(env))) return false;
+    measureOnly = true;
   }
   try {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--fold', dir, root], {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), '--fold', dir, root, measureOnly ? 'measure' : ''], {
       cwd: tmpdir(),
       detached: true,
       stdio: 'ignore',
@@ -689,7 +799,8 @@ export function scheduleCodexFold({ dir, root, env = process.env }) {
 
 if (process.argv[2] === '--fold' && process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.argv[1])) {
   try {
-    runCodexFold({ dir: process.argv[3], root: process.argv[4] });
+    if (process.argv[5] === 'measure') runCodexMeasure({ dir: process.argv[3], root: process.argv[4] });
+    else runCodexFold({ dir: process.argv[3], root: process.argv[4] });
   } catch {
     // The next session start retries.
   }
