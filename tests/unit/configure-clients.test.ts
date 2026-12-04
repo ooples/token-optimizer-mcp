@@ -26,6 +26,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import {
   configureClients,
@@ -120,6 +121,7 @@ describe('configure-clients', () => {
       '.codeium/windsurf',
       '.cline',
       '.config/kilo',
+      '.config/opencode',
       '.config/amp',
       '.continue',
       '.config/crush',
@@ -144,6 +146,7 @@ describe('configure-clients', () => {
         'droid',
         'gemini',
         'kilo',
+        'opencode',
         'qwen',
         'windsurf',
         'zed',
@@ -176,6 +179,38 @@ describe('configure-clients', () => {
     expect(
       existsSync(join(root, '.cline/hooks/token-optimizer/lib/adapter.mjs'))
     ).toBe(true);
+    // OpenCode: MCP at its user-level key, global rules, and the global
+    // plugin with the hooks it runs beside its directory.
+    expect(
+      parseJsonc(read(root, '.config/opencode/opencode.json')).mcp[
+        'token-optimizer'
+      ].type
+    ).toBe('local');
+    expect(read(root, '.config/opencode/AGENTS.md')).toContain('smart_read');
+    expect(read(root, '.config/opencode/plugins/token-optimizer.js')).toContain(
+      'TokenOptimizerPlugin'
+    );
+    expect(
+      existsSync(
+        join(root, '.config/opencode/hooks/token-optimizer/pre-tool.mjs')
+      )
+    ).toBe(true);
+  });
+
+  it('runs the OpenCode hooks from the global plugin, and defers to a project copy', async () => {
+    const root = home(['.config/opencode']);
+    run(root, { only: ['opencode'] });
+    const plugin = join(root, '.config/opencode/plugins/token-optimizer.js');
+    const project = join(root, 'repo');
+    mkdirSync(project, { recursive: true });
+    const { TokenOptimizerPlugin } = await import(pathToFileURL(plugin).href);
+    const hooks = await TokenOptimizerPlugin({ directory: project });
+    const output = { system: [] as string[] };
+    await hooks['experimental.chat.system.transform']({}, output);
+    expect(output.system.join('\n')).toMatch(/token/i);
+
+    put(project, '.opencode/plugins/token-optimizer.js', '// project copy\n');
+    expect(await TokenOptimizerPlugin({ directory: project })).toEqual({});
   });
 
   it('keeps the comments, settings and hooks the user wrote', () => {
@@ -373,6 +408,7 @@ describe('configure-clients', () => {
       '.codeium/windsurf',
       '.cline',
       '.config/kilo',
+      '.config/opencode',
       '.config/amp',
       '.continue',
       '.config/crush',

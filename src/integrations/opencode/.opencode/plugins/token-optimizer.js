@@ -1,5 +1,7 @@
 import { spawnSync } from 'node:child_process';
-import { basename, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
  * Runtime used to execute the generated hook entries. The hooks target Node,
@@ -27,23 +29,33 @@ and get_optimization_report when savings are requested.
  * Shared by both plugin APIs below so V1 and V2 hosts enforce identically.
  */
 const createInvoke = (directory) => {
+  // A project's own hook entry wins; an entry the project lacks comes from the
+  // hooks beside this plugin's directory -- for the global plugin,
+  // ~/.config/opencode/hooks/token-optimizer -- so a project without a copy,
+  // or with a partial one, still gets every policy.
   const hooks = join(directory, '.opencode', 'hooks', 'token-optimizer');
+  const beside = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    'hooks',
+    'token-optimizer'
+  );
+  const script = (entry) => {
+    const local = join(hooks, `${entry}.mjs`);
+    return existsSync(local) ? local : join(beside, `${entry}.mjs`);
+  };
   return (entry, payload) => {
     try {
-      const result = spawnSync(
-        HOOK_RUNTIME,
-        [join(hooks, `${entry}.mjs`)],
-        {
-          input: JSON.stringify(payload),
-          encoding: 'utf8',
-          // Preserve the live enforcement/capability contract for the generated
-          // child hook. Making this explicit also keeps test hosts and embedders
-          // from spawning with an implementation-defined environment snapshot.
-          env: { ...process.env },
-          timeout: 5_000,
-          maxBuffer: 64 * 1024,
-        }
-      );
+      const result = spawnSync(HOOK_RUNTIME, [script(entry)], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+        // Preserve the live enforcement/capability contract for the generated
+        // child hook. Making this explicit also keeps test hosts and embedders
+        // from spawning with an implementation-defined environment snapshot.
+        env: { ...process.env },
+        timeout: 5_000,
+        maxBuffer: 64 * 1024,
+      });
       return result.status === 0 && result.stdout.trim()
         ? JSON.parse(result.stdout)
         : null;
@@ -54,11 +66,22 @@ const createInvoke = (directory) => {
 };
 
 /**
+ * OpenCode loads the global plugin (~/.config/opencode/plugins) and a
+ * project's own copy side by side. When the project has one, the global
+ * plugin registers nothing, or every hook would run twice.
+ */
+const deferToProject = (directory) => {
+  const project = join(directory, '.opencode', 'plugins', 'token-optimizer.js');
+  return existsSync(project) && project !== fileURLToPath(import.meta.url);
+};
+
+/**
  * OpenCode V1 entrypoint: the V1 hook-name map. OpenCode 2.x rejects this shape
  * outright ("Plugin must export a default definition with an id and an effect
  * or setup function"), so 2.x is served by a separate `setup` instead.
  */
 export const TokenOptimizerPlugin = async ({ directory }) => {
+  if (deferToProject(directory)) return {};
   const invoke = createInvoke(directory);
   const pending = new Map();
   const keyFor = (input) => input.callID || `${input.sessionID}:${input.tool}`;
@@ -134,6 +157,7 @@ export default {
   server: TokenOptimizerPlugin,
   async setup(ctx) {
     const directory = ctx.location.directory;
+    if (deferToProject(directory)) return;
     const invoke = createInvoke(directory);
     const pending = new Map();
     const payloadFor = (event, toolInput) => ({
@@ -184,7 +208,8 @@ export default {
         if (context) parts.push(context);
       }
       if (parts.length && event.status === 'completed') {
-        const appended = `[Token Optimizer graph]\n${parts.join('\n\n')}`.trim();
+        const appended =
+          `[Token Optimizer graph]\n${parts.join('\n\n')}`.trim();
         const content = event.result.content;
         if (typeof content === 'string') {
           event.result.content = `${content}\n\n${appended}`.trim();

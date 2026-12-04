@@ -544,6 +544,56 @@ export function clientSetups(context) {
       },
     },
     {
+      id: 'opencode',
+      name: 'OpenCode',
+      detect: () => has('opencode') || existsSync(join(xdg, 'opencode')),
+      steps: () => {
+        const base = join(xdg, 'opencode');
+        const active = existsSync(join(base, 'opencode.jsonc'))
+          ? join(base, 'opencode.jsonc')
+          : join(base, 'opencode.json');
+        // As for Kilo: setup writes the config OpenCode reads now, and
+        // uninstall cleans every one the record says setup wrote.
+        const claims = Object.keys(
+          context.record?.clients.opencode?.owned ?? {}
+        );
+        const configs = context.reverting
+          ? [join(base, 'opencode.json'), join(base, 'opencode.jsonc')].filter(
+              (file) => claims.some((id) => id.includes(`:${slash(file)}#`))
+            )
+          : [active];
+        return [
+          ...configs.map((config) => ({
+            kind: 'json',
+            file: config,
+            path: ['mcp', SERVER],
+            value: mcpEntry('opencode/opencode.json', 'mcp'),
+          })),
+          // OpenCode reads ~/.config/opencode/AGENTS.md as global rules.
+          {
+            kind: 'guidance',
+            file: join(base, 'AGENTS.md'),
+            text: shipped(root, 'AGENTS.md'),
+          },
+          // The global plugin runs the hooks beside its directory, and steps
+          // aside for a project that carries its own copy.
+          {
+            kind: 'file',
+            file: join(base, 'plugins', `${SERVER}.js`),
+            text: shipped(
+              root,
+              'opencode/.opencode/plugins/token-optimizer.js'
+            ),
+          },
+          {
+            kind: 'hooks',
+            client: 'opencode',
+            dest: join(base, 'hooks', SERVER),
+          },
+        ];
+      },
+    },
+    {
       id: 'kilo',
       name: 'Kilo',
       detect: () => has('kilo') || existsSync(join(xdg, 'kilo')),

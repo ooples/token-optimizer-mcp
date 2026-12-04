@@ -109,6 +109,7 @@ documentation on 2026-12-04. `~/.config` means `$XDG_CONFIG_HOME` when it is set
 | Windsurf | `~/.codeium/windsurf/mcp_config.json` | `~/.codeium/windsurf/memories/global_rules.md` (block) | `~/.codeium/windsurf/hooks/token-optimizer/`, in `hooks.json` |
 | Cline | `~/.cline/data/settings/cline_mcp_settings.json` | `~/.cline/rules/token-optimizer.md` | `~/.cline/hooks/` (one file per event) |
 | Kilo | `~/.config/kilo/kilo.jsonc` `mcp` | `~/.config/kilo/rules/token-optimizer.md`, listed in `instructions` | `~/.config/kilo/plugin/token-optimizer.js` and `hooks/token-optimizer/` |
+| OpenCode | `~/.config/opencode/opencode.json` `mcp` | `~/.config/opencode/AGENTS.md` (block) | `~/.config/opencode/plugins/token-optimizer.js` and `hooks/token-optimizer/`; steps aside for a project copy |
 | Roo Code | `<editor>/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json` | `~/.roo/rules/token-optimizer.md` | none |
 | Zed | `~/.config/zed/settings.json` (`%APPDATA%\Zed` on Windows) `context_servers` | none: Zed has no global rules file | none |
 | Amp | `~/.config/amp/settings.json` `amp.mcpServers` | `~/.config/amp/AGENTS.md` (block) | none |
@@ -132,8 +133,8 @@ says why:
 Antigravity loads `~/.gemini/GEMINI.md` as well as its own rules, so when Gemini
 CLI's block is there it gets no second copy. Cline's current configuration
 documentation puts its MCP file at `~/.cline/data/settings/cline_mcp_settings.json`,
-which supersedes the `~/.cline/mcp.json` noted above. OpenCode's user-level
-setup follows #630, which places its plugin.
+which supersedes the `~/.cline/mcp.json` noted above. OpenCode's global plugin
+runs the hooks beside it and registers nothing in a project that has its own copy.
 
 ## Configuration, all clients
 
