@@ -1159,8 +1159,9 @@ describe('configure-clients', () => {
       '.config/opencode/AGENTS.md',
     ];
     for (const file of written) expect(existsSync(join(root, file))).toBe(true);
-    // An edited plugin is the user's: still kept from the old root.
-    const edited = '.config/kilo/plugin/token-optimizer.js';
+    // An edited rule is the user's: still kept from the old root. (An edited
+    // plugin would also keep the hooks it runs; see the test below.)
+    const edited = '.config/kilo/rules/token-optimizer.md';
     put(root, edited, `${read(root, edited)}\n// mine\n`);
     const moved = { PATH: '', XDG_CONFIG_HOME: join(root, 'elsewhere') };
     unconfigureClients({
@@ -1256,6 +1257,45 @@ describe('configure-clients', () => {
     takeOverStaleLock(lock, 'live:2');
     expect(existsSync(lock)).toBe(false);
     expect(existsSync(`${lock}.takeover`)).toBe(false);
+  });
+
+  it('never removes a takeover file it does not hold, however old', () => {
+    const root = home(['.token-optimizer']);
+    const lock = join(root, '.token-optimizer', 'client-config.json.lock');
+    const old = new Date(Date.now() - 60 * 60_000);
+    writeFileSync(lock, 'dead:1');
+    utimesSync(lock, old, old);
+    // Old by any measure -- yet possibly just taken by a process that found
+    // the previous one abandoned. Deleting it would let two take over.
+    writeFileSync(`${lock}.takeover`, '');
+    utimesSync(`${lock}.takeover`, old, old);
+    takeOverStaleLock(lock, 'dead:1');
+    expect(existsSync(`${lock}.takeover`)).toBe(true);
+    expect(readFileSync(lock, 'utf8')).toBe('dead:1');
+  });
+
+  it('keeps the hooks a kept, edited Kilo or OpenCode plugin still runs', () => {
+    const root = home(['.config/kilo', '.config/opencode']);
+    run(root, { only: ['kilo', 'opencode'] });
+    for (const plugin of [
+      '.config/kilo/plugin/token-optimizer.js',
+      '.config/opencode/plugins/token-optimizer.js',
+    ])
+      put(root, plugin, `${read(root, plugin)}\n// mine\n`);
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    const rows = unconfigureClients({
+      home: root,
+      env,
+      platform: 'linux',
+      apply: true,
+    });
+    for (const client of ['kilo', 'opencode'])
+      expect(
+        existsSync(
+          join(root, `.config/${client}/hooks/token-optimizer/pre-tool.mjs`)
+        )
+      ).toBe(true);
+    expect(rows.notes.join('\n')).toContain('still runs it');
   });
 
   it('serializes processes that all find the same stale lock', () => {

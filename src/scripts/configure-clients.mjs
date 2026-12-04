@@ -205,6 +205,10 @@ export function clientSetups(context) {
           .map(([file]) => file)
           .filter((file) => file.endsWith(suffix))
       : [current];
+  // A plugin kept on uninstall (edited) still runs the hooks beside it, so
+  // those stay for as long as it does.
+  const pluginRuns = (text) =>
+    text.includes(SERVER) && /['"]hooks['"]/.test(text);
   const mcpEntry = (relative, key = 'mcpServers') =>
     shippedJson(root, relative)[key][SERVER];
   const codexHome = env.CODEX_HOME || join(home, '.codex');
@@ -627,6 +631,7 @@ export function clientSetups(context) {
               root,
               'opencode/.opencode/plugins/token-optimizer.js'
             ),
+            registration: pluginRuns,
           })),
           {
             kind: 'hooks',
@@ -686,6 +691,7 @@ export function clientSetups(context) {
             kind: 'file',
             file,
             text: shipped(root, 'kilo/.kilo/plugin/token-optimizer.js'),
+            registration: pluginRuns,
           })),
           { kind: 'hooks', client: 'kilo', dest: join(base, 'hooks', SERVER) },
         ];
@@ -875,7 +881,9 @@ function withRecordLock(home, needed, body) {
   while (handle === null) {
     if (Date.now() > deadline)
       throw new Error(
-        `${lock} is held by another setup; run this again when it finishes`
+        existsSync(`${lock}.takeover`)
+          ? `${lock}.takeover was left by a setup that stopped; once no setup or uninstall is running, delete it and ${lock}, then run this again`
+          : `${lock} is held by another setup; run this again when it finishes`
       );
     try {
       handle = openSync(lock, 'wx', 0o600);
@@ -943,15 +951,11 @@ export function takeOverStaleLock(lock, observed) {
   try {
     handle = openSync(takeover, 'wx', 0o600);
   } catch (error) {
-    if (error?.code !== 'EEXIST') return;
-    // A takeover is held for microseconds; one this old outlived its process.
-    try {
-      if (Date.now() - statSync(takeover).mtimeMs > 60_000)
-        rmSync(takeover, { force: true });
-    } catch {
-      // Released meanwhile.
-    }
-    pause(20);
+    // Another process is taking over. A takeover file is never removed by
+    // anyone but its holder: deciding it is abandoned and deleting it would
+    // race exactly like the stale lock it guards. One left by a process that
+    // died in that microsecond window ends the wait with an error naming it.
+    if (error?.code === 'EEXIST') pause(20);
     return;
   }
   try {
