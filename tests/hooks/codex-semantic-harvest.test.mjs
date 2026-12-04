@@ -62,7 +62,22 @@ function editPayload(sessionId, file) {
 }
 
 describe('Codex semantic harvest lifecycle', () => {
+  test('by default asks for no recording during the turn', () => {
+    // #614's paid v2: turns whose model obeyed the in-turn ask cost 1.58x no
+    // optimizer, the rest 1.01x. The held Stop nudge is the ask now.
+    const file = join(workspace, 'quiet.ts');
+    writeFileSync(file, 'export const quiet = 1;\n');
+    env.TOKEN_OPTIMIZER_NUDGE_AFTER = '1';
+    for (let i = 0; i < 3; i += 1) {
+      const output = run(POST, editPayload('semantic-quiet', file));
+      const context = String(output?.hookSpecificOutput?.additionalContext ?? '');
+      expect(context).not.toContain('Record what you work out');
+      expect(context).not.toContain('wiki_write');
+    }
+  });
+
   test('tracks completed edits and nudges with their actual file names', () => {
+    env.TOKEN_OPTIMIZER_HARVEST_TURN = '1';
     const first = join(workspace, 'first.ts');
     const second = join(workspace, 'second.ts');
     writeFileSync(first, 'export const first = 1;\n');
