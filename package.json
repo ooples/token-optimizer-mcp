@@ -10,6 +10,7 @@
     "token-optimizer-daemon": "./dist/server/daemon.js",
     "token-optimizer-install": "./src/scripts/install-cli.mjs",
     "token-optimizer-install-client": "./src/scripts/install-client-hooks.mjs",
+    "token-optimizer-configure-clients": "./src/scripts/configure-clients.mjs",
     "token-optimizer-uninstall": "./src/scripts/uninstall.mjs",
     "token-optimizer-doctor": "./src/scripts/doctor.mjs",
     "token-optimizer-storage": "./src/scripts/storage.mjs",

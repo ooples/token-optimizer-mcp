@@ -70,8 +70,10 @@ import {
   projectRootFor,
   unrootedRoot,
 } from './wiki.mjs';
-import { join, resolve } from 'node:path';
-import { readFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { CLIENT_HOOK_INSTALLS } from './capabilities.mjs';
 import { briefing } from './remedy.mjs';
 import { stableText, transcriptFor } from './cache.mjs';
 import { scoreRefreshes } from './keepwarm.mjs';
@@ -154,7 +156,13 @@ import {
 import { scheduleCodexFold, takeCodexNotice } from './codexprune.mjs';
 import { OUTPUT_DISCIPLINE, settingsFor } from './task-settings.mjs';
 import { TaskCategory } from './task-class.mjs';
-import { contextStarted, inheritParentTask, promptHookSeen, promptSubmitted, toolCallObserved } from './task-session.mjs';
+import {
+  contextStarted,
+  inheritParentTask,
+  promptHookSeen,
+  promptSubmitted,
+  toolCallObserved,
+} from './task-session.mjs';
 import { recordSettled } from './task-ledger.mjs';
 import { onToolFailure, recordTurnEnd } from './loopguard.mjs';
 
@@ -1153,7 +1161,9 @@ export { OUTPUT_DISCIPLINE };
  */
 function outputDiscipline({ deferred = false } = {}) {
   if (deferred) return '';
-  return settingsFor(TaskCategory.UNKNOWN).outputDiscipline ? OUTPUT_DISCIPLINE : '';
+  return settingsFor(TaskCategory.UNKNOWN).outputDiscipline
+    ? OUTPUT_DISCIPLINE
+    : '';
 }
 
 /**
@@ -1373,11 +1383,118 @@ function payloadCwd(raw) {
   return (
     first(raw.workspacePaths) ||
     first(raw.workspaceRoots) ||
+    first(raw.workspace_roots) ||
     raw.workspacePath ||
     raw.cwd ||
     raw.working_directory ||
     process.cwd()
   );
+}
+
+/** Project hook directories for clients the install registry leaves unnamed. */
+const PROJECT_HOOKS = Object.freeze({ qwen: '.qwen/hooks/token-optimizer' });
+
+/**
+ * The project files that make a client RUN a project copy of the hooks, and
+ * the text each must contain to be registering ours. A copy on disk that no
+ * configuration names never runs, so it must not silence the user-level hook.
+ */
+const PROJECT_REGISTRATIONS = Object.freeze({
+  cursor: [['.cursor/hooks.json', '.cursor/hooks/token-optimizer/']],
+  copilot: [['.github/hooks/token-optimizer.json', '.github/hooks/']],
+  qwen: [['.qwen/settings.json', '.qwen/hooks/token-optimizer/']],
+  windsurf: [
+    ['.windsurf/hooks.json', '.windsurf/hooks/token-optimizer/'],
+    ['.devin/hooks.json', '.windsurf/hooks/token-optimizer/'],
+  ],
+  // One wrapper per event; each names the entry script that event runs.
+  cline: [
+    'TaskStart',
+    'PreToolUse',
+    'PostToolUse',
+    'UserPromptSubmit',
+    'TaskResume',
+  ].flatMap((name) => [
+    [`.clinerules/hooks/${name}`, '.clinerules/hooks/token-optimizer/'],
+    [`.clinerules/hooks/${name}.ps1`, '.clinerules/hooks/token-optimizer/'],
+  ]),
+  // A plugin registers every event at once, so its marker names no script.
+  kilo: [['.kilo/plugin/token-optimizer.js', 'TokenOptimizerPlugin', false]],
+  opencode: [
+    ['.opencode/plugins/token-optimizer.js', 'TokenOptimizerPlugin', false],
+  ],
+});
+
+/**
+ * Does the project where this event happened run its own copy of these hooks,
+ * and is this process not that copy?
+ *
+ * The installer also registers user-level hooks, and Cursor, Copilot, Qwen,
+ * Windsurf and Cline run user and project hooks side by side. A project that
+ * registers its own copy would otherwise get every hook twice: two routing
+ * decisions, two captures, two context injections. The project copy is the
+ * one the repository chose, so the user-level one steps aside -- but only for
+ * an event the project both has the entry script for and registers. A project
+ * that registers PreToolUse alone still gets the user-level session start.
+ */
+/**
+ * A registration file without its comments: a command the project commented
+ * out (`# node .clinerules/...`, `// "command": ...`) registers nothing, and
+ * must not make the user-level hook step aside for a copy that never runs.
+ */
+function activeText(text) {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .split(/\r?\n/)
+    .filter((line) => !/^\s*(?:#|\/\/|rem\b|::)/i.test(line))
+    .join('\n');
+}
+
+function shadowedByProject(clientName, raw) {
+  const install = CLIENT_HOOK_INSTALLS[clientName];
+  const relative =
+    install?.base === 'project' ? install.dir : PROJECT_HOOKS[clientName];
+  if (!relative || !raw || typeof raw !== 'object') return false;
+  const root = payloadCwd(raw);
+  const own = resolve(dirname(fileURLToPath(import.meta.url)));
+  // This event's entry script, as the client launched it.
+  const script = basename(process.argv[1] ?? '');
+  if (!script.endsWith('.mjs')) return false;
+  const hooks = resolve(root, ...relative.split('/'));
+  const copy = [hooks, join(hooks, 'token-optimizer')].some(
+    (dir) =>
+      join(dir, 'lib') !== own &&
+      existsSync(join(dir, 'lib', 'adapter.mjs')) &&
+      existsSync(join(dir, script))
+  );
+  if (!copy) return false;
+  return (PROJECT_REGISTRATIONS[clientName] ?? []).some(
+    ([file, marker, perScript = true]) => {
+      try {
+        const text = activeText(
+          readFileSync(resolve(root, ...file.split('/')), 'utf8')
+        );
+        return text.includes(perScript ? `${marker}${script}` : marker);
+      } catch {
+        return false;
+      }
+    }
+  );
+}
+
+/**
+ * Steps aside for the project copy, still answering the way the client
+ * requires: Cline reads a reply on every hook, and Stop requires JSON. The
+ * exit is recorded as skipped and attributed to its session, not counted as a
+ * completed run nobody can place.
+ */
+function leaveToProject(client, event, invocation, raw, input) {
+  invocation.bind(raw, null, input.bytes);
+  invocation.skip('shadowed_by_project');
+  if (client?.contextStyle === 'cline')
+    emit({ cancel: false, contextModification: '', errorMessage: '' });
+  else if (event === 'stop') emit({});
+  process.exit(0);
 }
 
 export async function run(clientName, event) {
@@ -1403,17 +1520,17 @@ async function runHook(clientName, event, invocation) {
         ? clientName === 'gemini'
           ? 'BeforeAgent'
           : 'UserPromptSubmit'
-      : event === 'post-tool'
-        ? clientName === 'gemini'
-          ? 'AfterTool'
-          : 'PostToolUse'
-        : event === 'stop'
+        : event === 'post-tool'
           ? clientName === 'gemini'
-            ? 'AfterAgent'
-            : 'Stop'
-          : clientName === 'gemini'
-            ? 'BeforeTool'
-            : 'PreToolUse';
+            ? 'AfterTool'
+            : 'PostToolUse'
+          : event === 'stop'
+            ? clientName === 'gemini'
+              ? 'AfterAgent'
+              : 'Stop'
+            : clientName === 'gemini'
+              ? 'BeforeTool'
+              : 'PreToolUse';
 
   if (mode() === MODE_OFF) process.exit(0);
 
@@ -1434,6 +1551,8 @@ async function runHook(clientName, event, invocation) {
   if (event === 'post-tool-failure') {
     const input = await readPayloadResult({ timeoutMs: 1000 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId = raw.session_id ?? raw.sessionId ?? 'default';
@@ -1468,6 +1587,8 @@ async function runHook(clientName, event, invocation) {
     // the Stop harvest rides the model call that is being made anyway.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId =
@@ -1486,7 +1607,10 @@ async function runHook(clientName, event, invocation) {
       typeof prompt === 'string' &&
       prompt
     ) {
-      const key = createHash('sha256').update(prompt).digest('hex').slice(0, 32);
+      const key = createHash('sha256')
+        .update(prompt)
+        .digest('hex')
+        .slice(0, 32);
       if (loadState(sessionId, scope).promptKey !== key) {
         const { context } = promptSubmitted({
           sessionId,
@@ -1522,26 +1646,43 @@ async function runHook(clientName, event, invocation) {
     // must never be held up or rejected by the optimizer.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const sessionId =
-      raw.session_id ?? raw.sessionId ?? raw.conversation_id ?? raw.conversationId ?? raw.taskId;
+      raw.session_id ??
+      raw.sessionId ??
+      raw.conversation_id ??
+      raw.conversationId ??
+      raw.taskId;
     const prompt =
-      raw.prompt ?? raw.userPromptSubmit?.prompt ?? raw.user_prompt ?? raw.message ?? '';
+      raw.prompt ??
+      raw.userPromptSubmit?.prompt ??
+      raw.user_prompt ??
+      raw.message ??
+      '';
     if (!sessionId || typeof prompt !== 'string' || !features.routing) {
       // Cline reads a reply on every prompt hook, the early exits included.
-      if (client.contextStyle === 'cline') emit(contextOutput(client, eventName, ''));
+      if (client.contextStyle === 'cline')
+        emit(contextOutput(client, eventName, ''));
       process.exit(0);
     }
     const cwd = payloadCwd(raw);
-    const scope = stateScope(raw, raw.transcript_path ?? raw.transcriptPath ?? null);
+    const scope = stateScope(
+      raw,
+      raw.transcript_path ?? raw.transcriptPath ?? null
+    );
     const { context } = promptSubmitted({
       sessionId,
       prompt,
       cwd,
       agent: scope,
       // A child payload can name its parent's transcript; do not borrow its task.
-      transcriptPath: raw.agent_id || raw.agentId ? null : raw.transcript_path ?? raw.transcriptPath ?? null,
+      transcriptPath:
+        raw.agent_id || raw.agentId
+          ? null
+          : (raw.transcript_path ?? raw.transcriptPath ?? null),
       client: clientName,
       deliver: client.promptContext === true,
     });
@@ -1561,6 +1702,8 @@ async function runHook(clientName, event, invocation) {
     // the host supplies one.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
+    if (shadowedByProject(clientName, raw))
+      leaveToProject(client, event, invocation, raw, input);
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
     const cwd = payloadCwd(raw);
@@ -1579,10 +1722,11 @@ async function runHook(clientName, event, invocation) {
       raw.sessionId ??
       raw.conversation_id ??
       raw.conversationId ??
-      (clientName === 'cline' ? raw.taskId ?? raw.task_id : undefined);
+      (clientName === 'cline' ? (raw.taskId ?? raw.task_id) : undefined);
     let deferredToolContext = null;
     // Left to the prompt hook only when that hook is known to run (task-session.mjs).
-    const deferDiscipline = client.promptContext === true && promptHookSeen(clientName);
+    const deferDiscipline =
+      client.promptContext === true && promptHookSeen(clientName);
     if (sessionId) {
       const scope = stateScope(
         raw,
@@ -1595,7 +1739,10 @@ async function runHook(clientName, event, invocation) {
         state.pendingHarvest = null;
       }
       // A rebuilt context is missing the prompt-time text the last one had.
-      if (client.promptContext) contextStarted(state, Date.now(), { disciplineServed: !deferDiscipline });
+      if (client.promptContext)
+        contextStarted(state, Date.now(), {
+          disciplineServed: !deferDiscipline,
+        });
       if (toolEvidence.proven || deferredToolContext || client.promptContext)
         saveState(sessionId, state, scope);
     }
@@ -1610,10 +1757,15 @@ async function runHook(clientName, event, invocation) {
       {
         id: 'policy',
         volatility: 0,
-        text: policyText(client.canDeny, toolEvidence.names, toolEvidence.proven, {
-          // Said with the prompt instead, where the task's own row decides.
-          deferDiscipline,
-        }),
+        text: policyText(
+          client.canDeny,
+          toolEvidence.names,
+          toolEvidence.proven,
+          {
+            // Said with the prompt instead, where the task's own row decides.
+            deferDiscipline,
+          }
+        ),
       },
     ];
     const crashed = serverCrashNotice();
@@ -1706,6 +1858,8 @@ async function runHook(clientName, event, invocation) {
 
   const input = await readPayloadResult();
   const raw = input.payload;
+  if (shadowedByProject(clientName, raw))
+    leaveToProject(client, event, invocation, raw, input);
   if (!raw) {
     invocation.noteInput(input.status, input.bytes);
     // Stop requires JSON on stdout even when it has nothing to add.
@@ -1737,7 +1891,8 @@ async function runHook(clientName, event, invocation) {
     const state = loadState(sessionId, agentScope);
     // The category this turn settled on (task-ledger.mjs). Read from saved
     // state, after the locked merge, so a correction it rejected never counts.
-    if (sessionId !== 'default') recordSettled({ sessionId, taskClass: state.taskClass });
+    if (sessionId !== 'default')
+      recordSettled({ sessionId, taskClass: state.taskClass });
     gradeObservedTools(state, event, raw, raw);
     const toolEvidence = optimizerToolsForHook(raw, state);
     rememberOptimizerTools(state, toolEvidence);
@@ -1781,11 +1936,7 @@ async function runHook(clientName, event, invocation) {
     // only when such a prune is applied, so an ordinary Stop pays one small
     // JSON read. Never on a continuation, so it cannot loop.
     let liveRestore = null;
-    if (
-      clientName === 'claude-code' &&
-      transcriptPath &&
-      !continuing
-    ) {
+    if (clientName === 'claude-code' && transcriptPath && !continuing) {
       try {
         const learned = learnedLocation(cwd);
         if (hasLiveRestorable(learned.dir)) {
@@ -2074,7 +2225,12 @@ async function runHook(clientName, event, invocation) {
   // falls back to session scope, which is right for a main session's own calls.
   const agentScope = stateScope(raw, payload.transcript_path || null);
   const state = loadState(payload.session_id, agentScope);
-  inheritParentTask(state, payload.session_id, agentScope, payload.transcript_path || null);
+  inheritParentTask(
+    state,
+    payload.session_id,
+    agentScope,
+    payload.transcript_path || null
+  );
   // GRADE THE CALL THAT JUST COMPLETED, BEFORE ANYTHING READS THE INVENTORY.
   //
   // A post-tool event is the only moment the hooks learn whether a declared

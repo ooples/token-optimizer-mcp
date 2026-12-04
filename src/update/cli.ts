@@ -17,7 +17,10 @@
  * that `checkForUpdate` already makes for `doctor`.
  */
 
-import { argv, stdout } from 'node:process';
+import { execFile } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { argv, execPath, stdout } from 'node:process';
+import { fileURLToPath } from 'node:url';
 import type { UpdateReport } from './check.js';
 import { UpdateState, checkForUpdate, describeUpdate } from './check.js';
 import type { ApplyOptions, UpgradeResult } from './apply.js';
@@ -124,6 +127,59 @@ export interface MainDependencies {
     options: ApplyOptions
   ) => Promise<UpgradeResult>;
   readonly write?: (text: string) => void;
+  /** Re-applies the client configuration from the upgraded package. */
+  readonly reconfigure?: () => Promise<ClientRefresh>;
+}
+
+/** The client-configuration refresh that follows an upgrade, kept apart from it. */
+export interface ClientRefresh {
+  readonly ok: boolean;
+  readonly output: string;
+}
+
+/**
+ * Runs the UPGRADED package's client configurator.
+ *
+ * An upgrade replaces the package in place, so the script at this path is the
+ * new version's -- and so are the hook entries it composes into each client's
+ * user-level directory. Without this step those copies stayed at the version
+ * they were installed with: an update moved the server every client launches
+ * (`@latest`) and left behind the hooks that call it.
+ */
+function reconfigureClients(): Promise<ClientRefresh> {
+  const script = join(
+    dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+    'src',
+    'scripts',
+    'configure-clients.mjs'
+  );
+  return new Promise((resolve) => {
+    // Only clients that already carry our configuration: an upgrade refreshes
+    // what was installed and never configures a client nobody asked for.
+    execFile(
+      execPath,
+      [script, '--configured-only'],
+      { timeout: 120_000, windowsHide: true },
+      (error, out, err) => {
+        // The per-client report is on stdout either way; on failure it names
+        // the client and the reason, which the exit status alone does not.
+        const report = String(out).trim();
+        resolve({
+          ok: !error,
+          output: error
+            ? [
+                report,
+                `Client configuration did not complete: ${String(err || error.message).trim()}`,
+              ]
+                .filter(Boolean)
+                .join('\n')
+            : report,
+        });
+      }
+    );
+  });
 }
 
 export async function main(
@@ -162,11 +218,18 @@ export async function main(
     force: parsed.force,
   });
 
+  // The refresh runs before anything is printed, so --json reports it too --
+  // as its own field: the upgrade's outcome is the upgrade's alone.
+  const clients =
+    result.outcome === UpgradeOutcome.Upgraded
+      ? await (dependencies.reconfigure ?? reconfigureClients)()
+      : null;
   if (parsed.json) {
-    write(`${JSON.stringify({ report, result }, null, 2)}\n`);
+    write(`${JSON.stringify({ report, result, clients }, null, 2)}\n`);
   } else {
     write(`${describeUpdate(report).join('\n')}\n${result.message}\n`);
     if (result.output !== null) write(`${result.output}\n`);
+    if (clients?.output) write(`${clients.output}\n`);
   }
   return exitCode(result.outcome);
 }

@@ -108,7 +108,17 @@ function collect(): Site[] {
         sites.push({
           where: `${relative(process.cwd(), path).replace(/\\/g, '/')}:${line}`,
           callee: node.expression.text,
-          hidden: hidesTheWindow(node.arguments[node.arguments.length - 1]),
+          // The options object is last, except before a completion callback
+          // (`execFile(file, args, options, callback)`).
+          hidden: hidesTheWindow(
+            [...node.arguments]
+              .reverse()
+              .find(
+                (argument) =>
+                  !ts.isArrowFunction(argument) &&
+                  !ts.isFunctionExpression(argument)
+              )
+          ),
         });
       }
       ts.forEachChild(node, visit);

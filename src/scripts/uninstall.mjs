@@ -31,6 +31,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { activateShells } from './managed-shell.mjs';
 import { activateWindowsCommands } from './windows-commands.mjs';
+import { unconfigureClients } from './configure-clients.mjs';
 import { removeDefaultRouting } from '../../dist/proxy/default-routing.js';
 import { applyCompactWindow } from '../../dist/proxy/compact-window.js';
 
@@ -53,6 +54,24 @@ for (const path of activateShells({ remove: true, apply })) {
     `${apply ? 'Removed' : 'Would remove'} managed client activation from ${path}`
   );
 }
+// What token-optimizer-install configured in the other clients on this
+// machine: our MCP entries, hooks and guidance blocks, never the user's own.
+// A client that could not be fully cleaned fails the command, on every exit
+// path below: a script checking only the status must not read it as clean.
+let clientsFailed = false;
+if (!process.env.TOKEN_OPTIMIZER_SETTINGS) {
+  const rows = unconfigureClients({ apply });
+  clientsFailed = rows.some((row) => row.failed);
+  for (const row of rows) {
+    if (row.changed?.length)
+      console.log(
+        `${apply ? 'Removed' : 'Would remove'} the ${row.name} configuration from ${row.changed.join(', ')}`
+      );
+    if (row.failed)
+      console.log(`${row.name}: could not be fully removed -- ${row.failed}`);
+  }
+  for (const note of rows.notes) console.log(note);
+}
 // BEFORE THE HOOK RECORD IS TOUCHED, because this entry is the one that breaks a client if it
 // outlives us: settings.json would keep naming a proxy that is no longer there. It is removed even
 // on a dry run's report, and refuses when the user has since changed the value themselves.
@@ -65,27 +84,42 @@ if (apply) {
       `Left ${routing.path} alone: its base URL is no longer the one we wrote.`
     );
   // The compaction window we wrote, taken back only while it still holds our value.
-  const compact = applyCompactWindow({ ...process.env, TOKEN_OPTIMIZER_COMPACT_WINDOW: 'off' });
+  const compact = applyCompactWindow({
+    ...process.env,
+    TOKEN_OPTIMIZER_COMPACT_WINDOW: 'off',
+  });
   if (compact === 'removed')
     console.log('Removed the autoCompactWindow setting this install added.');
   // The subagent cache TTL, under the same rule: only while it still holds our value.
   const ttl = undoSubagentTtl();
   if (ttl.undone)
-    console.log('Removed the subagentPromptCacheTtl setting this install added.');
+    console.log(
+      'Removed the subagentPromptCacheTtl setting this install added.'
+    );
   else if (ttl.reason === 'the value was changed since; it is yours now')
-    console.log('Left subagentPromptCacheTtl alone: it is no longer the value we wrote.');
+    console.log(
+      'Left subagentPromptCacheTtl alone: it is no longer the value we wrote.'
+    );
   const mainTtl = undoMainTtl();
   if (mainTtl.undone)
     console.log('Removed the promptCacheTtl setting this install added.');
   else if (mainTtl.reason === 'the value was changed since; it is yours now')
-    console.log('Left promptCacheTtl alone: it is no longer the value we wrote.');
+    console.log(
+      'Left promptCacheTtl alone: it is no longer the value we wrote.'
+    );
 } else {
   console.log(
     'Would remove default proxy routing from the Claude Code settings file.'
   );
-  console.log('Would remove the autoCompactWindow setting this install added, if unchanged.');
-  console.log('Would remove the subagentPromptCacheTtl setting this install added, if unchanged.');
-  console.log('Would remove the promptCacheTtl setting this install added, if unchanged.');
+  console.log(
+    'Would remove the autoCompactWindow setting this install added, if unchanged.'
+  );
+  console.log(
+    'Would remove the subagentPromptCacheTtl setting this install added, if unchanged.'
+  );
+  console.log(
+    'Would remove the promptCacheTtl setting this install added, if unchanged.'
+  );
 }
 
 const manifest = readManifest();
@@ -99,7 +133,7 @@ if (!manifest) {
     'If hooks were installed by hand, remove the token-optimizer entries from your'
   );
   console.log('settings.json and delete ~/.claude-global/hooks/ yourself.');
-  process.exit(0);
+  process.exit(clientsFailed ? 1 : 0);
 }
 
 const plan = removalPlan(manifest);
@@ -150,7 +184,7 @@ if (!apply) {
   console.log(
     'Dry run -- nothing was changed. Re-run with --apply to carry this out.'
   );
-  process.exit(0);
+  process.exit(clientsFailed ? 1 : 0);
 }
 
 const result = uninstall({ apply: true, manifest });
@@ -216,3 +250,5 @@ if (existsSync(settingsPath)) {
       : `${found.entries.length} entry/entries remain in ${settingsPath} -- remove them by hand.`
   );
 }
+
+if (clientsFailed) process.exitCode = 1;

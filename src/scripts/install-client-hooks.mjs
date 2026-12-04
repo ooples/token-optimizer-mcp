@@ -173,7 +173,8 @@ const GUIDANCE_END = '<!-- <<< token-optimizer managed guidance <<< -->';
 function mergeGuidance(existing, contents) {
   const region = `${GUIDANCE_BEGIN}\n${contents.trimEnd()}\n${GUIDANCE_END}`;
   // null is a file that does not exist; an empty file is ''
-  if (existing === null || existing === undefined) return { contents: `${region}\n` };
+  if (existing === null || existing === undefined)
+    return { contents: `${region}\n` };
   const start = existing.indexOf(GUIDANCE_BEGIN);
   const stop = existing.indexOf(GUIDANCE_END);
   if (start === -1 && stop === -1) {
@@ -194,7 +195,9 @@ function mergeGuidance(existing, contents) {
   // the newline before any instructions after it, is kept as it was, so a
   // reinstall writes the same bytes.
   const rebuilt =
-    existing.slice(0, start) + region + existing.slice(stop + GUIDANCE_END.length);
+    existing.slice(0, start) +
+    region +
+    existing.slice(stop + GUIDANCE_END.length);
   return { contents: `${rebuilt.trimEnd()}\n` };
 }
 
@@ -274,6 +277,20 @@ export function installClientHooks({
   destination,
   cwd = process.cwd(),
   check = false,
+  // A user-level install runs the same entries from a fixed home directory, so
+  // a wrapper that names its script by project path is rewritten to the
+  // absolute one. Returns the new text, the text unchanged, or null to leave a
+  // file out (a repository manifest that means nothing in that directory).
+  rewrite = null,
+  // Asked before an existing file that differs is replaced; false leaves it
+  // as it is (reported in `kept`). The user-level configurator answers from
+  // its ownership record, so a script the user edited is never overwritten.
+  mayReplace = null,
+  // Told of each file just BEFORE it is written, so a caller can record the
+  // intent first; a write whose intent cannot be recorded is not made.
+  onWriting = null,
+  // Told of each file as soon as it is written.
+  onWritten = null,
 } = {}) {
   const spec = specFor(client, { cwd });
   if (!destination && !spec.defaultDestination) {
@@ -290,21 +307,50 @@ export function installClientHooks({
   const ordered = [...names.filter((n) => n !== last), last];
   const written = [];
   const pending = [];
+  // Every path this install owns, current or not: what an uninstall may remove.
+  const files = [];
+  const kept = [];
+  /** Queues `contents` for `destinationPath` unless it is current or kept. */
+  const plan = (item) => {
+    files.push(item.destinationPath);
+    const current = readIfExists(item.destinationPath);
+    if (contentMatches(current, item.contents)) return;
+    if (
+      current !== null &&
+      mayReplace &&
+      !mayReplace(item.destinationPath, current)
+    ) {
+      kept.push(item.destinationPath);
+      return;
+    }
+    // The bytes this decision was made on; the write is refused if they change.
+    pending.push({ ...item, expected: current });
+  };
 
   for (const name of entryFiles(from)) {
     const source = join(from, name);
     const destinationPath = join(target, name);
-    if (
-      contentMatches(readIfExists(destinationPath), readIfExists(source) ?? '')
-    )
+    if (rewrite) {
+      const contents = rewrite(name, readIfExists(source) ?? '');
+      if (contents === null) continue;
+      plan({ kind: 'core', contents, destinationPath, name });
       continue;
-    pending.push({ kind: 'entry', source, destinationPath, name });
+    }
+    plan({
+      kind: 'entry',
+      source,
+      contents: readIfExists(source) ?? '',
+      destinationPath,
+      name,
+    });
   }
   for (const name of ordered) {
-    const contents = composeCoreFile(root, name);
-    const destinationPath = join(libraryDirectory, name);
-    if (contentMatches(readIfExists(destinationPath), contents)) continue;
-    pending.push({ kind: 'core', contents, destinationPath, name });
+    plan({
+      kind: 'core',
+      contents: composeCoreFile(root, name),
+      destinationPath: join(libraryDirectory, name),
+      name,
+    });
   }
 
   // OpenCode only runs these hooks through its plugin, so a hooks directory on its
@@ -323,7 +369,9 @@ export function installClientHooks({
       // readIfExists() yields null for a missing file: a registry entry that
       // points at nothing must fail loudly, not install an empty plugin.
       if (!contents) {
-        throw new Error(`${kind} source missing from the package: ${entry.source}`);
+        throw new Error(
+          `${kind} source missing from the package: ${entry.source}`
+        );
       }
       const destinationPath = pathFrom(clientRoot, entry.dir);
       extraDestinations[kind] = destinationPath;
@@ -348,7 +396,12 @@ export function installClientHooks({
         continue;
       }
       if (contentMatches(readIfExists(destinationPath), contents)) continue;
-      pending.push({ kind, contents, destinationPath, name: basename(destinationPath) });
+      pending.push({
+        kind,
+        contents,
+        destinationPath,
+        name: basename(destinationPath),
+      });
     }
   }
 
@@ -377,11 +430,24 @@ export function installClientHooks({
     guidanceRefused: extraRefusals,
     extrasPending,
     extrasSkipped,
+    files,
+    kept,
   };
 
   if (check) return report;
 
   for (const item of pending) {
+    // Saved over since it was planned (an editor, another install): the
+    // approval was for other bytes, so the file is left as it now is.
+    if (item.expected !== undefined) {
+      // Exact bytes, and missing stays distinct from any content: a file
+      // created meanwhile, or a line-ending-only edit, is still a change.
+      if (readIfExists(item.destinationPath) !== item.expected) {
+        kept.push(item.destinationPath);
+        continue;
+      }
+    }
+    onWriting?.(item.destinationPath, item.contents);
     mkdirSync(dirname(item.destinationPath), { recursive: true });
     if (item.kind === 'entry') {
       copyFileSync(item.source, item.destinationPath);
@@ -393,6 +459,7 @@ export function installClientHooks({
     // real location is reported instead.
     const shown = relative(target, item.destinationPath);
     written.push(shown.startsWith('..') ? item.destinationPath : shown);
+    onWritten?.(item.destinationPath, item.contents);
   }
   return report;
 }
@@ -450,7 +517,9 @@ if (isMainModule(import.meta.url)) {
         console.log(
           `  plugin and guidance skipped: --dest is not a ${client} layout,`
         );
-        console.log('    so the project root cannot be derived. Install without --dest to place them.');
+        console.log(
+          '    so the project root cannot be derived. Install without --dest to place them.'
+        );
       }
       // A missing plugin is a broken install even when every hook file is current.
       process.exit(files === 0 && !result.extrasPending ? 0 : 1);

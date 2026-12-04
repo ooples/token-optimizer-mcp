@@ -47,10 +47,17 @@ const UPGRADED: UpgradeResult = {
 function harness(result: UpgradeResult = UPGRADED, state = UpdateState.Behind) {
   const written: string[] = [];
   const applied: unknown[] = [];
+  const reconfigured: string[] = [];
   return {
     text: () => written.join(''),
     applied,
+    reconfigured,
     deps: {
+      // Never the real configurator: it would edit this machine's client files.
+      reconfigure: async () => {
+        reconfigured.push('ran');
+        return { ok: true, output: 'Cursor: configured ~/.cursor/hooks.json' };
+      },
       check: async () => report(state),
       apply: async (_report: UpdateReport, options: unknown) => {
         applied.push(options);
@@ -148,6 +155,37 @@ describe('main', () => {
     expect(h.applied).toEqual([{ dryRun: false, force: false }]);
     expect(h.text()).toContain('ran: npm install -g x@latest');
     expect(h.text()).toContain('added 1 package');
+  });
+
+  it('reconfigures every client from the upgraded package after an upgrade', async () => {
+    const h = harness();
+    await expect(main([], h.deps)).resolves.toBe(0);
+    expect(h.reconfigured).toEqual(['ran']);
+    expect(h.text()).toContain('Cursor: configured ~/.cursor/hooks.json');
+  });
+
+  it('reports the client refresh in --json, apart from the upgrade result', async () => {
+    const h = harness();
+    await expect(main(['--json'], h.deps)).resolves.toBe(0);
+    const parsed = JSON.parse(h.text());
+    expect(parsed.result.outcome).toBe(UpgradeOutcome.Upgraded);
+    expect(parsed.clients).toEqual({
+      ok: true,
+      output: 'Cursor: configured ~/.cursor/hooks.json',
+    });
+  });
+
+  it('reconfigures nothing when no upgrade ran', async () => {
+    const planned: UpgradeResult = {
+      outcome: UpgradeOutcome.Planned,
+      argv: ['npm', 'install', '-g', 'x@latest'],
+      message: 'would run: npm install -g x@latest',
+      output: null,
+    };
+    const h = harness(planned);
+    await expect(main(['--dry-run'], h.deps)).resolves.toBe(0);
+    expect(h.reconfigured).toEqual([]);
+    expect(h.text()).toContain('would run');
   });
 
   it('passes --dry-run and --force through to the apply', async () => {
