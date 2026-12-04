@@ -165,6 +165,9 @@ export function detectInstall({
   client,
   codexHome,
   cwd,
+  // The home a home-scoped client's hooks are installed under (Antigravity's
+  // ~/.gemini/config); defaults to the user's.
+  home,
 } = {}) {
   // DIAGNOSE THE INSTALL THAT IS ASKING. Everything below reads Claude Code's registry, which
   // is the right answer for Claude Code and the wrong one for every other client on the machine.
@@ -232,7 +235,7 @@ export function detectInstall({
     // record stops the lie; it does not supply a diagnosis. CLIENT_HOOK_INSTALLS carries the
     // destination each integration documents, so the probes below can run THIS client's entry
     // points -- which is the whole point of a doctor that opens the tap instead of reading config.
-    const own = detectClientHooks({ client, cwd });
+    const own = detectClientHooks({ client, cwd, home });
     if (own)
       return {
         method: client + ' hooks',

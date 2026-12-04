@@ -1,0 +1,50 @@
+{
+  "token-optimizer": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node \"__HOOKS_DIR__/session-start.mjs\"",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node \"__HOOKS_DIR__/pre-invocation.mjs\"",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(view_file|view_file_outline|view_code_item|grep_search|ripgrep_search|codebase_search|find_by_name|list_dir|replace_file_content|multi_replace_file_content|write_to_file|run_command)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"__HOOKS_DIR__/pre-tool.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^(replace_file_content|multi_replace_file_content|write_to_file|run_command)$|.*smart_(edit|write).*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"__HOOKS_DIR__/post-tool.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node \"__HOOKS_DIR__/stop.mjs\"",
+        "timeout": 5
+      }
+    ]
+  }
+}

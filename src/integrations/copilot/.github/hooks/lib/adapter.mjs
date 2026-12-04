@@ -19,6 +19,7 @@
  *     or Windsurf's exit code 2. A post-tool event never claims to undo work.
  */
 
+import { createHash } from 'node:crypto';
 import {
   loadState,
   saveState,
@@ -385,7 +386,10 @@ export function mutationSucceeded(clientName, raw) {
 
   // These lifecycle contracts fire this event only after a successful tool,
   // or are called by our in-process bridge only from its successful after hook.
+  // Antigravity sends PostToolUse for every call and reports a failure in
+  // `error`, which the first check above already rejects.
   return new Set([
+    'antigravity',
     'claude-code',
     'codex',
     'qwen',
@@ -593,11 +597,12 @@ function contextOutput(client, eventName, additionalContext) {
   if (client.contextStyle === 'cursor') {
     return { continue: true, agent_message: additionalContext };
   }
-  if (client.contextStyle === 'antigravity-ephemeral') {
+  if (client.contextStyle === 'antigravity') {
+    // Only SessionStart, PreInvocation and PostInvocation accept injectSteps; a
+    // tool hook's text is held and delivered at the next PreInvocation.
+    // ephemeralMessage is deprecated upstream in favour of systemMessage.
     if (eventName === 'PreToolUse' || eventName === 'PostToolUse') return null;
-    return additionalContext
-      ? { injectSteps: [{ ephemeralMessage: additionalContext }] }
-      : null;
+    return additionalContext ? antigravitySteps(additionalContext) : null;
   }
   if (client.contextStyle === 'silent') return null;
   return {
@@ -902,10 +907,18 @@ export function sessionTaskContext(raw = {}) {
  * product cost 1.41x control.
  */
 function harvestDeferred(clientName) {
-  if (clientName !== 'claude-code' && clientName !== 'codex') return false;
+  // Antigravity holds it for the next PreInvocation, which injects it into the
+  // model call that runs anyway; a Stop continuation would buy a whole turn.
+  if (!['claude-code', 'codex', 'antigravity'].includes(clientName))
+    return false;
   return !/^(1|true|yes|on)$/i.test(
     String(process.env.TOKEN_OPTIMIZER_HARVEST_TURN ?? '').trim()
   );
+}
+
+/** Antigravity's injectSteps answer: one system message. */
+function antigravitySteps(text) {
+  return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
 }
 
 function emit(object) {
@@ -1381,16 +1394,10 @@ export async function run(clientName, event) {
 }
 
 async function runHook(clientName, event, invocation) {
-  const isAntigravity = clientName === 'antigravity' || clientName === 'agy';
-  const client = isAntigravity
-    ? {
-        ...CLIENTS.gemini,
-        name: 'Antigravity',
-        contextStyle: 'antigravity-ephemeral',
-        inputRewrite: 'antigravity-overwrite',
-        stopDecision: 'continue',
-      }
-    : CLIENTS[clientName] || CLIENTS['claude-code'];
+  // `agy` is the CLI's command name; one client, one state and ledger key.
+  if (clientName === 'agy') clientName = 'antigravity';
+  const isAntigravity = clientName === 'antigravity';
+  const client = CLIENTS[clientName] || CLIENTS['claude-code'];
   const eventName =
     event === 'session-start'
       ? 'SessionStart'
@@ -1457,28 +1464,56 @@ async function runHook(clientName, event, invocation) {
     process.exit(0);
   }
   if (event === 'pre-invocation' && isAntigravity) {
+    // ANTIGRAVITY HAS NO PROMPT EVENT. PreInvocation runs before every model
+    // call and carries the turn's `lastUserInput`, so the prompt is classified
+    // here, once per distinct prompt, and any context held by a tool hook or by
+    // the Stop harvest rides the model call that is being made anyway.
     const input = await readPayloadResult({ timeoutMs: 250 });
     const raw = input.payload || {};
     invocation.bind(raw, null, input.bytes);
     if (input.status !== 'ok') invocation.noteInput(input.status, input.bytes);
+    const sessionId =
+      raw.session_id ??
+      raw.sessionId ??
+      raw.conversation_id ??
+      raw.conversationId ??
+      'default';
+    const transcriptPath = raw.transcript_path ?? raw.transcriptPath ?? null;
+    const scope = stateScope(raw, transcriptPath);
+    const parts = [];
+    const prompt = raw.lastUserInput ?? raw.prompt;
+    if (
+      features.routing &&
+      sessionId !== 'default' &&
+      typeof prompt === 'string' &&
+      prompt
+    ) {
+      const key = createHash('sha256').update(prompt).digest('hex').slice(0, 32);
+      if (loadState(sessionId, scope).promptKey !== key) {
+        const { context } = promptSubmitted({
+          sessionId,
+          prompt,
+          cwd: payloadCwd(raw),
+          agent: scope,
+          transcriptPath: raw.agent_id || raw.agentId ? null : transcriptPath,
+          client: 'antigravity',
+          deliver: true,
+        });
+        if (context) parts.push(context);
+        const marked = loadState(sessionId, scope);
+        marked.promptKey = key;
+        saveState(sessionId, marked, scope);
+      }
+    }
     if (features.routing || features.retrieval || features.harvest) {
-      const sessionId =
-        raw.session_id ??
-        raw.sessionId ??
-        raw.conversation_id ??
-        raw.conversationId ??
-        'default';
-      const scope = stateScope(
-        raw,
-        raw.transcript_path ?? raw.transcriptPath ?? null
-      );
       const state = loadState(sessionId, scope);
       if (typeof state.pendingHarvest === 'string' && state.pendingHarvest) {
-        emit({ injectSteps: [{ ephemeralMessage: state.pendingHarvest }] });
+        parts.push(state.pendingHarvest);
         state.pendingHarvest = null;
         saveState(sessionId, state, scope);
       }
     }
+    if (parts.length) emit(antigravitySteps(parts.join('\n\n')));
     process.exit(0);
   }
 
@@ -1694,6 +1729,12 @@ async function runHook(clientName, event, invocation) {
     // The transcript FILE, for archiving and derivation; the state scope adds
     // the agent id, which is not part of any path.
     const transcriptPath = raw.transcript_path ?? raw.transcriptPath ?? null;
+    // ALREADY CONTINUING: Claude Code and Codex say stop_hook_active,
+    // Antigravity says continuationActive. Continuing again would loop.
+    const continuing =
+      raw.stop_hook_active === true ||
+      raw.stopHookActive === true ||
+      raw.continuationActive === true;
     const agentScope = stateScope(raw, transcriptPath);
     const state = loadState(sessionId, agentScope);
     // The category this turn settled on (task-ledger.mjs). Read from saved
@@ -1745,8 +1786,7 @@ async function runHook(clientName, event, invocation) {
     if (
       clientName === 'claude-code' &&
       transcriptPath &&
-      !raw.stop_hook_active &&
-      !raw.stopHookActive
+      !continuing
     ) {
       try {
         const learned = learnedLocation(cwd);
@@ -1904,8 +1944,7 @@ async function runHook(clientName, event, invocation) {
               }
             })(),
             stopHookActive:
-              raw.stop_hook_active === true ||
-              raw.stopHookActive === true ||
+              continuing ||
               alreadyHarvested ||
               (clientName === 'cursor' && Number(raw.loop_count || 0) > 0),
             deferred: harvestDeferred(clientName),
@@ -1920,8 +1959,7 @@ async function runHook(clientName, event, invocation) {
     if (
       !stopPrompt &&
       client.stopDecision &&
-      !raw.stop_hook_active &&
-      !raw.stopHookActive &&
+      !continuing &&
       !(
         clientName === 'cursor' &&
         Number(raw.loop_count ?? raw.loopCount ?? 0) > 0
@@ -2584,7 +2622,7 @@ async function runHook(clientName, event, invocation) {
   if (
     context &&
     !canDeliverToolContext &&
-    client.contextStyle === 'antigravity-ephemeral'
+    client.contextStyle === 'antigravity'
   ) {
     state.pendingHarvest = [state.pendingHarvest, context]
       .filter(Boolean)

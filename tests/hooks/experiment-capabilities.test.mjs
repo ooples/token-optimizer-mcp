@@ -5,9 +5,9 @@ import {
 import { EXPERIMENT_ARMS, featuresForArm, episodeMeta, usageFrom } from '../../src/hooks-core/experiment.mjs';
 
 describe('cross-client capability contract', () => {
-  test('names all sixteen clients and keeps rules-only promises bounded', () => {
-    expect(Object.keys(CLIENT_CAPABILITIES)).toHaveLength(16);
-    expect(Object.keys(nativeClientProfiles())).toHaveLength(10);
+  test('names all seventeen clients and keeps rules-only promises bounded', () => {
+    expect(Object.keys(CLIENT_CAPABILITIES)).toHaveLength(17);
+    expect(Object.keys(nativeClientProfiles())).toHaveLength(11);
     const rules = capabilitySummary().filter((client) => client.tier === CAPABILITY_TIERS.RULES);
     expect(rules).toHaveLength(6);
     expect(rules.every((client) => client.structuralCapture === 'mcp-visible-only')).toBe(true);

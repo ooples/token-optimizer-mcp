@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>Cut what your AI coding agent costs without cutting what it gets done.</strong><br>
-  Hooks, a proxy, and an MCP server for Claude Code, Codex, Copilot, Gemini and 12 more clients.
+  Hooks, a proxy, and an MCP server for Claude Code, Codex, Copilot, Gemini, Antigravity and 12 more clients.
 </p>
 
 <p align="center">
@@ -275,6 +275,7 @@ refused.
 | Codex              | Native plugin in [`src/integrations/codex/plugin`](./src/integrations/codex/plugin), or standalone hooks |
 | GitHub Copilot CLI | Project hooks in [`src/integrations/copilot`](./src/integrations/copilot)                              |
 | Gemini CLI         | Gemini extension at the repository root                                                        |
+| Antigravity CLI    | User hooks, MCP and rules in [`src/integrations/antigravity`](./src/integrations/antigravity)          |
 | Qwen Code          | Extension bundle in [`src/integrations/qwen`](./src/integrations/qwen)                                 |
 | Cursor             | Project hooks and rule in [`src/integrations/cursor`](./src/integrations/cursor)                       |
 | Cline              | Project hooks and rule in [`src/integrations/cline`](./src/integrations/cline)                         |
