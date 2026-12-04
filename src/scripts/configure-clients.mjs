@@ -205,10 +205,11 @@ export function clientSetups(context) {
           .map(([file]) => file)
           .filter((file) => file.endsWith(suffix))
       : [current];
-  // A plugin kept on uninstall (edited) still runs the hooks beside it, so
-  // those stay for as long as it does.
-  const pluginRuns = (text) =>
-    text.includes(SERVER) && /['"]hooks['"]/.test(text);
+  // A plugin kept on uninstall (edited) may still run the hooks beside it, and
+  // no reading of its text can say for sure that it does not -- any edit can
+  // keep the same paths in another spelling. So those hooks stay for as long
+  // as the plugin does.
+  const pluginRuns = () => true;
   const mcpEntry = (relative, key = 'mcpServers') =>
     shippedJson(root, relative)[key][SERVER];
   const codexHome = env.CODEX_HOME || join(home, '.codex');
@@ -883,7 +884,7 @@ function withRecordLock(home, needed, body) {
       throw new Error(
         existsSync(`${lock}.takeover`)
           ? `${lock}.takeover was left by a setup that stopped; once no setup or uninstall is running, delete it and ${lock}, then run this again`
-          : `${lock} is held by another setup; run this again when it finishes`
+          : `${lock} is held by another setup or uninstall; run this again when it finishes (if none is running, delete ${lock})`
       );
     try {
       handle = openSync(lock, 'wx', 0o600);
@@ -893,17 +894,17 @@ function withRecordLock(home, needed, body) {
       // directory refusing writes, handled as above.
       if (error?.code !== 'EEXIST') return body();
     }
-    let age = 0;
     let observed = null;
     try {
-      age = Date.now() - statSync(lock).mtimeMs;
       observed = readFileSync(lock, 'utf8');
     } catch {
-      // Released between the open and the stat: try again at once.
+      // Released between the open and the read: try again at once.
+      continue;
     }
-    // A lock older than any setup takes is one its process left behind.
-    if (age > STALE_LOCK_MS) takeOverStaleLock(lock, observed);
-    else if (age > 0) pause(100);
+    // Only a lock whose holder is provably gone is taken over -- never one
+    // that is merely old, which a slow or paused holder may still be using.
+    if (abandoned(observed)) takeOverStaleLock(lock, observed);
+    else pause(100);
   }
   const token = `${process.pid}:${randomBytes(8).toString('hex')}`;
   try {
@@ -930,7 +931,25 @@ function withRecordLock(home, needed, body) {
 export const withRecordLockForTests = (home, body) =>
   withRecordLock(home, true, body);
 
-const STALE_LOCK_MS = 10 * 60_000;
+/**
+ * Whether the lock's holder is provably gone: its token names a process
+ * (`pid:random`) that no longer exists on this machine. A lock without a
+ * readable token -- its holder died between creating and writing it -- is
+ * never judged abandoned; the wait then ends with an error asking for manual
+ * cleanup, which fails closed instead of risking two writers.
+ */
+function abandoned(token) {
+  const pid = Number(/^(\d+):/.exec(token ?? '')?.[1]);
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    // EPERM: it exists, under another user.
+    return error?.code === 'ESRCH';
+  }
+}
 
 const pause = (ms) =>
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -960,14 +979,12 @@ export function takeOverStaleLock(lock, observed) {
   }
   try {
     let current = null;
-    let age = 0;
     try {
       current = readFileSync(lock, 'utf8');
-      age = Date.now() - statSync(lock).mtimeMs;
     } catch {
       return;
     }
-    if (current === observed && age > STALE_LOCK_MS)
+    if (current === observed && abandoned(current))
       rmSync(lock, { force: true });
   } finally {
     closeSync(handle);
