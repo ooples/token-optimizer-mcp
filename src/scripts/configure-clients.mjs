@@ -30,9 +30,11 @@
  * not consent to edit other applications' configuration (#449).
  */
 
+import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -46,9 +48,15 @@ import YAML from 'yaml';
 import { installClientHooks } from './install-client-hooks.mjs';
 import { commandExists } from './managed-clients.mjs';
 import { replaceProfile } from './profile-file.mjs';
-import { deleteJsoncMember, parseJsonc, setJsoncMember } from './lib/jsonc.mjs';
+import {
+  deleteJsoncMember,
+  editJsoncArray,
+  parseJsonc,
+  setJsoncMember,
+} from './lib/jsonc.mjs';
 import {
   GUIDANCE_BEGIN,
+  guidanceBody,
   mergeGuidance,
   removeGuidance,
 } from './lib/managed-block.mjs';
@@ -96,18 +104,28 @@ function entryScripts(root, source) {
 
 /**
  * Is this hook entry one of ours? It is when a command in it runs one of our
- * entry scripts from our hooks directory -- matched on the directory's last
- * two segments, so an entry an older version wrote is still recognised and
- * replaced rather than left to run twice.
+ * entry scripts, as a whole argument, from our hooks directory -- matched on
+ * the directory's last two segments, so an entry an older version wrote is
+ * still recognised and replaced rather than left to run twice. A path that
+ * merely contains ours (`post-tool.mjs.backup`, `my-token-optimizer/...`) is
+ * the user's.
  */
 function ownedBy(directory, scripts) {
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tail = slash(directory).split('/').filter(Boolean).slice(-2).join('/');
-  const names = scripts.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const pattern = new RegExp(
-    `${tail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/(${names.join('|')})`
+    `(?:^|[\\s"'/=])${escape(tail)}/(?:${scripts.map(escape).join('|')})(?=$|[\\s"'])`
   );
+  const strings = (value) =>
+    typeof value === 'string'
+      ? [value]
+      : value && typeof value === 'object'
+        ? Object.values(value).flatMap(strings)
+        : [];
   return (entry) =>
-    pattern.test(slash(JSON.stringify(entry)).replaceAll('//', '/'));
+    strings(entry).some((text) =>
+      pattern.test(slash(text).replace(/\/{2,}/g, '/'))
+    );
 }
 
 function configHome(context) {
@@ -251,7 +269,6 @@ export function clientSetups(context) {
               2
             )}\n`,
             // Any version of this manifest runs our scripts from our directory.
-            ours: (text) => text.includes(`/hooks/${SERVER}/`),
           },
         ];
       },
@@ -469,8 +486,10 @@ export function clientSetups(context) {
         existsSync(join(home, 'Documents', 'Cline')),
       skip: () => {
         // Cline runs one hook file per event, so a hook the user wrote is not
-        // ours to replace.
+        // ours to replace. Ours is a wrapper the record says we wrote, still
+        // as written; naming token-optimizer does not make a file ours.
         const hooks = join(clineHome, 'hooks');
+        const owned = context.record?.clients.cline?.owned ?? {};
         for (const name of [
           'TaskStart',
           'PreToolUse',
@@ -482,7 +501,10 @@ export function clientSetups(context) {
             const text = existsSync(join(hooks, file))
               ? readFileSync(join(hooks, file), 'utf8')
               : null;
-            if (text !== null && !text.includes(SERVER)) {
+            if (
+              text !== null &&
+              owned[key('hookfile', join(hooks, file))] !== hash(text)
+            ) {
               return `${join(hooks, file)} is your own hook, so Cline was left unchanged`;
             }
           }
@@ -554,7 +576,6 @@ export function clientSetups(context) {
             kind: 'file',
             file: join(base, 'plugin', `${SERVER}.js`),
             text: shipped(root, 'kilo/.kilo/plugin/token-optimizer.js'),
-            ours: (text) => text.includes('TokenOptimizerPlugin'),
           },
           { kind: 'hooks', client: 'kilo', dest: join(base, 'hooks', SERVER) },
         ];
@@ -685,9 +706,53 @@ function zedSettings(context) {
     : join(configHome(context), 'zed', 'settings.json');
 }
 
-/** Writes `next` over `file` (whose current text is `current`), keeping one backup. */
+/**
+ * THE RECORD OF WHAT THIS WROTE, per client: a hash of every entry, file and
+ * guidance block, and whether the client is configured. Ownership is decided
+ * from it, never from content alone -- a user may already have the exact MCP
+ * entry we would add, or edit what we added; in both cases it is theirs.
+ * Uninstall removes an item only when the record names it AND it still hashes
+ * to what we wrote; the update path refreshes only clients recorded active.
+ */
+function recordPath(home) {
+  return join(home, '.token-optimizer', 'client-config.json');
+}
+
+function loadRecord(home) {
+  try {
+    const parsed = JSON.parse(readFileSync(recordPath(home), 'utf8'));
+    return parsed && typeof parsed.clients === 'object'
+      ? parsed
+      : { clients: {} };
+  } catch {
+    return { clients: {} };
+  }
+}
+
+function saveRecord(home, record) {
+  const file = recordPath(home);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+}
+
+const hash = (value) =>
+  createHash('sha256')
+    .update(
+      typeof value === 'string' ? normalizeEol(value) : JSON.stringify(value)
+    )
+    .digest('hex');
+
+/** The record key for one owned item. */
+const key = (kind, file, part = '') =>
+  `${kind}:${slash(file)}${part ? `#${part}` : ''}`;
+
+/**
+ * Writes `next` over `file`, keeping one backup. `current` is the text the
+ * edit was built from: the write is refused if the file has changed since,
+ * so an editor's save in between is never overwritten with a stale edit.
+ */
 function commit(file, current, next) {
-  const before = existsSync(file) ? readFileSync(file) : null;
+  const before = current === null ? null : Buffer.from(current, 'utf8');
   if (before !== null && !existsSync(`${file}.before-token-optimizer`)) {
     writeFileSync(`${file}.before-token-optimizer`, before, {
       flag: 'wx',
@@ -699,21 +764,43 @@ function commit(file, current, next) {
 
 const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : null);
 
+function valueAt(text, path) {
+  let node = text === null ? undefined : parseJsonc(text);
+  for (const part of path) node = node?.[part];
+  return node;
+}
+
 /** Runs one step, returning the files it changed (or would change, under check). */
 function apply(step, context) {
-  const { check, root } = context;
+  const { check, root, owned } = context;
   const write = (file, current, next) => {
     if (contentMatches(current, next)) return [];
     if (!check) commit(file, current, next);
     return [file];
   };
+  const preserve = (file, why) => {
+    context.notes.push(`${file}: ${why}, so it was left as you have it`);
+    return [];
+  };
+
   switch (step.kind) {
     case 'json': {
       const current = read(step.file);
-      const parsed = parseJsonc(current ?? '');
-      let node = parsed;
-      for (const key of step.path) node = node?.[key];
-      if (JSON.stringify(node) === JSON.stringify(step.value)) return [];
+      const id = key('json', step.file, JSON.stringify(step.path));
+      const existing = valueAt(current, step.path);
+      if (JSON.stringify(existing) === JSON.stringify(step.value)) {
+        // Already there: ours only if we recorded writing it.
+        if (owned[id]) owned[id] = hash(step.value);
+        return [];
+      }
+      // An entry we wrote and the user has since changed is theirs now.
+      if (existing !== undefined && owned[id] && owned[id] !== hash(existing)) {
+        return preserve(
+          step.file,
+          `its ${step.path.join('.')} entry was edited`
+        );
+      }
+      owned[id] = hash(step.value);
       return write(
         step.file,
         current,
@@ -722,13 +809,17 @@ function apply(step, context) {
     }
     case 'json-list': {
       const current = read(step.file);
-      const list = parseJsonc(current ?? '')[step.path[0]];
+      const list = valueAt(current, step.path);
       const items = Array.isArray(list) ? list : [];
+      const id = key('list', step.file, step.item);
       if (items.includes(step.item)) return [];
+      owned[id] = '1';
       return write(
         step.file,
         current,
-        setJsoncMember(current ?? '', step.path, [...items, step.item])
+        Array.isArray(list)
+          ? editJsoncArray(current, step.path, () => true, [step.item])
+          : setJsoncMember(current ?? '', step.path, [step.item])
       );
     }
     case 'hook-events': {
@@ -748,20 +839,37 @@ function apply(step, context) {
         // A setting that shares the object, such as `hooks.enabled`, is not
         // an event list and is not ours to touch.
         if (event in existing && !Array.isArray(existing[event])) continue;
+        const ours = step.events[event] ?? [];
         const kept = (existing[event] ?? []).filter(
           (entry) => !step.owns(entry)
         );
-        const merged = [...kept, ...(step.events[event] ?? [])];
-        if (JSON.stringify(merged) === JSON.stringify(existing[event] ?? []))
+        if (
+          JSON.stringify([...kept, ...ours]) ===
+          JSON.stringify(existing[event] ?? [])
+        )
           continue;
-        next = setJsoncMember(next, ['hooks', event], merged);
+        // In place, so the user's own entries and comments stay as written.
+        next = Array.isArray(existing[event])
+          ? editJsoncArray(
+              next,
+              ['hooks', event],
+              (entry) => !step.owns(entry),
+              ours
+            )
+          : setJsoncMember(next, ['hooks', event], ours);
       }
+      owned[key('hooks', step.file)] = '1';
       return write(step.file, current, next);
     }
     case 'toml-server': {
       const current = read(step.file);
       const config = current ? TOML.parse(current) : {};
-      if (config.mcp_servers?.[SERVER]) return [];
+      const id = key('toml', step.file);
+      if (config.mcp_servers?.[SERVER]) {
+        if (owned[id] && hash(config.mcp_servers[SERVER]) !== owned[id])
+          delete owned[id];
+        return [];
+      }
       const table = TOML.stringify({
         mcp_servers: { [SERVER]: step.value },
       }).trim();
@@ -781,10 +889,23 @@ function apply(step, context) {
         );
         return [];
       }
+      owned[id] = hash(merged);
       return write(step.file, current, next);
     }
     case 'guidance': {
       const current = read(step.file);
+      const id = key('guidance', step.file);
+      const body = guidanceBody(current);
+      if (
+        body !== null &&
+        body !== step.text.trim() &&
+        owned[id] !== hash(body)
+      ) {
+        return preserve(
+          step.file,
+          'the token-optimizer guidance there has been edited'
+        );
+      }
       const merged = mergeGuidance(current, step.text);
       if (merged.refused) {
         context.notes.push(
@@ -792,33 +913,58 @@ function apply(step, context) {
         );
         return [];
       }
+      owned[id] = hash(step.text.trim());
       return write(step.file, current, merged.contents);
     }
-    case 'file':
-      return write(step.file, read(step.file), step.text);
-    case 'remove': {
-      // Only a file that is still exactly what we wrote; an edited one is the user's now.
+    case 'file': {
       const current = read(step.file);
-      if (!contentMatches(current, step.text)) return [];
+      const id = key('file', step.file);
+      if (
+        current !== null &&
+        !contentMatches(current, step.text) &&
+        owned[id] !== hash(current)
+      ) {
+        return preserve(step.file, 'it differs from what was installed');
+      }
+      owned[id] = hash(step.text);
+      return write(step.file, current, step.text);
+    }
+    case 'remove': {
+      const id = key('file', step.file);
+      const current = read(step.file);
+      if (current === null || owned[id] !== hash(current)) return [];
       if (!check) rmSync(step.file);
+      delete owned[id];
       return [step.file];
     }
     case 'yaml-servers': {
       const current = read(step.file);
       const document = YAML.parseDocument(current ?? CONTINUE_SKELETON);
-      const upsert = (key, value) => {
-        const list = document.get(key);
-        const items = list ? list.toJSON() : [];
+      const changed = [];
+      const upsert = (list, value) => {
+        const id = key('yaml', step.file, list);
+        const node = document.get(list);
+        const items = node ? node.toJSON() : [];
         const at = items.findIndex((item) => item && item.name === SERVER);
-        if (at !== -1 && JSON.stringify(items[at]) === JSON.stringify(value))
+        if (at !== -1 && JSON.stringify(items[at]) === JSON.stringify(value)) {
+          if (owned[id]) owned[id] = hash(value);
           return;
-        if (!list) document.set(key, document.createNode([value]));
-        else if (at === -1) list.add(document.createNode(value));
-        else list.set(at, document.createNode(value));
+        }
+        if (at !== -1 && owned[id] !== hash(items[at])) {
+          preserve(step.file, `its edited ${list} entry`);
+          return;
+        }
+        if (!node) document.set(list, document.createNode([value]));
+        else if (at === -1) node.add(document.createNode(value));
+        else node.set(at, document.createNode(value));
+        owned[id] = hash(value);
+        changed.push(list);
       };
       upsert('mcpServers', step.value);
       upsert('rules', { name: SERVER, rule: step.rule.trim() });
-      return write(step.file, current, document.toString());
+      return changed.length
+        ? write(step.file, current, document.toString())
+        : [];
     }
     case 'hooks': {
       const result = installClientHooks({
@@ -828,9 +974,17 @@ function apply(step, context) {
         check,
         rewrite: step.rewrite ?? null,
       });
-      if (!check && step.executable && context.platform !== 'win32') {
-        for (const name of readdirSync(step.dest)) {
-          if (!name.includes('.')) chmodSync(join(step.dest, name), 0o755);
+      if (!check) {
+        for (const file of result.files) {
+          if (!existsSync(file)) continue;
+          owned[key('hookfile', file)] = hash(readFileSync(file, 'utf8'));
+          // Only our own extensionless wrappers are made executable.
+          if (
+            step.executable &&
+            context.platform !== 'win32' &&
+            !/\.[^\\/]+$/.test(file)
+          )
+            chmodSync(file, 0o755);
         }
       }
       return (check ? result.pending : result.written).length
@@ -844,13 +998,15 @@ function apply(step, context) {
 
 /**
  * Undoes one step, returning the files it changed (or would, without `apply`).
- *
- * The same rule as the manifest uninstall: only what is still exactly what we
- * wrote. A server entry the user has since edited, or a rules file they have
- * changed, is theirs now and is left in place.
+ * Only what the record says we wrote AND that still hashes to it; everything
+ * else is the user's, and a kept item is named in the notes.
  */
 function revert(step, context) {
-  const { apply: applying, root } = context;
+  const { apply: applying, owned } = context;
+  const keep = (file, why) => {
+    context.notes.push(`${file}: kept, ${why}`);
+    return [];
+  };
   const write = (file, current, next) => {
     if (current === null || contentMatches(current, next)) return [];
     // A file the install created (no backup was needed) and that now holds
@@ -858,14 +1014,18 @@ function revert(step, context) {
     const created = !existsSync(`${file}.before-token-optimizer`);
     let empty = !next.trim();
     try {
-      const parsed = parseJsonc(next);
-      empty ||= Object.keys(parsed).length === 0;
+      empty ||= Object.keys(parseJsonc(next)).length === 0;
     } catch {
       // Not JSON; only a blank file counts as empty.
     }
     if (applying) {
       if (created && empty) rmSync(file);
-      else replaceProfile(file, Buffer.from(current), Buffer.from(next));
+      else
+        replaceProfile(
+          file,
+          Buffer.from(current, 'utf8'),
+          Buffer.from(next, 'utf8')
+        );
     }
     return [file];
   };
@@ -873,51 +1033,47 @@ function revert(step, context) {
   const prune = (text, path) => {
     let next = deleteJsoncMember(text, path);
     for (let depth = path.length - 1; depth > 0; depth -= 1) {
-      let node = parseJsonc(next);
-      for (const key of path.slice(0, depth)) node = node?.[key];
+      const node = valueAt(next, path.slice(0, depth));
       if (!node || typeof node !== 'object' || Object.keys(node).length) break;
       next = deleteJsoncMember(next, path.slice(0, depth));
     }
     return next;
   };
-  const removeIfOurs = (file, text, ours = null) => {
-    const current = read(file);
-    // This version's text, or -- for files that only we write, such as a hook
-    // wrapper or plugin -- an older version's, which still carries our name.
-    if (
-      !contentMatches(current, text) &&
-      !(current !== null && ours?.(current))
-    )
-      return [];
-    if (applying) rmSync(file);
-    return [file];
+  const release = (id) => {
+    if (applying) delete owned[id];
   };
 
   switch (step.kind) {
     case 'json': {
+      const id = key('json', step.file, JSON.stringify(step.path));
       const current = read(step.file);
-      if (current === null) return [];
-      let node = parseJsonc(current);
-      for (const key of step.path) node = node?.[key];
-      if (JSON.stringify(node) !== JSON.stringify(step.value)) return [];
+      const value = valueAt(current, step.path);
+      if (!owned[id] || value === undefined) return [];
+      if (hash(value) !== owned[id])
+        return keep(step.file, `its ${step.path.join('.')} entry was edited`);
+      release(id);
       return write(step.file, current, prune(current, step.path));
     }
     case 'json-list': {
+      const id = key('list', step.file, step.item);
       const current = read(step.file);
-      const list = current === null ? null : parseJsonc(current)[step.path[0]];
-      if (!Array.isArray(list) || !list.includes(step.item)) return [];
+      const list = valueAt(current, step.path);
+      if (!owned[id] || !Array.isArray(list) || !list.includes(step.item))
+        return [];
+      release(id);
       const rest = list.filter((item) => item !== step.item);
       return write(
         step.file,
         current,
         rest.length
-          ? setJsoncMember(current, step.path, rest)
-          : deleteJsoncMember(current, step.path)
+          ? editJsoncArray(current, step.path, (item) => item !== step.item)
+          : prune(current, step.path)
       );
     }
     case 'hook-events': {
       const current = read(step.file);
-      if (current === null) return [];
+      if (current === null || !owned[key('hooks', step.file)]) return [];
+      release(key('hooks', step.file));
       const hooks = parseJsonc(current).hooks ?? {};
       let next = current;
       for (const [event, entries] of Object.entries(hooks)) {
@@ -925,79 +1081,99 @@ function revert(step, context) {
         const kept = entries.filter((entry) => !step.owns(entry));
         if (kept.length === entries.length) continue;
         next = kept.length
-          ? setJsoncMember(next, ['hooks', event], kept)
+          ? editJsoncArray(next, ['hooks', event], (entry) => !step.owns(entry))
           : prune(next, ['hooks', event]);
       }
       return write(step.file, current, next);
     }
     case 'toml-server': {
+      const id = key('toml', step.file);
       const current = read(step.file);
-      if (current === null) return [];
-      const config = TOML.parse(current);
-      if (
-        JSON.stringify(config.mcp_servers?.[SERVER]) !==
-        JSON.stringify(step.value)
-      )
-        return [];
+      if (!owned[id] || current === null) return [];
+      const server = TOML.parse(current).mcp_servers?.[SERVER];
+      if (!server) return [];
+      if (hash(server) !== owned[id])
+        return keep(step.file, 'its token-optimizer server was edited');
       // The table we appended, verbatim; anything else is not ours to rewrite.
       const table = TOML.stringify({
-        mcp_servers: { [SERVER]: step.value },
+        mcp_servers: { [SERVER]: server },
       }).trim();
       const text = normalizeEol(current);
       const at = text.lastIndexOf(table);
-      if (at === -1) return [];
+      if (at === -1)
+        return keep(step.file, 'its token-optimizer table was reformatted');
+      release(id);
       const next = `${text.slice(0, at).replace(/\n+$/, '\n')}${text.slice(at + table.length).replace(/^\n+/, '')}`;
       return write(step.file, current, next.trim() ? next : '');
     }
     case 'guidance': {
+      const id = key('guidance', step.file);
       const current = read(step.file);
-      const removed = removeGuidance(current);
-      if (removed === null) return [];
-      return write(step.file, current, removed);
+      const body = guidanceBody(current);
+      if (!owned[id] || body === null) return [];
+      if (hash(body) !== owned[id])
+        return keep(step.file, 'the token-optimizer guidance there was edited');
+      release(id);
+      return write(step.file, current, removeGuidance(current));
     }
-    case 'file':
-      return removeIfOurs(step.file, step.text, step.ours);
+    case 'file': {
+      const id = key('file', step.file);
+      const current = read(step.file);
+      if (!owned[id] || current === null) return [];
+      if (hash(current) !== owned[id]) return keep(step.file, 'it was edited');
+      release(id);
+      if (applying) rmSync(step.file);
+      return [step.file];
+    }
     case 'remove':
       return [];
     case 'yaml-servers': {
       const current = read(step.file);
       if (current === null) return [];
       const document = YAML.parseDocument(current);
-      for (const key of ['mcpServers', 'rules']) {
-        const list = document.get(key);
-        if (!list) continue;
-        const items = list.toJSON();
-        for (let i = items.length - 1; i >= 0; i -= 1) {
-          if (items[i] && items[i].name === SERVER) list.delete(i);
+      let removed = false;
+      for (const list of ['mcpServers', 'rules']) {
+        const id = key('yaml', step.file, list);
+        const node = document.get(list);
+        if (!owned[id] || !node) continue;
+        const items = node.toJSON();
+        const at = items.findIndex((item) => item && item.name === SERVER);
+        if (at === -1) continue;
+        if (hash(items[at]) !== owned[id]) {
+          keep(step.file, `its token-optimizer ${list} entry was edited`);
+          continue;
         }
-        if (!list.items.length) document.delete(key);
+        node.delete(at);
+        if (!node.items.length) document.delete(list);
+        release(id);
+        removed = true;
       }
+      if (!removed) return [];
       // The skeleton written for a file that did not exist is ours too.
-      const rest = document.toJSON() ?? {};
-      const skeleton = YAML.parse(CONTINUE_SKELETON);
       const onlySkeleton =
-        JSON.stringify(rest) === JSON.stringify(skeleton) &&
+        JSON.stringify(document.toJSON() ?? {}) ===
+          JSON.stringify(YAML.parse(CONTINUE_SKELETON)) &&
         !existsSync(`${step.file}.before-token-optimizer`);
       return write(step.file, current, onlySkeleton ? '' : document.toString());
     }
     case 'hooks': {
-      const result = installClientHooks({
-        root,
-        client: step.client,
-        destination: step.dest,
-        check: true,
-        rewrite: step.rewrite ?? null,
-      });
-      const changed = new Set(
-        result.pending.map((item) => item.destinationPath)
-      );
-      // A file in our hook layout is ours when it is this version's, or an
-      // older version's: every entry, wrapper and core file names us.
-      const ours = result.files.filter((file) => {
-        if (!existsSync(file)) return false;
-        if (!changed.has(file)) return true;
-        return /token.optimizer/i.test(readFileSync(file, 'utf8'));
-      });
+      const ours = [];
+      for (const [id, digest] of Object.entries(owned)) {
+        if (!id.startsWith('hookfile:')) continue;
+        const file = id.slice('hookfile:'.length);
+        if (!slash(file).startsWith(`${slash(step.dest)}/`)) continue;
+        const current = read(file);
+        if (current === null) {
+          release(id);
+          continue;
+        }
+        if (hash(current) !== digest) {
+          keep(file, 'it was edited');
+          continue;
+        }
+        ours.push(file);
+        release(id);
+      }
       if (applying) {
         for (const file of ours) rmSync(file);
         // Directories this left empty, deepest first; never one still in use.
@@ -1018,8 +1194,8 @@ function revert(step, context) {
 }
 
 /**
- * Removes what configureClients wrote, from every installed client. A dry run
- * unless `apply`, like the rest of the uninstall.
+ * Removes what configureClients wrote, from every client the record names. A
+ * dry run unless `apply`, like the rest of the uninstall.
  */
 export function unconfigureClients({
   root = ROOT,
@@ -1028,15 +1204,35 @@ export function unconfigureClients({
   platform = process.platform,
   apply: applying = false,
 } = {}) {
-  const context = { root, home, env, platform, apply: applying, notes: [] };
+  const record = loadRecord(home);
+  const notes = [];
   const rows = [];
+  const context = {
+    root,
+    home,
+    env,
+    platform,
+    notes,
+    record,
+    configured: new Set(),
+  };
   for (const client of clientSetups(context)) {
-    if (!client.detect()) continue;
+    const entry = record.clients[client.id];
+    if (!entry) continue;
+    const owned = applying ? entry.owned : { ...entry.owned };
     try {
       const changed = client
         .steps()
         .reverse()
-        .flatMap((step) => revert(step, context));
+        .flatMap((step) =>
+          revert(step, { ...context, apply: applying, owned })
+        );
+      if (applying) {
+        // Inactive from here on, even if something was kept: an edited rule
+        // left in place is not a request to configure the client again.
+        entry.active = false;
+        if (!Object.keys(entry.owned).length) delete record.clients[client.id];
+      }
       if (changed.length)
         rows.push({
           id: client.id,
@@ -1051,51 +1247,18 @@ export function unconfigureClients({
       });
     }
   }
-  return rows;
-}
-
-/** Does any file of this client already hold something of ours? */
-function configuredAlready(client, context) {
-  return client.steps().some((step) => {
-    const text = step.file ? read(step.file) : null;
-    switch (step.kind) {
-      case 'json': {
-        let node = text === null ? undefined : parseJsonc(text);
-        for (const key of step.path) node = node?.[key];
-        return node !== undefined;
-      }
-      case 'toml-server':
-        return (
-          text !== null &&
-          /\[\s*mcp_servers\s*\.\s*"?token-optimizer"?\s*\]/.test(text)
-        );
-      case 'guidance':
-        return (text ?? '').includes(GUIDANCE_BEGIN);
-      case 'file':
-        return text !== null;
-      case 'hook-events': {
-        const hooks = text === null ? {} : (parseJsonc(text).hooks ?? {});
-        return Object.values(hooks).some(
-          (entries) => Array.isArray(entries) && entries.some(step.owns)
-        );
-      }
-      case 'yaml-servers':
-        return (text ?? '').includes(SERVER);
-      case 'hooks':
-        // Our composed core, not merely a directory the user may share.
-        return [join(step.dest, 'lib'), join(step.dest, SERVER, 'lib')].some(
-          (lib) => existsSync(join(lib, 'adapter.mjs'))
-        );
-      default:
-        return false;
-    }
-  });
+  if (applying) saveRecord(home, record);
+  return Object.assign(rows, { notes });
 }
 
 /**
  * Configures every installed client (or the ones in `only`), returning one row
  * per client: what changed, why it was skipped, or what failed. One client's
  * failure never stops the rest.
+ *
+ * `existing` is the update path: it refreshes only clients the record shows
+ * as configured, and adds nothing to a client nobody configured or that was
+ * since unconfigured.
  */
 export function configureClients({
   root = ROOT,
@@ -1106,6 +1269,7 @@ export function configureClients({
   check = false,
   existing = false,
 } = {}) {
+  const record = loadRecord(home);
   const context = {
     root,
     home,
@@ -1113,28 +1277,36 @@ export function configureClients({
     platform,
     check,
     notes: [],
+    record,
     configured: new Set(),
   };
   const rows = [];
   for (const client of clientSetups(context)) {
     if (only && !only.includes(client.id)) continue;
-    if (!client.detect()) continue;
-    // `existing` is the update path: refresh what a person installed, and add
-    // nothing to a client they never configured or have since unconfigured.
-    if (existing && !configuredAlready(client, context)) continue;
-    const reason = client.skip?.() ?? null;
-    if (reason) {
-      rows.push({
-        id: client.id,
-        name: client.name,
-        status: 'skipped',
-        reason,
-      });
-      continue;
-    }
+    if (existing && !record.clients[client.id]?.active) continue;
     try {
-      const changed = client.steps().flatMap((step) => apply(step, context));
+      if (!client.detect()) continue;
+      const reason = client.skip?.() ?? null;
+      if (reason) {
+        rows.push({
+          id: client.id,
+          name: client.name,
+          status: 'skipped',
+          reason,
+        });
+        continue;
+      }
+      const entry = record.clients[client.id] ?? { active: false, owned: {} };
+      const owned = check ? { ...entry.owned } : entry.owned;
+      const changed = client
+        .steps()
+        .flatMap((step) => apply(step, { ...context, owned }));
       context.configured.add(client.id);
+      if (!check) {
+        entry.active = true;
+        record.clients[client.id] = entry;
+        saveRecord(home, record);
+      }
       rows.push({
         id: client.id,
         name: client.name,

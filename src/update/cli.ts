@@ -128,7 +128,13 @@ export interface MainDependencies {
   ) => Promise<UpgradeResult>;
   readonly write?: (text: string) => void;
   /** Re-applies the client configuration from the upgraded package. */
-  readonly reconfigure?: () => Promise<string>;
+  readonly reconfigure?: () => Promise<ClientRefresh>;
+}
+
+/** The client-configuration refresh that follows an upgrade, kept apart from it. */
+export interface ClientRefresh {
+  readonly ok: boolean;
+  readonly output: string;
 }
 
 /**
@@ -140,7 +146,7 @@ export interface MainDependencies {
  * they were installed with: an update moved the server every client launches
  * (`@latest`) and left behind the hooks that call it.
  */
-function reconfigureClients(): Promise<string> {
+function reconfigureClients(): Promise<ClientRefresh> {
   const script = join(
     dirname(fileURLToPath(import.meta.url)),
     '..',
@@ -155,21 +161,22 @@ function reconfigureClients(): Promise<string> {
     execFile(
       execPath,
       [script, '--configured-only'],
-      { timeout: 120_000 },
+      { timeout: 120_000, windowsHide: true },
       (error, out, err) => {
         // The per-client report is on stdout either way; on failure it names
         // the client and the reason, which the exit status alone does not.
         const report = String(out).trim();
-        resolve(
-          error
+        resolve({
+          ok: !error,
+          output: error
             ? [
                 report,
                 `Client configuration did not complete: ${String(err || error.message).trim()}`,
               ]
                 .filter(Boolean)
                 .join('\n')
-            : report
-        );
+            : report,
+        });
       }
     );
   });
@@ -211,15 +218,18 @@ export async function main(
     force: parsed.force,
   });
 
+  // The refresh runs before anything is printed, so --json reports it too --
+  // as its own field: the upgrade's outcome is the upgrade's alone.
+  const clients =
+    result.outcome === UpgradeOutcome.Upgraded
+      ? await (dependencies.reconfigure ?? reconfigureClients)()
+      : null;
   if (parsed.json) {
-    write(`${JSON.stringify({ report, result }, null, 2)}\n`);
+    write(`${JSON.stringify({ report, result, clients }, null, 2)}\n`);
   } else {
     write(`${describeUpdate(report).join('\n')}\n${result.message}\n`);
     if (result.output !== null) write(`${result.output}\n`);
-  }
-  if (result.outcome === UpgradeOutcome.Upgraded) {
-    const configured = await (dependencies.reconfigure ?? reconfigureClients)();
-    if (!parsed.json && configured) write(`${configured}\n`);
+    if (clients?.output) write(`${clients.output}\n`);
   }
   return exitCode(result.outcome);
 }

@@ -15,11 +15,13 @@
 
 import { describe, expect, it } from '@jest/globals';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -49,6 +51,35 @@ function put(root: string, relative: string, text: string) {
 
 const read = (root: string, relative: string) =>
   readFileSync(join(root, relative), 'utf8');
+
+/**
+ * Rewrites the install record so every item whose key contains `fragment`
+ * hashes to `value` -- what an older release would have recorded writing.
+ */
+function recordAs(root: string, fragment: string, value: unknown) {
+  const file = join(root, '.token-optimizer', 'client-config.json');
+  const record = JSON.parse(readFileSync(file, 'utf8'));
+  const digest = createHash('sha256')
+    .update(
+      typeof value === 'string'
+        ? value.replace(/\r\n/g, '\n')
+        : JSON.stringify(value)
+    )
+    .digest('hex');
+  let found = 0;
+  for (const client of Object.values(record.clients) as {
+    owned: Record<string, string>;
+  }[]) {
+    for (const id of Object.keys(client.owned)) {
+      if (id.includes(fragment)) {
+        client.owned[id] = digest;
+        found += 1;
+      }
+    }
+  }
+  expect(found).toBeGreaterThan(0);
+  writeFileSync(file, JSON.stringify(record));
+}
 
 function run(root: string, options: Record<string, unknown> = {}) {
   // An empty PATH, so detection sees only the directories this test made, and
@@ -264,22 +295,43 @@ describe('configure-clients', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toMatch(/token/i);
 
-    // A project that carries its own copy runs that one; the user-level hook
-    // steps aside rather than doubling every decision and injection.
+    // A project that carries its own copy AND registers it runs that one; the
+    // user-level hook steps aside rather than doubling every decision. A copy
+    // nothing registers never runs, so it must not silence the user-level one.
     const project = join(root, 'repo');
     installClientHooks({ client: 'cursor', cwd: project });
     expect(
       existsSync(join(project, '.cursor/hooks/token-optimizer/lib/adapter.mjs'))
     ).toBe(true);
-    const shadowed = spawnSync(process.execPath, [script as string], {
-      input: JSON.stringify({
-        hook_event_name: 'sessionStart',
-        session_id: 's2',
-        workspace_roots: [project],
-      }),
-      encoding: 'utf8',
-      env: { ...process.env, TOKEN_OPTIMIZER_STATE_DIR: join(root, '.state') },
-    });
+    const fire = (session: string) =>
+      spawnSync(process.execPath, [script as string], {
+        input: JSON.stringify({
+          hook_event_name: 'sessionStart',
+          session_id: session,
+          workspace_roots: [project],
+        }),
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          TOKEN_OPTIMIZER_STATE_DIR: join(root, '.state'),
+        },
+      });
+    const unregistered = fire('s2');
+    expect(unregistered.status).toBe(0);
+    expect(unregistered.stdout).toMatch(/token/i);
+
+    writeFileSync(
+      join(project, '.cursor/hooks.json'),
+      JSON.stringify({
+        version: 1,
+        hooks: {
+          sessionStart: [
+            { command: 'node .cursor/hooks/token-optimizer/session-start.mjs' },
+          ],
+        },
+      })
+    );
+    const shadowed = fire('s3');
     expect(shadowed.status).toBe(0);
     expect(shadowed.stdout).toBe('');
   });
@@ -340,9 +392,9 @@ describe('configure-clients', () => {
     expect(read(root, '.cline/rules/token-optimizer.md')).toBe('my own edit\n');
     expect(existsSync(join(root, '.continue/config.yaml'))).toBe(false);
     // And nothing is left to do.
-    expect(unconfigureClients({ home: root, env, platform: 'linux' })).toEqual(
-      []
-    );
+    expect([
+      ...unconfigureClients({ home: root, env, platform: 'linux' }),
+    ]).toEqual([]);
   });
 
   it('leaves a non-list setting under hooks alone', () => {
@@ -367,11 +419,15 @@ describe('configure-clients', () => {
 
   it('on update, refreshes only clients that already carry our configuration', () => {
     const root = home(['.cursor', '.factory']);
+    // An older release configured Droid: its entry, recorded as written.
+    run(root, { only: ['droid'] });
+    const old = { command: 'old' };
     put(
       root,
       '.factory/mcp.json',
-      '{\n  "mcpServers": { "token-optimizer": { "command": "old" } }\n}\n'
+      `${JSON.stringify({ mcpServers: { 'token-optimizer': old } })}\n`
     );
+    recordAs(root, '.factory/mcp.json#', old);
     const result = run(root, { existing: true });
     expect(status(result)).toEqual({ droid: 'configured' });
     expect(existsSync(join(root, '.cursor/mcp.json'))).toBe(false);
@@ -381,17 +437,65 @@ describe('configure-clients', () => {
     ).toBe('npx');
   });
 
-  it('removes an older version of its own hook files on uninstall', () => {
+  it('removes the files an older version recorded, and keeps the ones edited since', () => {
     const root = home(['.config/kilo', '.cline']);
     run(root);
     const plugin = '.config/kilo/plugin/token-optimizer.js';
     const wrapper = '.cline/hooks/PreToolUse';
+    const edited = '.cline/hooks/PostToolUse';
+    // What an older release wrote, and recorded writing.
     put(root, plugin, `${read(root, plugin)}\n// an older release\n`);
     put(root, wrapper, `${read(root, wrapper)}\n# an older release\n`);
+    recordAs(root, plugin, read(root, plugin));
+    recordAs(root, wrapper, read(root, wrapper));
+    // Edited by the user after install: not what the record says we wrote.
+    put(root, edited, `${read(root, edited)}\n# mine\n`);
     const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
-    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    const rows = unconfigureClients({
+      home: root,
+      env,
+      platform: 'linux',
+      apply: true,
+    });
     expect(existsSync(join(root, plugin))).toBe(false);
     expect(existsSync(join(root, wrapper))).toBe(false);
+    expect(read(root, edited)).toContain('# mine');
+    expect(rows.notes.join('\n')).toContain('PostToolUse: kept, it was edited');
+  });
+
+  it('keeps an edited rule on reconfigure, and an edited rule kept by uninstall is not "configured"', () => {
+    const root = home(['.cline']);
+    run(root);
+    const rule = '.cline/rules/token-optimizer.md';
+    put(root, rule, 'my own edit\n');
+    const again = run(root);
+    expect(read(root, rule)).toBe('my own edit\n');
+    expect(again.notes.join('\n')).toContain('left as you have it');
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(read(root, rule)).toBe('my own edit\n');
+    expect(status(run(root, { existing: true }))).toEqual({});
+  });
+
+  it('a user hook that merely names token-optimizer still keeps Cline unchanged', () => {
+    const root = home(['.cline']);
+    put(
+      root,
+      '.cline/hooks/PreToolUse',
+      '#!/bin/sh\n# runs token-optimizer my way\n'
+    );
+    expect(status(run(root))).toEqual({ cline: 'skipped' });
+  });
+
+  it('keeps an MCP entry the user has the same value of, which the record does not name', () => {
+    const root = home(['.factory']);
+    run(root, { only: ['droid'] });
+    const mine = read(root, '.factory/mcp.json');
+    // Same value, but the user's own: setup did not write it on this machine.
+    rmSync(join(root, '.token-optimizer'), { recursive: true });
+    const env = { PATH: '', XDG_CONFIG_HOME: join(root, '.config') };
+    unconfigureClients({ home: root, env, platform: 'linux', apply: true });
+    expect(read(root, '.factory/mcp.json')).toBe(mine);
   });
 
   it('reports under --check exactly what a run writes for Gemini and Antigravity', () => {

@@ -57,13 +57,15 @@ for (const path of activateShells({ remove: true, apply })) {
 // What token-optimizer-install configured in the other clients on this
 // machine: our MCP entries, hooks and guidance blocks, never the user's own.
 if (!process.env.TOKEN_OPTIMIZER_SETTINGS) {
-  for (const row of unconfigureClients({ apply })) {
+  const rows = unconfigureClients({ apply });
+  for (const row of rows) {
     console.log(
       row.failed
         ? `${row.name}: could not be checked -- ${row.failed}`
         : `${apply ? 'Removed' : 'Would remove'} the ${row.name} configuration from ${row.changed.join(', ')}`
     );
   }
+  for (const note of rows.notes) console.log(note);
 }
 // BEFORE THE HOOK RECORD IS TOUCHED, because this entry is the one that breaks a client if it
 // outlives us: settings.json would keep naming a proxy that is no longer there. It is removed even
@@ -77,27 +79,42 @@ if (apply) {
       `Left ${routing.path} alone: its base URL is no longer the one we wrote.`
     );
   // The compaction window we wrote, taken back only while it still holds our value.
-  const compact = applyCompactWindow({ ...process.env, TOKEN_OPTIMIZER_COMPACT_WINDOW: 'off' });
+  const compact = applyCompactWindow({
+    ...process.env,
+    TOKEN_OPTIMIZER_COMPACT_WINDOW: 'off',
+  });
   if (compact === 'removed')
     console.log('Removed the autoCompactWindow setting this install added.');
   // The subagent cache TTL, under the same rule: only while it still holds our value.
   const ttl = undoSubagentTtl();
   if (ttl.undone)
-    console.log('Removed the subagentPromptCacheTtl setting this install added.');
+    console.log(
+      'Removed the subagentPromptCacheTtl setting this install added.'
+    );
   else if (ttl.reason === 'the value was changed since; it is yours now')
-    console.log('Left subagentPromptCacheTtl alone: it is no longer the value we wrote.');
+    console.log(
+      'Left subagentPromptCacheTtl alone: it is no longer the value we wrote.'
+    );
   const mainTtl = undoMainTtl();
   if (mainTtl.undone)
     console.log('Removed the promptCacheTtl setting this install added.');
   else if (mainTtl.reason === 'the value was changed since; it is yours now')
-    console.log('Left promptCacheTtl alone: it is no longer the value we wrote.');
+    console.log(
+      'Left promptCacheTtl alone: it is no longer the value we wrote.'
+    );
 } else {
   console.log(
     'Would remove default proxy routing from the Claude Code settings file.'
   );
-  console.log('Would remove the autoCompactWindow setting this install added, if unchanged.');
-  console.log('Would remove the subagentPromptCacheTtl setting this install added, if unchanged.');
-  console.log('Would remove the promptCacheTtl setting this install added, if unchanged.');
+  console.log(
+    'Would remove the autoCompactWindow setting this install added, if unchanged.'
+  );
+  console.log(
+    'Would remove the subagentPromptCacheTtl setting this install added, if unchanged.'
+  );
+  console.log(
+    'Would remove the promptCacheTtl setting this install added, if unchanged.'
+  );
 }
 
 const manifest = readManifest();

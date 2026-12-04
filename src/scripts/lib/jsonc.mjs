@@ -94,6 +94,7 @@ function scanValue(text, i) {
         i = value.end;
       } else {
         const value = scanValue(text, i);
+        members.push({ keyStart: value.start, value });
         i = value.end;
       }
       if (i >= text.length) throw new Error('unterminated container');
@@ -203,4 +204,80 @@ export function deleteJsoncMember(text, path) {
     return text.slice(0, start) + text.slice(end);
   }
   return text;
+}
+
+/** The container at `path`, scanned, or null when it is absent. */
+function containerAt(text, path) {
+  let node = scanValue(text, 0);
+  for (const key of path) {
+    if (!node.object) return null;
+    const member = node.members.find((m) => m.key === key);
+    if (!member) return null;
+    node = member.value;
+  }
+  return node;
+}
+
+/**
+ * Removes the member or item at `index` of a scanned container, with the one
+ * comma that separated it and, when it had its own line, that line.
+ */
+function removeAt(text, node, index) {
+  const member = node.members[index];
+  const after = skip(text, member.value.end);
+  if (text[after] === ',') {
+    const lineStart = text.lastIndexOf(NL, member.keyStart - 1) + 1;
+    const start = text.slice(lineStart, member.keyStart).trim()
+      ? member.keyStart
+      : lineStart;
+    let end = after + 1;
+    const lineEnd = text.indexOf(NL, end);
+    if (lineEnd !== -1 && !text.slice(end, lineEnd).trim()) end = lineEnd + 1;
+    return text.slice(0, start) + text.slice(end);
+  }
+  if (index > 0) {
+    return (
+      text.slice(0, node.members[index - 1].value.end) +
+      text.slice(member.value.end)
+    );
+  }
+  return (
+    text.slice(0, node.start + 1) + text.slice(skip(text, member.value.end))
+  );
+}
+
+/**
+ * Returns `text` with the array at `path` keeping only the items `keep`
+ * accepts and then `append`ed, edited in place: the items kept, and any
+ * comment between them, stay exactly as written. The array must exist.
+ */
+export function editJsoncArray(text, path, keep, append = []) {
+  let next = text;
+  const node = containerAt(next, path);
+  if (!node || node.object || !node.members) {
+    throw new Error(`${path.join('.')} is not an array`);
+  }
+  const items = JSON.parse(stripJsonc(next.slice(node.start, node.end)));
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    if (!keep(items[index]))
+      next = removeAt(next, containerAt(next, path), index);
+  }
+  for (const value of append) {
+    const array = containerAt(next, path);
+    const outer = lineIndent(next, array.start);
+    const unit = /\n([ \t]+)["{\[]/.exec(next)?.[1] || '  ';
+    const inner = `${outer}${unit}`;
+    const entry = render(value, inner, unit);
+    if (!array.members.length) {
+      const at = array.start + 1;
+      next = `${next.slice(0, at)}\n${inner}${entry}\n${outer}${next.slice(skip(next, at))}`;
+      continue;
+    }
+    let at = array.members[array.members.length - 1].value.end;
+    const following = skip(next, at);
+    const comma = next[following] === ',';
+    if (comma) at = following + 1;
+    next = `${next.slice(0, at)}${comma ? '' : ','}\n${inner}${entry}${next.slice(at)}`;
+  }
+  return next;
 }

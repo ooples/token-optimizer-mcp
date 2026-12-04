@@ -56,7 +56,7 @@ function harness(result: UpgradeResult = UPGRADED, state = UpdateState.Behind) {
       // Never the real configurator: it would edit this machine's client files.
       reconfigure: async () => {
         reconfigured.push('ran');
-        return 'Cursor: configured ~/.cursor/hooks.json';
+        return { ok: true, output: 'Cursor: configured ~/.cursor/hooks.json' };
       },
       check: async () => report(state),
       apply: async (_report: UpdateReport, options: unknown) => {
@@ -162,6 +162,17 @@ describe('main', () => {
     await expect(main([], h.deps)).resolves.toBe(0);
     expect(h.reconfigured).toEqual(['ran']);
     expect(h.text()).toContain('Cursor: configured ~/.cursor/hooks.json');
+  });
+
+  it('reports the client refresh in --json, apart from the upgrade result', async () => {
+    const h = harness();
+    await expect(main(['--json'], h.deps)).resolves.toBe(0);
+    const parsed = JSON.parse(h.text());
+    expect(parsed.result.outcome).toBe(UpgradeOutcome.Upgraded);
+    expect(parsed.clients).toEqual({
+      ok: true,
+      output: 'Cursor: configured ~/.cursor/hooks.json',
+    });
   });
 
   it('reconfigures nothing when no upgrade ran', async () => {

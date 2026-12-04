@@ -54,3 +54,13 @@ export function removeGuidance(existing) {
   const joined = before.trim() ? before + after : after;
   return joined.trim() ? joined : '';
 }
+
+/** The text inside the block, or null when there is no complete block. */
+export function guidanceBody(existing) {
+  const current = existing ?? '';
+  const begin = current.indexOf(GUIDANCE_BEGIN);
+  if (begin === -1) return null;
+  const end = current.indexOf(GUIDANCE_END, begin);
+  if (end === -1) return null;
+  return current.slice(begin + GUIDANCE_BEGIN.length, end).trim();
+}

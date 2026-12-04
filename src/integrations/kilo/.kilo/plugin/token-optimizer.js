@@ -20,35 +20,29 @@ export const TokenOptimizerPlugin = async ({ directory }) => {
     'token-optimizer.js'
   );
   if (existsSync(projectPlugin) && projectPlugin !== self) return {};
-  // A project's own hooks win, as its config does. Otherwise this is the
-  // global plugin, whose hooks sit beside its directory:
-  // ~/.config/kilo/hooks/token-optimizer.
+  // A project's own hook entry wins, as its config does; an entry the project
+  // lacks comes from the global plugin's hooks beside its directory
+  // (~/.config/kilo/hooks/token-optimizer), so a partial project copy never
+  // leaves a call with no policy at all.
   const project = join(directory, '.kilo', 'hooks', 'token-optimizer');
-  const hooks = existsSync(project)
-    ? project
-    : join(
-        dirname(fileURLToPath(import.meta.url)),
-        '..',
-        'hooks',
-        'token-optimizer'
-      );
+  const global = join(dirname(self), '..', 'hooks', 'token-optimizer');
+  const script = (entry) => {
+    const local = join(project, `${entry}.mjs`);
+    return existsSync(local) ? local : join(global, `${entry}.mjs`);
+  };
   const pending = new Map();
 
   const invoke = (entry, payload) => {
     try {
-      const result = spawnSync(
-        process.execPath,
-        [join(hooks, `${entry}.mjs`)],
-        {
-          input: JSON.stringify(payload),
-          encoding: 'utf8',
-          // Carry explicit advise/off and capability overrides into the shared
-          // command hook rather than relying on an embedder's spawn defaults.
-          env: { ...process.env },
-          timeout: 5_000,
-          maxBuffer: 64 * 1024,
-        }
-      );
+      const result = spawnSync(process.execPath, [script(entry)], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+        // Carry explicit advise/off and capability overrides into the shared
+        // command hook rather than relying on an embedder's spawn defaults.
+        env: { ...process.env },
+        timeout: 5_000,
+        maxBuffer: 64 * 1024,
+      });
       return result.status === 0 && result.stdout.trim()
         ? JSON.parse(result.stdout)
         : null;
