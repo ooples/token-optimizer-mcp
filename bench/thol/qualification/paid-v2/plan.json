@@ -1,0 +1,768 @@
+{
+  "schema": "paid-codex-campaign/1",
+  "createdUTC": "2026-12-03T16:31:33.605342+00:00",
+  "arms": [
+    "control",
+    "candidate",
+    "master"
+  ],
+  "tasks": [
+    "code-bugfix-py",
+    "code-iterate-tests",
+    "code-debug-pipeline-py",
+    "code-debug-ledger-py",
+    "code-debug-cascade-py",
+    "code-feature-js",
+    "code-feature-validate-py",
+    "code-migration-py",
+    "code-migration-py-xl",
+    "code-refactor-split-py",
+    "code-comprehension-django",
+    "code-overview-cobra",
+    "code-settings-inventory-django",
+    "report-pdf",
+    "seo-audit",
+    "log-needle-zh",
+    "code-rewrite-modernize-py",
+    "code-explain-scheduler-py",
+    "code-unknown-totals-py"
+  ],
+  "repetitions": 2,
+  "seed": "614-paid-v2",
+  "model": "gpt-6.1-sol",
+  "effort": "high",
+  "client": "codex-cli 0.169.0",
+  "reservationCredits": 12.0,
+  "creditsPerUSD": 25.0,
+  "budgetUSD": 40.0,
+  "images": {
+    "agent": "thol-agent:v3",
+    "grader": "thol-codex:614-grader-v3"
+  },
+  "mounts": {
+    "native": "<local>/native",
+    "nativeBuilt": "<local>/native-built-v2"
+  },
+  "identities": {
+    "agentImage": "sha256:40a7d6af38c3ea77ca3bd3881af743b0fadefe0378ea2530375a5c36e6eb4d4a",
+    "graderImage": "sha256:157f07689b928bc746702a98ea38fbae360a7a63d94b873349a7633c1f3f11cd",
+    "fixtureVolume": "thol-614-fixtures-v2",
+    "native": "d43ebb09a2babeaac7c539cea5f6cca2de9310389e56c2c947d8a92d5d8897f0",
+    "nativeBuilt": "bb5dd302cb8d91e517f942fc8eeb25091144f52e378dda33cce67bdf9233530d",
+    "files": {
+      "agent/arm_setup.py": "b83e52d62b6886e1374d0f84bbc26d5b07e0f17533d8f24ab1aff25d43179047",
+      "agent/agent_turn.py": "a2d8330ef5fe98c2b7afc5c62910fc90b288bf3878698a40644c54b77c31560c",
+      "arms.py": "181c8359a03498610b313135b50dbb3bd175dc13ef028182b1f5fdb593ea3510",
+      "audit_command.py": "888d175633020d74a6c2acd994415b93de729f722f443cf358e123423372193a",
+      "local_process.py": "42998a53877dacc60dc7d2a934eef16c66700cfee1a2f7a6e059cd9d3f50f097",
+      "mock_codex.py": "51dbf942dd7129a38fe3b03f2c381f6b01919c4187afa1bd88c2b57dbb4af49c",
+      "task_stage.py": "037ac407346d59e9cc07ce12bfc681d53075de9b29a582eba2e38a75e9298bcc",
+      "workspace_evidence.py": "338c5728ed8a246dbcb2404efbfed831b0560f1a40485840b044ee86ef34cb3b",
+      "docker_stage.py": "f2b3c8df170bf3cfd9eaa0a2742db050ed1668689aa8d9b3d944cfb911648d8e",
+      "lifecycle.py": "562553b9166a8adecc6c6734f19c6753d4a46160c07aed53075aad9eb3328e38",
+      "paid_campaign.py": "08f39ee7aaec320f151866ee21b1028ce6e7fe83c8174bee8b0d160d77c60a64"
+    },
+    "rateCard": {
+      "model": "gpt-6.1-sol",
+      "label": "Standard Codex credit-rate scenario; not actual subscription billing",
+      "source": "https://developers.openai.com/codex/pricing",
+      "verifiedOn": "2026-11-17",
+      "creditsPerMillion": {
+        "uncached": 50,
+        "cached": 2.5,
+        "output": 250
+      },
+      "assumptions": [
+        "Standard speed; no contract, regional, subscription-allowance or discount adjustments.",
+        "Input includes cached input, so uncached = input minus cached.",
+        "Output includes reasoning already; do not add reasoning output a second time."
+      ]
+    }
+  },
+  "order": [
+    {
+      "arm": "control",
+      "task": "code-overview-cobra",
+      "rep": 1,
+      "key": "control__code-overview-cobra__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-overview-cobra",
+      "rep": 1,
+      "key": "candidate__code-overview-cobra__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-overview-cobra",
+      "rep": 1,
+      "key": "master__code-overview-cobra__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "log-needle-zh",
+      "rep": 1,
+      "key": "candidate__log-needle-zh__r1"
+    },
+    {
+      "arm": "master",
+      "task": "log-needle-zh",
+      "rep": 1,
+      "key": "master__log-needle-zh__r1"
+    },
+    {
+      "arm": "control",
+      "task": "log-needle-zh",
+      "rep": 1,
+      "key": "control__log-needle-zh__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-debug-pipeline-py",
+      "rep": 1,
+      "key": "candidate__code-debug-pipeline-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-debug-pipeline-py",
+      "rep": 1,
+      "key": "master__code-debug-pipeline-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-debug-pipeline-py",
+      "rep": 1,
+      "key": "control__code-debug-pipeline-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-feature-js",
+      "rep": 1,
+      "key": "candidate__code-feature-js__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-feature-js",
+      "rep": 1,
+      "key": "control__code-feature-js__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-feature-js",
+      "rep": 1,
+      "key": "master__code-feature-js__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-migration-py",
+      "rep": 1,
+      "key": "candidate__code-migration-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-migration-py",
+      "rep": 1,
+      "key": "control__code-migration-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-migration-py",
+      "rep": 1,
+      "key": "master__code-migration-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-feature-validate-py",
+      "rep": 1,
+      "key": "control__code-feature-validate-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-feature-validate-py",
+      "rep": 1,
+      "key": "candidate__code-feature-validate-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-feature-validate-py",
+      "rep": 1,
+      "key": "master__code-feature-validate-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "report-pdf",
+      "rep": 1,
+      "key": "candidate__report-pdf__r1"
+    },
+    {
+      "arm": "master",
+      "task": "report-pdf",
+      "rep": 1,
+      "key": "master__report-pdf__r1"
+    },
+    {
+      "arm": "control",
+      "task": "report-pdf",
+      "rep": 1,
+      "key": "control__report-pdf__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-refactor-split-py",
+      "rep": 1,
+      "key": "master__code-refactor-split-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-refactor-split-py",
+      "rep": 1,
+      "key": "candidate__code-refactor-split-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-refactor-split-py",
+      "rep": 1,
+      "key": "control__code-refactor-split-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-unknown-totals-py",
+      "rep": 1,
+      "key": "master__code-unknown-totals-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-unknown-totals-py",
+      "rep": 1,
+      "key": "control__code-unknown-totals-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-unknown-totals-py",
+      "rep": 1,
+      "key": "candidate__code-unknown-totals-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-settings-inventory-django",
+      "rep": 1,
+      "key": "control__code-settings-inventory-django__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-settings-inventory-django",
+      "rep": 1,
+      "key": "candidate__code-settings-inventory-django__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-settings-inventory-django",
+      "rep": 1,
+      "key": "master__code-settings-inventory-django__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-explain-scheduler-py",
+      "rep": 1,
+      "key": "control__code-explain-scheduler-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-explain-scheduler-py",
+      "rep": 1,
+      "key": "master__code-explain-scheduler-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-explain-scheduler-py",
+      "rep": 1,
+      "key": "candidate__code-explain-scheduler-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-rewrite-modernize-py",
+      "rep": 1,
+      "key": "candidate__code-rewrite-modernize-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-rewrite-modernize-py",
+      "rep": 1,
+      "key": "master__code-rewrite-modernize-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-rewrite-modernize-py",
+      "rep": 1,
+      "key": "control__code-rewrite-modernize-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "seo-audit",
+      "rep": 1,
+      "key": "master__seo-audit__r1"
+    },
+    {
+      "arm": "control",
+      "task": "seo-audit",
+      "rep": 1,
+      "key": "control__seo-audit__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "seo-audit",
+      "rep": 1,
+      "key": "candidate__seo-audit__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-debug-cascade-py",
+      "rep": 1,
+      "key": "master__code-debug-cascade-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-debug-cascade-py",
+      "rep": 1,
+      "key": "control__code-debug-cascade-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-debug-cascade-py",
+      "rep": 1,
+      "key": "candidate__code-debug-cascade-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-bugfix-py",
+      "rep": 1,
+      "key": "master__code-bugfix-py__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-bugfix-py",
+      "rep": 1,
+      "key": "control__code-bugfix-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-bugfix-py",
+      "rep": 1,
+      "key": "candidate__code-bugfix-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-comprehension-django",
+      "rep": 1,
+      "key": "master__code-comprehension-django__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-comprehension-django",
+      "rep": 1,
+      "key": "candidate__code-comprehension-django__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-comprehension-django",
+      "rep": 1,
+      "key": "control__code-comprehension-django__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-iterate-tests",
+      "rep": 1,
+      "key": "control__code-iterate-tests__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-iterate-tests",
+      "rep": 1,
+      "key": "candidate__code-iterate-tests__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-iterate-tests",
+      "rep": 1,
+      "key": "master__code-iterate-tests__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-debug-ledger-py",
+      "rep": 1,
+      "key": "control__code-debug-ledger-py__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-debug-ledger-py",
+      "rep": 1,
+      "key": "master__code-debug-ledger-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-debug-ledger-py",
+      "rep": 1,
+      "key": "candidate__code-debug-ledger-py__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-migration-py-xl",
+      "rep": 1,
+      "key": "candidate__code-migration-py-xl__r1"
+    },
+    {
+      "arm": "control",
+      "task": "code-migration-py-xl",
+      "rep": 1,
+      "key": "control__code-migration-py-xl__r1"
+    },
+    {
+      "arm": "master",
+      "task": "code-migration-py-xl",
+      "rep": 1,
+      "key": "master__code-migration-py-xl__r1"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-unknown-totals-py",
+      "rep": 2,
+      "key": "candidate__code-unknown-totals-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-unknown-totals-py",
+      "rep": 2,
+      "key": "control__code-unknown-totals-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-unknown-totals-py",
+      "rep": 2,
+      "key": "master__code-unknown-totals-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-feature-validate-py",
+      "rep": 2,
+      "key": "candidate__code-feature-validate-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-feature-validate-py",
+      "rep": 2,
+      "key": "master__code-feature-validate-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-feature-validate-py",
+      "rep": 2,
+      "key": "control__code-feature-validate-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-iterate-tests",
+      "rep": 2,
+      "key": "control__code-iterate-tests__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-iterate-tests",
+      "rep": 2,
+      "key": "master__code-iterate-tests__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-iterate-tests",
+      "rep": 2,
+      "key": "candidate__code-iterate-tests__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-feature-js",
+      "rep": 2,
+      "key": "candidate__code-feature-js__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-feature-js",
+      "rep": 2,
+      "key": "master__code-feature-js__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-feature-js",
+      "rep": 2,
+      "key": "control__code-feature-js__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-migration-py-xl",
+      "rep": 2,
+      "key": "master__code-migration-py-xl__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-migration-py-xl",
+      "rep": 2,
+      "key": "control__code-migration-py-xl__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-migration-py-xl",
+      "rep": 2,
+      "key": "candidate__code-migration-py-xl__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-bugfix-py",
+      "rep": 2,
+      "key": "candidate__code-bugfix-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-bugfix-py",
+      "rep": 2,
+      "key": "master__code-bugfix-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-bugfix-py",
+      "rep": 2,
+      "key": "control__code-bugfix-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "report-pdf",
+      "rep": 2,
+      "key": "candidate__report-pdf__r2"
+    },
+    {
+      "arm": "control",
+      "task": "report-pdf",
+      "rep": 2,
+      "key": "control__report-pdf__r2"
+    },
+    {
+      "arm": "master",
+      "task": "report-pdf",
+      "rep": 2,
+      "key": "master__report-pdf__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-refactor-split-py",
+      "rep": 2,
+      "key": "candidate__code-refactor-split-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-refactor-split-py",
+      "rep": 2,
+      "key": "master__code-refactor-split-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-refactor-split-py",
+      "rep": 2,
+      "key": "control__code-refactor-split-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-debug-pipeline-py",
+      "rep": 2,
+      "key": "master__code-debug-pipeline-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-debug-pipeline-py",
+      "rep": 2,
+      "key": "candidate__code-debug-pipeline-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-debug-pipeline-py",
+      "rep": 2,
+      "key": "control__code-debug-pipeline-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-explain-scheduler-py",
+      "rep": 2,
+      "key": "candidate__code-explain-scheduler-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-explain-scheduler-py",
+      "rep": 2,
+      "key": "master__code-explain-scheduler-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-explain-scheduler-py",
+      "rep": 2,
+      "key": "control__code-explain-scheduler-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-settings-inventory-django",
+      "rep": 2,
+      "key": "control__code-settings-inventory-django__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-settings-inventory-django",
+      "rep": 2,
+      "key": "candidate__code-settings-inventory-django__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-settings-inventory-django",
+      "rep": 2,
+      "key": "master__code-settings-inventory-django__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-rewrite-modernize-py",
+      "rep": 2,
+      "key": "master__code-rewrite-modernize-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-rewrite-modernize-py",
+      "rep": 2,
+      "key": "control__code-rewrite-modernize-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-rewrite-modernize-py",
+      "rep": 2,
+      "key": "candidate__code-rewrite-modernize-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "seo-audit",
+      "rep": 2,
+      "key": "candidate__seo-audit__r2"
+    },
+    {
+      "arm": "control",
+      "task": "seo-audit",
+      "rep": 2,
+      "key": "control__seo-audit__r2"
+    },
+    {
+      "arm": "master",
+      "task": "seo-audit",
+      "rep": 2,
+      "key": "master__seo-audit__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "log-needle-zh",
+      "rep": 2,
+      "key": "candidate__log-needle-zh__r2"
+    },
+    {
+      "arm": "control",
+      "task": "log-needle-zh",
+      "rep": 2,
+      "key": "control__log-needle-zh__r2"
+    },
+    {
+      "arm": "master",
+      "task": "log-needle-zh",
+      "rep": 2,
+      "key": "master__log-needle-zh__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-migration-py",
+      "rep": 2,
+      "key": "candidate__code-migration-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-migration-py",
+      "rep": 2,
+      "key": "master__code-migration-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-migration-py",
+      "rep": 2,
+      "key": "control__code-migration-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-debug-ledger-py",
+      "rep": 2,
+      "key": "master__code-debug-ledger-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-debug-ledger-py",
+      "rep": 2,
+      "key": "control__code-debug-ledger-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-debug-ledger-py",
+      "rep": 2,
+      "key": "candidate__code-debug-ledger-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-overview-cobra",
+      "rep": 2,
+      "key": "master__code-overview-cobra__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-overview-cobra",
+      "rep": 2,
+      "key": "control__code-overview-cobra__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-overview-cobra",
+      "rep": 2,
+      "key": "candidate__code-overview-cobra__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-debug-cascade-py",
+      "rep": 2,
+      "key": "candidate__code-debug-cascade-py__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-debug-cascade-py",
+      "rep": 2,
+      "key": "control__code-debug-cascade-py__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-debug-cascade-py",
+      "rep": 2,
+      "key": "master__code-debug-cascade-py__r2"
+    },
+    {
+      "arm": "candidate",
+      "task": "code-comprehension-django",
+      "rep": 2,
+      "key": "candidate__code-comprehension-django__r2"
+    },
+    {
+      "arm": "control",
+      "task": "code-comprehension-django",
+      "rep": 2,
+      "key": "control__code-comprehension-django__r2"
+    },
+    {
+      "arm": "master",
+      "task": "code-comprehension-django",
+      "rep": 2,
+      "key": "master__code-comprehension-django__r2"
+    }
+  ]
+}

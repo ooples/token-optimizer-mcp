@@ -107,3 +107,72 @@ the same 19 tasks, 2 repetitions (114 turns), seed `614-paid-v2`.
 
 Decision rules are unchanged: the candidate passes against an arm at a cost ratio ≤ 1.00
 with no fewer successes, and is reported against both `control` and `master`.
+
+### Result (`paid-v2`)
+
+All 114 turns completed and were graded, for 189.2 credits (about $7.57). Evidence:
+[`paid-v2/rows.jsonl`](paid-v2/rows.jsonl) and [`paid-v2/plan.json`](paid-v2/plan.json).
+
+| Arm | vs `control` | vs `master` | Successes | Credits |
+| --- | ---: | ---: | ---: | ---: |
+| `control` | 1.000 | 0.739 | 36/38 | 53.9 |
+| `candidate` | 1.297 | 0.958 | 36/38 | 66.7 |
+| `master` | 1.354 | 1.000 | 36/38 | 68.6 |
+
+#628 removed what it targeted. Stop-hook continuations went from 27 of 38 `master` turns
+to 0 of 38 `candidate` turns. The candidate still **fails against `control`** (1.297).
+
+The remaining cost is the in-turn recording ask: the "Record what you work out" guidance at
+the first edit, and the edit-count nudge. Both were delivered on 26 of 38 candidate turns, and
+the model answered them with `wiki_write` calls in the same turn.
+
+- Candidate turns with a `wiki_write` cost 1.58× `control`; those without cost 1.01×.
+- On `master` the split is 1.68× and 0.98×.
+
+On 2026-12-03 the owner chose to make recording out-of-band only on clients whose harvest is
+held. #632 removes both in-turn asks there, and `TOKEN_OPTIMIZER_HARVEST_TURN=1` restores
+them.
+
+## Follow-up 2: out-of-band recording only (#632)
+
+The plan was frozen in `paid-v3/plan.json` before any paid turn; it is recorded here
+afterwards. It used the same 19 tasks, 2 repetitions (114 turns), seed `614-paid-v3`,
+agent image `thol-agent:v4` and grader `thol-codex:614-grader-v3`, with a $15 cap. The
+decision rules are unchanged. A free rehearsal covered all 57 (arm, task) pairs first and
+completed 18 of 18 clean.
+
+- `candidate` is master `786e1679` (which includes #628) plus #632's commit `277f54e0`,
+  packed clean (tree `ccfe6a20`).
+- `master` is `786e1679` itself (tree `5b373042`).
+
+### Result (`paid-v3`)
+
+All 114 turns completed and were graded, for 173.5 credits (about $6.94). No turn hit a
+timeout, unknown usage, setup failure or hook failure. Evidence:
+[`paid-v3/rows.jsonl`](paid-v3/rows.jsonl) and [`paid-v3/plan.json`](paid-v3/plan.json).
+
+| Arm | vs `control` | vs `master` | Successes | Credits |
+| --- | ---: | ---: | ---: | ---: |
+| `control` | 1.000 | 0.864 | 36/38 | 57.4 |
+| `candidate` | **0.978** | **0.845** | 36/38 | 53.4 |
+| `master` | 1.157 | 1.000 | 36/38 | 62.7 |
+
+**The candidate passes its gate against both arms.** Its cost ratio is ≤ 1.00 against each,
+with equal successes. The two misses per arm are the same `report-pdf` 0.90 in every arm.
+
+- The candidate made no `wiki_write` calls, had no recording asks and no Stop-hook
+  continuations. `master` delivered the recording ask on 26 of 38 turns, and the model made
+  26 `wiki_write` calls.
+- The candidate used the optimizer's read tools in place of shell commands: 32 `smart_glob`,
+  28 `smart_grep` and 16 `smart_read` calls. Its mean was 4.5 shell commands per turn, against
+  6.5 for `control`.
+- Per task, the candidate was cheaper than `control` beyond the ±1.5× band on three tasks:
+  `code-bugfix-py` 0.65, `code-settings-inventory-django` 0.62 and `report-pdf` 0.65. It was
+  dearer on one, `code-migration-py-xl` 1.55.
+
+The 0.978 against `control` is a pass by the pre-registered rule, not evidence of a saving at
+this sample size. What the campaign shows is that #628 and #632 together bring the first-party
+plugin from 1.41× no optimizer (`paid-v1`) to parity, at equal success.
+
+Campaign total across `paid-v1`, `paid-v2` and `paid-v3`: 1,667.5 credits, about $66.70 of
+the $100 authorization.
