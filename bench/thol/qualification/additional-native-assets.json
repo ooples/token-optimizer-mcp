@@ -1,0 +1,242 @@
+[
+  {
+    "name": "cartoon",
+    "repo": "abhijitbansal/cartoon",
+    "tag": "v0.8.0",
+    "assets": [
+      {
+        "name": "cartoon-aarch64-apple-darwin.tar.gz",
+        "url": "https://github.com/abhijitbansal/cartoon/releases/download/v0.8.0/cartoon-aarch64-apple-darwin.tar.gz",
+        "digest": "sha256:530a1f7e8ad2adeb691936a3ba784efa7063cf35272b88086f905500bb2125d2",
+        "size": 3560007
+      },
+      {
+        "name": "cartoon-aarch64-unknown-linux-musl.tar.gz",
+        "url": "https://github.com/abhijitbansal/cartoon/releases/download/v0.8.0/cartoon-aarch64-unknown-linux-musl.tar.gz",
+        "digest": "sha256:0d9dba81a51518aa9da1bb4fd2b1d65f47bab1f3dee61aae783ea4b39d81d3e1",
+        "size": 3590168
+      },
+      {
+        "name": "cartoon-x86_64-apple-darwin.tar.gz",
+        "url": "https://github.com/abhijitbansal/cartoon/releases/download/v0.8.0/cartoon-x86_64-apple-darwin.tar.gz",
+        "digest": "sha256:29d7513a2042aa3679b70cb088bfa8c8285feedf9f6cb525059ccbd0c7edbb8b",
+        "size": 3652480
+      },
+      {
+        "name": "cartoon-x86_64-pc-windows-msvc.tar.gz",
+        "url": "https://github.com/abhijitbansal/cartoon/releases/download/v0.8.0/cartoon-x86_64-pc-windows-msvc.tar.gz",
+        "digest": "sha256:8f434157d2dd88e275678d4cd6b4bd67751730a9a1dbe33e777cf3fb222a2a59",
+        "size": 3729710
+      },
+      {
+        "name": "cartoon-x86_64-unknown-linux-musl.tar.gz",
+        "url": "https://github.com/abhijitbansal/cartoon/releases/download/v0.8.0/cartoon-x86_64-unknown-linux-musl.tar.gz",
+        "digest": "sha256:6482966000515f7d161b7a7eb061d98f9184923f6ac978f6cd82783d11b50eab",
+        "size": 3794556
+      },
+      {
+        "name": "SHA256SUMS",
+        "url": "https://github.com/abhijitbansal/cartoon/releases/download/v0.8.0/SHA256SUMS",
+        "digest": "sha256:167a6f2ac7ff085c76684a2e0bfcd93de954e542a7a6609dd8b747dd5c890d24",
+        "size": 522
+      }
+    ]
+  },
+  {
+    "name": "lm-resizer",
+    "repo": "phuetz/lm-resizer",
+    "tag": "v0.2.6",
+    "assets": [
+      {
+        "name": "lm-resizer-0.2.6-darwin-arm64.tar.gz",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-darwin-arm64.tar.gz",
+        "digest": "sha256:e90005ec9095d459254f5cebb33f308cc5650df8330c627aeeb27c122134fe24",
+        "size": 12324337
+      },
+      {
+        "name": "lm-resizer-0.2.6-darwin-arm64.tar.gz.sha256",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-darwin-arm64.tar.gz.sha256",
+        "digest": "sha256:e9ca8123523ecffbdcdbca4de498b598692cf3e1043c1b1b64b1871270723568",
+        "size": 103
+      },
+      {
+        "name": "lm-resizer-0.2.6-darwin-x86_64.tar.gz",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-darwin-x86_64.tar.gz",
+        "digest": "sha256:101bb147934e3e36782ad63fda7fe89335d63ef6de641b6643530ce7a41c7b39",
+        "size": 12606960
+      },
+      {
+        "name": "lm-resizer-0.2.6-darwin-x86_64.tar.gz.sha256",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-darwin-x86_64.tar.gz.sha256",
+        "digest": "sha256:bb5ca12956a27a830b13db7099f57fc212dcc13b5c3f7c0b2d4056e5cd3f42f9",
+        "size": 104
+      },
+      {
+        "name": "lm-resizer-0.2.6-linux-x86_64.tar.gz",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-linux-x86_64.tar.gz",
+        "digest": "sha256:342157eac272962f56dcd0f783881b29f4bc24f32bf31cf02d6f1b8ca09cc43f",
+        "size": 13554599
+      },
+      {
+        "name": "lm-resizer-0.2.6-linux-x86_64.tar.gz.sha256",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-linux-x86_64.tar.gz.sha256",
+        "digest": "sha256:f0d764533723810c1a765d0cc10c520982f21a61fcc45faf2efbbdd60a28d751",
+        "size": 103
+      },
+      {
+        "name": "lm-resizer-0.2.6-windows-x86_64.zip",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-windows-x86_64.zip",
+        "digest": "sha256:57b3353ec3e68d810b0b7b7112216fbc2191cbceb3fa17cc07400540e5a18bd1",
+        "size": 12128771
+      },
+      {
+        "name": "lm-resizer-0.2.6-windows-x86_64.zip.sha256",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/lm-resizer-0.2.6-windows-x86_64.zip.sha256",
+        "digest": "sha256:77697597d76ed1c54615b84c78be2de0aa1fe54ae7abd6c6e88710f54a267098",
+        "size": 103
+      },
+      {
+        "name": "SHA256SUMS",
+        "url": "https://github.com/phuetz/lm-resizer/releases/download/v0.2.6/SHA256SUMS",
+        "digest": "sha256:0017095d70331d06906fe2bf5c8366449d82c89941f70e5e4003787969a365da",
+        "size": 412
+      }
+    ]
+  },
+  {
+    "name": "trs",
+    "repo": "dPeluChe/trs",
+    "tag": "v0.10.6",
+    "assets": [
+      {
+        "name": "SHA256SUMS",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/SHA256SUMS",
+        "digest": "sha256:33a33263e9f788ffd5f4ea60ff2db83eceff983b2b2c938a1bdc6083e789c7e5",
+        "size": 412
+      },
+      {
+        "name": "trs-darwin-arm64",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-darwin-arm64",
+        "digest": "sha256:6fde2ba44a84ecfdf507e0d1aafac2a508232da30f7f3b7e6edacacaff1a6309",
+        "size": 7635344
+      },
+      {
+        "name": "trs-darwin-x64",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-darwin-x64",
+        "digest": "sha256:caf99058e2302b07476109f789925260f3bcaf8e0860a5cf20d6ec93ff2c7dda",
+        "size": 8682464
+      },
+      {
+        "name": "trs-linux-arm64",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-linux-arm64",
+        "digest": "sha256:a26b5db4bc30ebf62d12aad8dd73f801441be71b222edbe987306443edd6668a",
+        "size": 8197824
+      },
+      {
+        "name": "trs-linux-x64",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-linux-x64",
+        "digest": "sha256:c5cbb5d55bc664725e85d729e11377df456b9963fb81abe5c546b71e79f507c5",
+        "size": 9580432
+      },
+      {
+        "name": "trs-windows-x64.exe",
+        "url": "https://github.com/dPeluChe/trs/releases/download/v0.10.6/trs-windows-x64.exe",
+        "digest": "sha256:5420b5972c67a7aa745bee830b4034eb4f064aeeb8d5e66e125aaeba85f2dfdb",
+        "size": 10907648
+      }
+    ]
+  },
+  {
+    "name": "copium",
+    "repo": "iKislay/copium",
+    "tag": "v0.26.8",
+    "assets": []
+  },
+  {
+    "name": "memphis",
+    "repo": "path-warden/pyra",
+    "tag": "v1.2.0",
+    "assets": [
+      {
+        "name": "pyra-darwin-amd64",
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-darwin-amd64",
+        "digest": "sha256:f54497e772ffe28f3fd735ca8a411f665be8ae8e9a97c1e10523aea8823c7107",
+        "size": 71509232
+      },
+      {
+        "name": "pyra-darwin-arm64",
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-darwin-arm64",
+        "digest": "sha256:4d0744a8570de0a0aaf7c2f054b6d0d7d8f4db8017e6224dbcc89730b3779324",
+        "size": 68224914
+      },
+      {
+        "name": "pyra-linux-amd64",
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-linux-amd64",
+        "digest": "sha256:35d5f10b4331b387c7fd4913aa7fcd2c7d1a9bc3e0a0b2b1b49dcda4ee362c8c",
+        "size": 70276268
+      },
+      {
+        "name": "pyra-linux-arm64",
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-linux-arm64",
+        "digest": "sha256:58982912859bd27b77c14b077f4ee88dc653649aed70f7129816ec5d7b7a8680",
+        "size": 66333381
+      },
+      {
+        "name": "pyra-windows-amd64.exe",
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-windows-amd64.exe",
+        "digest": "sha256:497abc94f9ec6caf497ebfbf285d0caf41ddcae6427ec7288061f86b1f569797",
+        "size": 70971392
+      },
+      {
+        "name": "pyra-windows-arm64.exe",
+        "url": "https://github.com/path-warden/pyra/releases/download/v1.2.0/pyra-windows-arm64.exe",
+        "digest": "sha256:70757fa28df17588963b18f8090265c1040ea8cb4768f8b50fb0378765a1334d",
+        "size": 66637824
+      }
+    ]
+  },
+  {
+    "tag": "tokf-v0.2.54",
+    "publishedAt": "2026-09-06T22:02:59Z",
+    "assets": [
+      {
+        "name": "tokf-v0.2.54-aarch64-apple-darwin.tar.gz",
+        "url": "https://github.com/mpecan/tokf/releases/download/tokf-v0.2.54/tokf-v0.2.54-aarch64-apple-darwin.tar.gz",
+        "digest": "sha256:17b1118e726de0adafc2534fce10b36e157db9ba037eee59e29c2fd26df433d9",
+        "size": 6898076
+      },
+      {
+        "name": "tokf-v0.2.54-aarch64-apple-darwin.tar.gz.sha256",
+        "url": "https://github.com/mpecan/tokf/releases/download/tokf-v0.2.54/tokf-v0.2.54-aarch64-apple-darwin.tar.gz.sha256",
+        "digest": "sha256:d4b4ec0504a897cc12e92ae4a97edce0df0eec76a40322772c6ee2156c6b69cb",
+        "size": 65
+      },
+      {
+        "name": "tokf-v0.2.54-x86_64-apple-darwin.tar.gz",
+        "url": "https://github.com/mpecan/tokf/releases/download/tokf-v0.2.54/tokf-v0.2.54-x86_64-apple-darwin.tar.gz",
+        "digest": "sha256:09eb422adcb4c467c6b510b98131187e1cd4ca3074ef5e0d05568f65dd515f16",
+        "size": 7351297
+      },
+      {
+        "name": "tokf-v0.2.54-x86_64-apple-darwin.tar.gz.sha256",
+        "url": "https://github.com/mpecan/tokf/releases/download/tokf-v0.2.54/tokf-v0.2.54-x86_64-apple-darwin.tar.gz.sha256",
+        "digest": "sha256:7dfb1a8204d5baaf5d06904c77dba34f373266fc002fd7bae00a3bacbe2d4842",
+        "size": 65
+      },
+      {
+        "name": "tokf-v0.2.54-x86_64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/mpecan/tokf/releases/download/tokf-v0.2.54/tokf-v0.2.54-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": "sha256:50484ad571ef4a7b36386469bb2d07b7f019db1cc22e3895cc9ae8410f8c01f4",
+        "size": 8959847
+      },
+      {
+        "name": "tokf-v0.2.54-x86_64-unknown-linux-gnu.tar.gz.sha256",
+        "url": "https://github.com/mpecan/tokf/releases/download/tokf-v0.2.54/tokf-v0.2.54-x86_64-unknown-linux-gnu.tar.gz.sha256",
+        "digest": "sha256:a106158bb75bf31544819b90187a9c8aaf55a97775c71f16aca213b6ea6055b7",
+        "size": 65
+      }
+    ],
+    "name": "tokf",
+    "repo": "mpecan/tokf"
+  }
+]

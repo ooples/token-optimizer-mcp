@@ -1,0 +1,4203 @@
+{
+ "schema": "paid-codex-campaign/1",
+ "createdUTC": "2026-12-02T22:17:06.171870+00:00",
+ "arms": [
+  "control",
+  "candidate",
+  "master",
+  "code-review-graph",
+  "codegraph",
+  "graphify",
+  "lean-ctx",
+  "lm-resizer",
+  "memphis",
+  "ponytail",
+  "rtk",
+  "squeez",
+  "talk-tight",
+  "token-optimizer",
+  "tokenade",
+  "tokenjuice",
+  "tokf",
+  "trs"
+ ],
+ "tasks": [
+  "code-bugfix-py",
+  "code-iterate-tests",
+  "code-debug-pipeline-py",
+  "code-debug-ledger-py",
+  "code-debug-cascade-py",
+  "code-feature-js",
+  "code-feature-validate-py",
+  "code-migration-py",
+  "code-migration-py-xl",
+  "code-refactor-split-py",
+  "code-comprehension-django",
+  "code-overview-cobra",
+  "code-settings-inventory-django",
+  "report-pdf",
+  "seo-audit",
+  "log-needle-zh",
+  "code-rewrite-modernize-py",
+  "code-explain-scheduler-py",
+  "code-unknown-totals-py"
+ ],
+ "repetitions": 2,
+ "seed": "614-paid-v1",
+ "model": "gpt-6.1-sol",
+ "effort": "high",
+ "client": "codex-cli 0.169.0",
+ "reservationCredits": 12.0,
+ "creditsPerUSD": 25.0,
+ "budgetUSD": 100.0,
+ "images": {
+  "agent": "thol-agent:v2",
+  "grader": "thol-codex:614-grader-v2"
+ },
+ "mounts": {
+  "native": "<local>/native",
+  "nativeBuilt": "<local>/native-built-v2"
+ },
+ "identities": {
+  "agentImage": "sha256:df0e5e4ca8cd26b03684fb353464fb01ec985ad3b18b1210817d5f7a16147126",
+  "graderImage": "sha256:929898d6c5fe02bfb7b3b429f9644b35fa160d774a0761c0ccff745a5feee396",
+  "fixtureVolume": "thol-614-fixtures-v2",
+  "native": "d43ebb09a2babeaac7c539cea5f6cca2de9310389e56c2c947d8a92d5d8897f0",
+  "nativeBuilt": "bb5dd302cb8d91e517f942fc8eeb25091144f52e378dda33cce67bdf9233530d",
+  "files": {
+   "agent/arm_setup.py": "b83e52d62b6886e1374d0f84bbc26d5b07e0f17533d8f24ab1aff25d43179047",
+   "agent/agent_turn.py": "a2d8330ef5fe98c2b7afc5c62910fc90b288bf3878698a40644c54b77c31560c",
+   "arms.py": "181c8359a03498610b313135b50dbb3bd175dc13ef028182b1f5fdb593ea3510",
+   "audit_command.py": "888d175633020d74a6c2acd994415b93de729f722f443cf358e123423372193a",
+   "local_process.py": "42998a53877dacc60dc7d2a934eef16c66700cfee1a2f7a6e059cd9d3f50f097",
+   "mock_codex.py": "51dbf942dd7129a38fe3b03f2c381f6b01919c4187afa1bd88c2b57dbb4af49c",
+   "task_stage.py": "037ac407346d59e9cc07ce12bfc681d53075de9b29a582eba2e38a75e9298bcc",
+   "workspace_evidence.py": "338c5728ed8a246dbcb2404efbfed831b0560f1a40485840b044ee86ef34cb3b",
+   "docker_stage.py": "f2b3c8df170bf3cfd9eaa0a2742db050ed1668689aa8d9b3d944cfb911648d8e",
+   "lifecycle.py": "562553b9166a8adecc6c6734f19c6753d4a46160c07aed53075aad9eb3328e38",
+   "paid_campaign.py": "08f39ee7aaec320f151866ee21b1028ce6e7fe83c8174bee8b0d160d77c60a64"
+  },
+  "rateCard": {
+   "model": "gpt-6.1-sol",
+   "label": "Standard Codex credit-rate scenario; not actual subscription billing",
+   "source": "https://developers.openai.com/codex/pricing",
+   "verifiedOn": "2026-11-17",
+   "creditsPerMillion": {
+    "uncached": 50,
+    "cached": 2.5,
+    "output": 250
+   },
+   "assumptions": [
+    "Standard speed; no contract, regional, subscription-allowance or discount adjustments.",
+    "Input includes cached input, so uncached = input minus cached.",
+    "Output includes reasoning already; do not add reasoning output a second time."
+   ]
+  }
+ },
+ "order": [
+  {
+   "arm": "rtk",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "rtk__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "squeez__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "tokenade__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "candidate__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "code-review-graph__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "control__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "lm-resizer__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "master__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "codegraph__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "tokenjuice__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "tokf__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "graphify__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "token-optimizer__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "talk-tight__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "trs__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "memphis__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "ponytail__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-feature-validate-py",
+   "rep": 1,
+   "key": "lean-ctx__code-feature-validate-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "memphis__code-comprehension-django__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "graphify__code-comprehension-django__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "lm-resizer__code-comprehension-django__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "control__code-comprehension-django__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "rtk__code-comprehension-django__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "ponytail__code-comprehension-django__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "tokenjuice__code-comprehension-django__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "trs__code-comprehension-django__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "tokenade__code-comprehension-django__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "talk-tight__code-comprehension-django__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "codegraph__code-comprehension-django__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "token-optimizer__code-comprehension-django__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "master__code-comprehension-django__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "squeez__code-comprehension-django__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "lean-ctx__code-comprehension-django__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "tokf__code-comprehension-django__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "candidate__code-comprehension-django__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-comprehension-django",
+   "rep": 1,
+   "key": "code-review-graph__code-comprehension-django__r1"
+  },
+  {
+   "arm": "master",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "master__log-needle-zh__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "rtk__log-needle-zh__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "graphify__log-needle-zh__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "code-review-graph__log-needle-zh__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "tokenade__log-needle-zh__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "memphis__log-needle-zh__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "ponytail__log-needle-zh__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "token-optimizer__log-needle-zh__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "trs__log-needle-zh__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "talk-tight__log-needle-zh__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "lm-resizer__log-needle-zh__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "tokenjuice__log-needle-zh__r1"
+  },
+  {
+   "arm": "control",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "control__log-needle-zh__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "lean-ctx__log-needle-zh__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "codegraph__log-needle-zh__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "candidate__log-needle-zh__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "tokf__log-needle-zh__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "log-needle-zh",
+   "rep": 1,
+   "key": "squeez__log-needle-zh__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "talk-tight__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "rtk__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "tokenjuice__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "lm-resizer__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "master__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "control__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "trs__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "code-review-graph__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "memphis__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "token-optimizer__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "ponytail__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "candidate__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "tokf__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "graphify__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "tokenade__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "codegraph__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "lean-ctx__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-unknown-totals-py",
+   "rep": 1,
+   "key": "squeez__code-unknown-totals-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "rtk__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "talk-tight__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "token-optimizer__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "memphis__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "control__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "tokenade__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "lean-ctx__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "codegraph__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "master__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "candidate__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "graphify__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "lm-resizer__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "tokenjuice__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "ponytail__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "trs__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "code-review-graph__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "squeez__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-settings-inventory-django",
+   "rep": 1,
+   "key": "tokf__code-settings-inventory-django__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "code-review-graph__code-migration-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "talk-tight__code-migration-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "lm-resizer__code-migration-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "candidate__code-migration-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "trs__code-migration-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "token-optimizer__code-migration-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "master__code-migration-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "lean-ctx__code-migration-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "memphis__code-migration-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "control__code-migration-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "tokf__code-migration-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "graphify__code-migration-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "ponytail__code-migration-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "rtk__code-migration-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "tokenjuice__code-migration-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "squeez__code-migration-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "tokenade__code-migration-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-migration-py",
+   "rep": 1,
+   "key": "codegraph__code-migration-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "trs__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "rtk__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "tokenade__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "memphis__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "codegraph__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "token-optimizer__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "lm-resizer__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "control__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "graphify__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "master__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "lean-ctx__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "tokenjuice__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "talk-tight__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "squeez__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "code-review-graph__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "candidate__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "ponytail__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-explain-scheduler-py",
+   "rep": 1,
+   "key": "tokf__code-explain-scheduler-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "token-optimizer__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "tokenjuice__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "lm-resizer__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "ponytail__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "code-review-graph__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "squeez__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "tokenade__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "graphify__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "rtk__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "tokf__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "memphis__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "lean-ctx__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "control__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "talk-tight__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "trs__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "codegraph__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "candidate__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-migration-py-xl",
+   "rep": 1,
+   "key": "master__code-migration-py-xl__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "master__code-bugfix-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "rtk__code-bugfix-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "squeez__code-bugfix-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "codegraph__code-bugfix-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "lean-ctx__code-bugfix-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "candidate__code-bugfix-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "trs__code-bugfix-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "control__code-bugfix-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "memphis__code-bugfix-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "talk-tight__code-bugfix-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "graphify__code-bugfix-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "code-review-graph__code-bugfix-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "tokenade__code-bugfix-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "ponytail__code-bugfix-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "lm-resizer__code-bugfix-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "token-optimizer__code-bugfix-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "tokf__code-bugfix-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-bugfix-py",
+   "rep": 1,
+   "key": "tokenjuice__code-bugfix-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "lean-ctx__code-overview-cobra__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "tokenjuice__code-overview-cobra__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "lm-resizer__code-overview-cobra__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "token-optimizer__code-overview-cobra__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "talk-tight__code-overview-cobra__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "code-review-graph__code-overview-cobra__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "codegraph__code-overview-cobra__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "rtk__code-overview-cobra__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "candidate__code-overview-cobra__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "ponytail__code-overview-cobra__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "master__code-overview-cobra__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "tokenade__code-overview-cobra__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "trs__code-overview-cobra__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "tokf__code-overview-cobra__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "graphify__code-overview-cobra__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "memphis__code-overview-cobra__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "squeez__code-overview-cobra__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-overview-cobra",
+   "rep": 1,
+   "key": "control__code-overview-cobra__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "candidate__code-iterate-tests__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "memphis__code-iterate-tests__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "lm-resizer__code-iterate-tests__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "lean-ctx__code-iterate-tests__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "squeez__code-iterate-tests__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "control__code-iterate-tests__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "tokenjuice__code-iterate-tests__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "trs__code-iterate-tests__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "token-optimizer__code-iterate-tests__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "rtk__code-iterate-tests__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "tokf__code-iterate-tests__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "graphify__code-iterate-tests__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "master__code-iterate-tests__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "ponytail__code-iterate-tests__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "tokenade__code-iterate-tests__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "codegraph__code-iterate-tests__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "code-review-graph__code-iterate-tests__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-iterate-tests",
+   "rep": 1,
+   "key": "talk-tight__code-iterate-tests__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "lean-ctx__code-feature-js__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "control__code-feature-js__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "lm-resizer__code-feature-js__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "graphify__code-feature-js__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "tokf__code-feature-js__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "ponytail__code-feature-js__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "codegraph__code-feature-js__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "tokenjuice__code-feature-js__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "tokenade__code-feature-js__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "squeez__code-feature-js__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "trs__code-feature-js__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "code-review-graph__code-feature-js__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "rtk__code-feature-js__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "token-optimizer__code-feature-js__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "talk-tight__code-feature-js__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "candidate__code-feature-js__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "master__code-feature-js__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-feature-js",
+   "rep": 1,
+   "key": "memphis__code-feature-js__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "master__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "rtk__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "codegraph__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "tokenade__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "code-review-graph__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "ponytail__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "tokf__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "talk-tight__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "tokenjuice__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "graphify__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "candidate__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "lm-resizer__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "squeez__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "memphis__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "trs__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "control__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "lean-ctx__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-refactor-split-py",
+   "rep": 1,
+   "key": "token-optimizer__code-refactor-split-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "memphis__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "tokenjuice__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "rtk__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "talk-tight__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "trs__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "candidate__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "graphify__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "ponytail__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "squeez__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "master__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "tokenade__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "code-review-graph__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "control__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "lm-resizer__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "tokf__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "codegraph__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "lean-ctx__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-debug-pipeline-py",
+   "rep": 1,
+   "key": "token-optimizer__code-debug-pipeline-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "memphis__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "trs__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "candidate__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "lm-resizer__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "tokenade__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "control__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "master__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "squeez__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "code-review-graph__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "codegraph__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "ponytail__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "graphify__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "talk-tight__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "tokenjuice__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "tokf__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "lean-ctx__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "token-optimizer__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-debug-cascade-py",
+   "rep": 1,
+   "key": "rtk__code-debug-cascade-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "tokenade__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "lean-ctx__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "ponytail__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "control__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "talk-tight__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "squeez__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "memphis__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "graphify__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "tokenjuice__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "rtk__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "candidate__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "master__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "token-optimizer__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "trs__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "lm-resizer__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "codegraph__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "tokf__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-rewrite-modernize-py",
+   "rep": 1,
+   "key": "code-review-graph__code-rewrite-modernize-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "talk-tight__report-pdf__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "lean-ctx__report-pdf__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "graphify__report-pdf__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "lm-resizer__report-pdf__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "ponytail__report-pdf__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "memphis__report-pdf__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "tokf__report-pdf__r1"
+  },
+  {
+   "arm": "control",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "control__report-pdf__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "token-optimizer__report-pdf__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "codegraph__report-pdf__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "tokenade__report-pdf__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "trs__report-pdf__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "squeez__report-pdf__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "tokenjuice__report-pdf__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "rtk__report-pdf__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "code-review-graph__report-pdf__r1"
+  },
+  {
+   "arm": "master",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "master__report-pdf__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "report-pdf",
+   "rep": 1,
+   "key": "candidate__report-pdf__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "trs__seo-audit__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "tokenjuice__seo-audit__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "memphis__seo-audit__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "rtk__seo-audit__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "graphify__seo-audit__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "ponytail__seo-audit__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "codegraph__seo-audit__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "squeez__seo-audit__r1"
+  },
+  {
+   "arm": "control",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "control__seo-audit__r1"
+  },
+  {
+   "arm": "master",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "master__seo-audit__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "candidate__seo-audit__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "talk-tight__seo-audit__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "lm-resizer__seo-audit__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "tokf__seo-audit__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "tokenade__seo-audit__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "lean-ctx__seo-audit__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "code-review-graph__seo-audit__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "seo-audit",
+   "rep": 1,
+   "key": "token-optimizer__seo-audit__r1"
+  },
+  {
+   "arm": "trs",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "trs__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "lm-resizer__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "control",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "control__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "squeez__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "ponytail__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "memphis__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "tokenade__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "tokenjuice__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "talk-tight__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "master",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "master__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "lean-ctx__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "graphify__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "tokf__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "code-review-graph__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "rtk__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "token-optimizer__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "codegraph__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-debug-ledger-py",
+   "rep": 1,
+   "key": "candidate__code-debug-ledger-py__r1"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "code-review-graph__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "tokenjuice__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "memphis__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "tokenade__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "lean-ctx__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "lm-resizer__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "codegraph__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "trs__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "ponytail__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "graphify__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "candidate__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "master__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "control__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "talk-tight__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "rtk__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "squeez__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "token-optimizer__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-migration-py-xl",
+   "rep": 2,
+   "key": "tokf__code-migration-py-xl__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "graphify__code-feature-js__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "trs__code-feature-js__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "lm-resizer__code-feature-js__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "token-optimizer__code-feature-js__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "ponytail__code-feature-js__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "master__code-feature-js__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "tokenade__code-feature-js__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "code-review-graph__code-feature-js__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "squeez__code-feature-js__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "control__code-feature-js__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "memphis__code-feature-js__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "lean-ctx__code-feature-js__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "tokenjuice__code-feature-js__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "candidate__code-feature-js__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "rtk__code-feature-js__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "codegraph__code-feature-js__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "talk-tight__code-feature-js__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-feature-js",
+   "rep": 2,
+   "key": "tokf__code-feature-js__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "tokenjuice__code-migration-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "codegraph__code-migration-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "master__code-migration-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "trs__code-migration-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "token-optimizer__code-migration-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "lm-resizer__code-migration-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "memphis__code-migration-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "ponytail__code-migration-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "tokenade__code-migration-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "graphify__code-migration-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "talk-tight__code-migration-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "rtk__code-migration-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "lean-ctx__code-migration-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "control__code-migration-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "candidate__code-migration-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "tokf__code-migration-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "code-review-graph__code-migration-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-migration-py",
+   "rep": 2,
+   "key": "squeez__code-migration-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "code-review-graph__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "lm-resizer__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "token-optimizer__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "ponytail__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "rtk__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "codegraph__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "tokenade__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "talk-tight__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "graphify__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "control__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "master__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "trs__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "tokenjuice__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "memphis__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "tokf__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "lean-ctx__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "candidate__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-debug-cascade-py",
+   "rep": 2,
+   "key": "squeez__code-debug-cascade-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "candidate__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "master__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "code-review-graph__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "talk-tight__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "lm-resizer__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "tokenjuice__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "ponytail__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "squeez__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "tokenade__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "memphis__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "tokf__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "control__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "token-optimizer__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "rtk__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "lean-ctx__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "trs__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "graphify__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-feature-validate-py",
+   "rep": 2,
+   "key": "codegraph__code-feature-validate-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "token-optimizer__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "lean-ctx__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "codegraph__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "lm-resizer__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "code-review-graph__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "tokenjuice__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "squeez__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "graphify__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "memphis__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "trs__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "talk-tight__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "rtk__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "candidate__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "master__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "ponytail__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "control__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "tokf__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-debug-ledger-py",
+   "rep": 2,
+   "key": "tokenade__code-debug-ledger-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "candidate__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "tokf__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "trs__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "codegraph__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "graphify__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "ponytail__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "token-optimizer__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "squeez__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "rtk__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "tokenjuice__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "control__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "talk-tight__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "memphis__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "lm-resizer__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "lean-ctx__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "master__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "tokenade__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-explain-scheduler-py",
+   "rep": 2,
+   "key": "code-review-graph__code-explain-scheduler-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "graphify__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "rtk__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "candidate__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "tokenjuice__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "code-review-graph__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "memphis__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "squeez__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "trs__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "token-optimizer__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "talk-tight__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "tokf__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "codegraph__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "lean-ctx__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "master__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "tokenade__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "ponytail__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "control__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-refactor-split-py",
+   "rep": 2,
+   "key": "lm-resizer__code-refactor-split-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "squeez__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "code-review-graph__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "tokenade__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "codegraph__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "trs__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "token-optimizer__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "ponytail__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "master__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "memphis__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "lm-resizer__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "candidate__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "control__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "lean-ctx__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "rtk__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "talk-tight__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "tokf__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "tokenjuice__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-settings-inventory-django",
+   "rep": 2,
+   "key": "graphify__code-settings-inventory-django__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "master__code-iterate-tests__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "memphis__code-iterate-tests__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "control__code-iterate-tests__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "tokenade__code-iterate-tests__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "lean-ctx__code-iterate-tests__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "graphify__code-iterate-tests__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "candidate__code-iterate-tests__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "talk-tight__code-iterate-tests__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "rtk__code-iterate-tests__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "lm-resizer__code-iterate-tests__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "ponytail__code-iterate-tests__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "trs__code-iterate-tests__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "squeez__code-iterate-tests__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "tokf__code-iterate-tests__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "token-optimizer__code-iterate-tests__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "code-review-graph__code-iterate-tests__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "codegraph__code-iterate-tests__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-iterate-tests",
+   "rep": 2,
+   "key": "tokenjuice__code-iterate-tests__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "token-optimizer__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "rtk__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "ponytail__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "tokf__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "codegraph__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "memphis__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "lean-ctx__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "squeez__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "tokenjuice__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "control__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "graphify__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "candidate__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "code-review-graph__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "tokenade__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "master__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "trs__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "talk-tight__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-debug-pipeline-py",
+   "rep": 2,
+   "key": "lm-resizer__code-debug-pipeline-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "squeez__code-bugfix-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "ponytail__code-bugfix-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "memphis__code-bugfix-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "token-optimizer__code-bugfix-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "tokenjuice__code-bugfix-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "master__code-bugfix-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "candidate__code-bugfix-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "lean-ctx__code-bugfix-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "talk-tight__code-bugfix-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "rtk__code-bugfix-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "tokf__code-bugfix-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "tokenade__code-bugfix-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "lm-resizer__code-bugfix-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "graphify__code-bugfix-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "trs__code-bugfix-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "control__code-bugfix-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "codegraph__code-bugfix-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-bugfix-py",
+   "rep": 2,
+   "key": "code-review-graph__code-bugfix-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "token-optimizer__log-needle-zh__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "lm-resizer__log-needle-zh__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "rtk__log-needle-zh__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "talk-tight__log-needle-zh__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "tokenade__log-needle-zh__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "squeez__log-needle-zh__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "memphis__log-needle-zh__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "tokenjuice__log-needle-zh__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "ponytail__log-needle-zh__r2"
+  },
+  {
+   "arm": "master",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "master__log-needle-zh__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "graphify__log-needle-zh__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "candidate__log-needle-zh__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "trs__log-needle-zh__r2"
+  },
+  {
+   "arm": "control",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "control__log-needle-zh__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "tokf__log-needle-zh__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "code-review-graph__log-needle-zh__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "lean-ctx__log-needle-zh__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "log-needle-zh",
+   "rep": 2,
+   "key": "codegraph__log-needle-zh__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "memphis__seo-audit__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "graphify__seo-audit__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "rtk__seo-audit__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "token-optimizer__seo-audit__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "lm-resizer__seo-audit__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "trs__seo-audit__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "tokf__seo-audit__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "candidate__seo-audit__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "tokenjuice__seo-audit__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "talk-tight__seo-audit__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "squeez__seo-audit__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "lean-ctx__seo-audit__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "code-review-graph__seo-audit__r2"
+  },
+  {
+   "arm": "control",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "control__seo-audit__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "tokenade__seo-audit__r2"
+  },
+  {
+   "arm": "master",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "master__seo-audit__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "ponytail__seo-audit__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "seo-audit",
+   "rep": 2,
+   "key": "codegraph__seo-audit__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "candidate__code-comprehension-django__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "lean-ctx__code-comprehension-django__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "token-optimizer__code-comprehension-django__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "memphis__code-comprehension-django__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "tokf__code-comprehension-django__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "squeez__code-comprehension-django__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "master__code-comprehension-django__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "trs__code-comprehension-django__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "control__code-comprehension-django__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "lm-resizer__code-comprehension-django__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "codegraph__code-comprehension-django__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "code-review-graph__code-comprehension-django__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "rtk__code-comprehension-django__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "ponytail__code-comprehension-django__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "tokenjuice__code-comprehension-django__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "talk-tight__code-comprehension-django__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "graphify__code-comprehension-django__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-comprehension-django",
+   "rep": 2,
+   "key": "tokenade__code-comprehension-django__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "lean-ctx__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "tokenjuice__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "memphis__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "ponytail__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "lm-resizer__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "control__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "tokf__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "candidate__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "tokenade__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "token-optimizer__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "graphify__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "codegraph__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "master__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "rtk__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "trs__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "code-review-graph__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "talk-tight__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-unknown-totals-py",
+   "rep": 2,
+   "key": "squeez__code-unknown-totals-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "master__report-pdf__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "memphis__report-pdf__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "tokf__report-pdf__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "ponytail__report-pdf__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "code-review-graph__report-pdf__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "lean-ctx__report-pdf__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "talk-tight__report-pdf__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "tokenjuice__report-pdf__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "rtk__report-pdf__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "trs__report-pdf__r2"
+  },
+  {
+   "arm": "control",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "control__report-pdf__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "lm-resizer__report-pdf__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "codegraph__report-pdf__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "tokenade__report-pdf__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "squeez__report-pdf__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "token-optimizer__report-pdf__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "candidate__report-pdf__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "report-pdf",
+   "rep": 2,
+   "key": "graphify__report-pdf__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "codegraph__code-overview-cobra__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "talk-tight__code-overview-cobra__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "trs__code-overview-cobra__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "tokf__code-overview-cobra__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "tokenade__code-overview-cobra__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "lean-ctx__code-overview-cobra__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "memphis__code-overview-cobra__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "code-review-graph__code-overview-cobra__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "lm-resizer__code-overview-cobra__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "candidate__code-overview-cobra__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "control__code-overview-cobra__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "master__code-overview-cobra__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "tokenjuice__code-overview-cobra__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "token-optimizer__code-overview-cobra__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "rtk__code-overview-cobra__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "ponytail__code-overview-cobra__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "squeez__code-overview-cobra__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-overview-cobra",
+   "rep": 2,
+   "key": "graphify__code-overview-cobra__r2"
+  },
+  {
+   "arm": "lm-resizer",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "lm-resizer__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "code-review-graph",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "code-review-graph__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "token-optimizer",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "token-optimizer__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "ponytail",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "ponytail__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "tokf",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "tokf__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "control",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "control__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "talk-tight",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "talk-tight__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "rtk",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "rtk__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "tokenjuice",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "tokenjuice__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "codegraph",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "codegraph__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "tokenade",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "tokenade__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "candidate",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "candidate__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "graphify",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "graphify__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "squeez",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "squeez__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "trs",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "trs__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "lean-ctx",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "lean-ctx__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "master",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "master__code-rewrite-modernize-py__r2"
+  },
+  {
+   "arm": "memphis",
+   "task": "code-rewrite-modernize-py",
+   "rep": 2,
+   "key": "memphis__code-rewrite-modernize-py__r2"
+  }
+ ]
+}
