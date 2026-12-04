@@ -37,6 +37,9 @@ function hook(script, payload, env = {}) {
       TOKEN_OPTIMIZER_WIKI_DIR: join(scratch, 'graph'),
       TOKEN_OPTIMIZER_SHARED_DIR: join(scratch, 'graph'),
       TOKEN_OPTIMIZER_STATE_DIR: state,
+      // The in-turn recording asks are opt-in where the harvest is held
+      // (adapter.mjs); these tests exercise them, so they opt in.
+      TOKEN_OPTIMIZER_HARVEST_TURN: '1',
       ...env,
     },
   });
@@ -59,6 +62,19 @@ const claudeEdit = (session) => ({
 });
 
 describe('the deferred recording guidance', () => {
+  test('by default, a client whose harvest is held is not asked during the turn; one that continues still is', () => {
+    // #614's paid v2 (user decision 2026-12-03): Codex turns that obeyed the
+    // in-turn ask cost 1.58x no optimizer, the rest 1.01x.
+    const off = { TOKEN_OPTIMIZER_HARVEST_TURN: '', TOKEN_OPTIMIZER_NUDGE_AFTER: '1' };
+    const claude = hook(CLAUDE_POST, claudeEdit('default-claude'), off);
+    expect(claude.stdout).not.toContain('Record what you work out');
+    expect(claude.stdout).not.toContain('wiki_write');
+    expect(claude.saved.some((s) => s.recordingGuided === true)).toBe(false);
+    const QWEN_POST = join(ROOT, 'src', 'integrations', 'qwen', 'hooks', 'post-tool.mjs');
+    const qwen = hook(QWEN_POST, claudeEdit('default-qwen'), off);
+    expect(qwen.stdout).toContain('wiki_write');
+  });
+
   test('arrives on the first edit in the full arm (the control for the tests below)', () => {
     const { stdout, saved } = hook(CLAUDE_POST, claudeEdit('full-arm'));
     expect(stdout).toContain('Record what you work out');

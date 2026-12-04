@@ -2133,6 +2133,7 @@ async function runHook(clientName, event, invocation) {
       const askedAlready = state.recordingGuidanceServed === true;
       recordingContext =
         features.harvest &&
+        !harvestDeferred(clientName) &&
         toolEvidence.names.has('wiki_write') &&
         !askedAlready
           ? recordingNudge(dir, {
@@ -2546,6 +2547,14 @@ async function runHook(clientName, event, invocation) {
     !state.recordingNudged &&
     !isWorkerType(raw?.agent_type ?? raw?.agentType) &&
     features.harvest &&
+    // NO IN-TURN ASK WHERE THE HARVEST IS HELD (user decision 2026-12-03).
+    // #614's paid v2: with the Stop continuation gone, Codex turns whose model
+    // obeyed this ask and called wiki_write cost 1.58x no optimizer, and the
+    // turns that did not cost 1.01x -- each write is a model round trip that
+    // re-reads the whole context. Those clients harvest out of band and through
+    // the held next-turn nudge; TOKEN_OPTIMIZER_HARVEST_TURN=1 restores both
+    // in-turn asks with the Stop continuation.
+    !harvestDeferred(clientName) &&
     client.contextStyle !== 'silent' &&
     toolEvidence.names.has('wiki_write') &&
     ((Number(state.edits) || 0) >= 1 ||
