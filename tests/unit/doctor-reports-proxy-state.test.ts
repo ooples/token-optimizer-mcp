@@ -234,7 +234,7 @@ describe('the proxy client table', () => {
   it('covers every supported client with a variable or an explicit null', () => {
     // Same rule as CLIENT_HARVEST_CLI: an omission and a deliberate null must
     // not look alike.
-    expect(Object.keys(CLIENT_PROXY_ENV)).toHaveLength(16);
+    expect(Object.keys(CLIENT_PROXY_ENV)).toHaveLength(17);
   });
 
   it('normalises the client key, like every other lookup here', () => {

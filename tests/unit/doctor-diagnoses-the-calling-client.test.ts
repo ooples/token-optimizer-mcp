@@ -398,11 +398,13 @@ describe('a client is diagnosed against its own installed hooks', () => {
         const { pluginsDir } = givenClaudePlugin('6.0.0');
         const { project, dir, entries } = givenClientHooks(client);
 
+        // A home-scoped client (Antigravity) is found under the home it is given.
         const install = detectInstall({
           pluginsDir,
           root,
           client,
           cwd: project,
+          home: project,
         });
 
         expect(install.method).toBe(client + ' hooks');

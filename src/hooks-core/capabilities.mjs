@@ -390,6 +390,9 @@ export const CLIENT_PROXY_ENV = Object.freeze({
   // not occur anywhere in the shipped bundle.)
   copilot: 'COPILOT_API_URL',
   gemini: 'GOOGLE_GEMINI_BASE_URL',
+  // Antigravity signs in to Google's hosted service and documents no
+  // model-endpoint override (https://antigravity.google/docs).
+  antigravity: null,
   qwen: 'OPENAI_BASE_URL',
   opencode: 'OPENAI_BASE_URL',
   crush: 'OPENAI_BASE_URL',
@@ -571,6 +574,20 @@ export const CLIENT_HOOK_INSTALLS = Object.freeze({
       stop: 'stop.mjs',
     }),
   }),
+  // Antigravity reads hooks only from ~/.gemini/config/hooks.json, by absolute
+  // command path, so the entries land in a fixed home directory beside it.
+  antigravity: Object.freeze({
+    source: 'src/integrations/antigravity/hooks',
+    base: 'home',
+    dir: '.gemini/config/token-optimizer/hooks',
+    entries: Object.freeze({
+      sessionStart: 'session-start.mjs',
+      preTool: 'pre-tool.mjs',
+      postTool: 'post-tool.mjs',
+      preInvocation: 'pre-invocation.mjs',
+      stop: 'stop.mjs',
+    }),
+  }),
   qwen: Object.freeze({
     source: 'src/integrations/qwen/hooks',
     base: null,
@@ -749,6 +766,9 @@ export const CLIENT_HARVEST_CLI = Object.freeze({
   // machine's gemini is unauthenticated and fails in refreshAuth before any
   // prompt is read.
   gemini: harvestCli('gemini', ['-p'], { delivery: 'arg-stdin' }),
+  // DOCUMENTED: `agy --print <prompt>` runs one prompt headless; the UCR live
+  // study drives it that way (ucr-live-study-driver.mjs), not this harvest.
+  antigravity: harvestCli('agy', ['--print'], { delivery: 'prompt-file' }),
   // DOCUMENTED: qwen-code is a fork of gemini-cli and keeps its flag surface.
   qwen: harvestCli('qwen', ['-p'], { delivery: 'arg-stdin' }),
   // DOCUMENTED: `opencode run <message>` is its non-interactive entry point.
@@ -924,6 +944,26 @@ export const CLIENT_CAPABILITIES = Object.freeze({
     canDeny: true,
     denyStyle: 'top-level',
     stopDecision: 'deny',
+  }),
+  // ANTIGRAVITY CLI (agy), a separate client from Gemini CLI since 2026-06-18
+  // (https://antigravity.google/docs/hooks). Hooks live in
+  // ~/.gemini/config/hooks.json; payloads are camelCase (`toolCall`,
+  // `conversationId`, `transcriptPath`). PreToolUse answers with a required
+  // `decision` and may `overwrite` the call's arguments; only SessionStart and
+  // PreInvocation/PostInvocation accept `injectSteps`, so tool-hook text is held
+  // and rides the next PreInvocation. It has no prompt event: PreInvocation's
+  // `lastUserInput` is classified once per prompt. Stop continues with
+  // `decision: "continue"`, and `continuationActive` is its loop guard.
+  antigravity: native({
+    promptContext: true,
+    name: 'Antigravity CLI',
+    tier: CAPABILITY_TIERS.CONTINUATION,
+    semanticHarvest: 'stop-continuation',
+    canDeny: true,
+    contextStyle: 'antigravity',
+    denyStyle: 'top-level',
+    inputRewrite: 'antigravity-overwrite',
+    stopDecision: 'continue',
   }),
   qwen: native({
     // A prompt hook that adds context to the model (task-class.mjs): the

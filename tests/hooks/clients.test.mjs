@@ -119,6 +119,18 @@ const nativeCommandClients = [
     }),
   },
   {
+    client: 'antigravity',
+    entry: 'src/integrations/antigravity/hooks/pre-tool.mjs',
+    payload: (session) => ({
+      conversationId: session,
+      cwd: workspace,
+      workspacePaths: [workspace],
+      hookEventName: 'PreToolUse',
+      stepIdx: 1,
+      toolCall: { id: 'c1', name: 'view_file', args: { AbsolutePath: big } },
+    }),
+  },
+  {
     client: 'qwen',
     entry: 'src/integrations/qwen/hooks/pre-tool.mjs',
     payload: (session) => ({

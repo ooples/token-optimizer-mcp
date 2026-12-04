@@ -442,6 +442,10 @@ function emptyState() {
     compactionAnchors: null,
     // The harvest nudge the Stop hook held for the next turn (null when none).
     pendingHarvest: null,
+    // The last user prompt classified from a client that reports the prompt on
+    // every model invocation rather than once (Antigravity's PreInvocation
+    // lastUserInput): a digest, so the same prompt is classified once.
+    promptKey: null,
     repeats: {},
   };
 }
@@ -635,6 +639,7 @@ export function loadState(sessionId, agent) {
       // caller changed what it loaded.
       pendingHarvest:
         typeof parsed.pendingHarvest === 'string' ? parsed.pendingHarvest : null,
+      promptKey: typeof parsed.promptKey === 'string' ? parsed.promptKey : null,
       repeats:
         parsed.repeats && typeof parsed.repeats === 'object' ? parsed.repeats : {},
       // Written through stampTool (capabilities.mjs) and merged by saveState,
@@ -879,6 +884,9 @@ export function saveState(sessionId, state, agent) {
       pendingHarvest: changedHarvest(state)
         ? (state.pendingHarvest ?? null)
         : (current.pendingHarvest ?? null),
+      // A caller that classified a prompt names it; one that did not keeps the stored key.
+      promptKey:
+        typeof state.promptKey === 'string' ? state.promptKey : (current.promptKey ?? null),
       // The latest output per repeated call (repeats.mjs): by key, the later call wins.
       repeats: (() => {
         const out = { ...(current.repeats || {}) };

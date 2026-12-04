@@ -17,6 +17,7 @@ unchanged into clients with different event contracts.
 | Claude Code        | `../plugin/.mcp.json`               | Plugin skill                | route + capture + active-model `Stop`      |
 | GitHub Copilot CLI | `copilot/mcp-config.json`           | `AGENTS.md`                 | route + capture + `agentStop`              |
 | Gemini CLI         | `gemini/gemini-extension.json`      | `gemini/GEMINI.md`          | `BeforeTool`/`AfterTool`/`AfterAgent`      |
+| Antigravity CLI    | `antigravity/mcp_config.json`       | `antigravity/GEMINI.md`     | pre/post tool + `PreInvocation` + `Stop`   |
 | Qwen Code          | Qwen settings                       | extension context           | `PreToolUse`/`PostToolUse`/`Stop`          |
 | Cursor             | `cursor/mcp.json`                   | always-on `.mdc` rule       | pre/post tool + `stop`                     |
 | Cline              | `cline/mcp.json`                    | `.clinerules`               | task start + pre/post tool                 |
@@ -118,6 +119,23 @@ gemini mcp add --scope user token-optimizer npx -y @ooples/token-optimizer-mcp@l
 `AfterTool` captures completed edits, and `AfterAgent` gives the same active
 Gemini model one guarded retry to call `wiki_write` when it learned something
 durable.
+
+## Antigravity CLI
+
+Antigravity CLI (`agy`) is a separate client from Gemini CLI, configured under
+`~/.gemini/config`. Compose its hooks, then merge `antigravity/hooks/hooks.json`
+into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by the
+absolute path printed:
+
+```bash
+npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client antigravity
+```
+
+Merge `antigravity/mcp_config.json` into `~/.gemini/config/mcp_config.json`
+and copy `antigravity/GEMINI.md` to `~/.gemini/config/GEMINI.md`.
+`PreToolUse` routes expensive operations, `PreInvocation` classifies each prompt
+and delivers held findings as a system message, and `Stop` holds the semantic
+harvest for the next turn. See [`antigravity/README.md`](./antigravity/README.md).
 
 ## OpenCode
 

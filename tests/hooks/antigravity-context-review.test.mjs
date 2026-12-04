@@ -19,7 +19,7 @@ afterAll(() => {
 
 function hook(event, payload = raw, entry = false) {
   const module = pathToFileURL(join(process.cwd(), 'src/hooks-core/adapter.mjs')).href;
-  const args = entry ? [join(process.cwd(), 'src/integrations/antigravity/pre-invocation.mjs')] : ['--input-type=module', '-e', `import {run} from ${JSON.stringify(module)}; await run('agy',${JSON.stringify(event)});`];
+  const args = entry ? [join(process.cwd(), 'src/integrations/antigravity/hooks/pre-invocation.mjs')] : ['--input-type=module', '-e', `import {run} from ${JSON.stringify(module)}; await run('agy',${JSON.stringify(event)});`];
   const child = spawnSync(process.execPath, args, {
     input: JSON.stringify(payload), encoding: 'utf8', windowsHide: true,
     env: { ...process.env, TOKEN_OPTIMIZER_MODE: 'assist', TOKEN_OPTIMIZER_HOLDOUT: '0', TOKEN_OPTIMIZER_HOME: join(work, 'home'), TOKEN_OPTIMIZER_WIKI_DIR: join(work, 'wiki') },
@@ -35,7 +35,7 @@ test('the packaged PreInvocation entry drains only the matching agent scope, onc
   const other = loadState('scoped');
   other.pendingHarvest = 'leave another scope alone';
   saveState('scoped', other);
-  expect(hook('pre-invocation', raw, true)).toEqual({ injectSteps: [{ ephemeralMessage: 'deliver scoped context' }] });
+  expect(hook('pre-invocation', raw, true)).toEqual({ injectSteps: [{ systemMessage: { systemMessage: 'deliver scoped context' } }] });
   expect(loadState('scoped', scope).pendingHarvest).toBeNull();
   expect(loadState('scoped').pendingHarvest).toBe('leave another scope alone');
   expect(hook('pre-invocation', raw, true)).toEqual({});

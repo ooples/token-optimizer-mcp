@@ -13,7 +13,7 @@ never presented as having native automatic capture.
 
 | Client group                                                   | Tier                   | Automatic guarantee                                                                |
 | -------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------- |
-| Claude Code, Codex, Copilot CLI, Gemini CLI, Qwen Code, Cursor | lifecycle continuation | native routing/capture/delivery and one active-model completion reflection         |
+| Claude Code, Codex, Copilot CLI, Gemini CLI, Antigravity CLI, Qwen Code, Cursor | lifecycle continuation | native routing/capture/delivery and one active-model completion reflection         |
 | Cline, OpenCode, Kilo, Windsurf                                | native observation     | native routing/capture/delivery; semantic write through the active-model rule      |
 | Roo Code, Zed, Amp, Continue, Crush, Droid                     | MCP + rules            | MCP-visible activity and explicit graph tools; no claim over hidden built-in calls |
 
@@ -148,8 +148,8 @@ outline substitution. Each session gets a task category and measured defaults
 - **`unknown` runs with the defaults the product had before categories.** A
   category only differs where a measurement says so, and the table names it.
 - **The output-discipline block comes with the prompt** on clients whose prompt
-  hook can add context: Claude Code, Codex, Gemini CLI (`BeforeAgent`), Qwen
-  Code and Cline (4.1.20 or later). Copilot CLI, Cursor, OpenCode, Kilo and
+  hook can add context: Claude Code, Codex, Gemini CLI (`BeforeAgent`),
+  Antigravity CLI (`PreInvocation`), Qwen Code and Cline (4.1.20 or later). Copilot CLI, Cursor, OpenCode, Kilo and
   Windsurf get it at session start with the `unknown` setting; their tool-call
   settings still follow the task. Copilot's prompt hook still classifies, but
   adds no text: its hooks reference says a config-file `userPromptSubmitted`
