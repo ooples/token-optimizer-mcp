@@ -273,7 +273,7 @@
     "diff": "^9.0.0",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
-    "glob": "^14.0.4",
+    "glob": "^15.0.0",
     "graphlib": "^2.1.8",
     "lru-cache": "^11.5.3",
     "tiktoken": "^1.0.22",
