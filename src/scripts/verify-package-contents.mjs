@@ -41,7 +41,7 @@ const required = [
   'src/scripts/session-routing.mjs',
   'dist/proxy/chat-completions.js',
   'dist/proxy/token-bounds.js',
-  'dist/compress/log-periods.js',
+  'node_modules/@ooples/token-optimizer-core/dist/compress/log-periods.js',
   'dist/tools/code-analysis/analysis-tool-definitions.js',
   'dist/tools/code-analysis/lazy-tools.js',
   ...Object.values(pkg.bin).map((path) => path.replace(/^\.\//, '')),

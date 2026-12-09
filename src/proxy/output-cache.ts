@@ -1,7 +1,10 @@
-import { compressBlock } from '../compress/router.js';
-import { compressJsonArray } from '../compress/json-fragments.js';
-import type { Tuning } from '../compress/options.js';
-import type { CompressionResult, SpillSink } from '../compress/types.js';
+import { compressBlock } from '@ooples/token-optimizer-core/compress/router.js';
+import { compressJsonArray } from '@ooples/token-optimizer-core/compress/json-fragments.js';
+import type { Tuning } from '@ooples/token-optimizer-core/compress/options.js';
+import type {
+  CompressionResult,
+  SpillSink,
+} from '@ooples/token-optimizer-core/compress/types.js';
 
 type Entry = {
   result: CompressionResult;

@@ -27,6 +27,10 @@
  * something that was not measured at all.
  *
  * READS NOTHING AND WRITES NOTHING. Every input is handed in.
+ *
+ * THE RULE ITSELF LIVES IN @ooples/token-optimizer-core (savings/gate): an
+ * unmeasured check fails and an empty gate fails. This module decides what is
+ * measured -- the MCP and proxy halves, the windows, the client rows.
  */
 
 import type { AnalyticsEntry } from '../analytics/analytics-types.js';
@@ -42,6 +46,14 @@ import {
   type SavingsWindow,
 } from './windows.js';
 import { PROXY_INPUT, type ProxyInput } from './proxy.js';
+import {
+  GATE_REASON,
+  checkMeasurement,
+  gatePassed,
+  type GateReason,
+  type Measurement,
+  type MeasurementCheck,
+} from '@ooples/token-optimizer-core/savings/gate.js';
 
 /**
  * The windows an operator can name, and the label each one asks for.
@@ -81,28 +93,14 @@ export const GATE_SCOPE = Object.freeze({
 
 export type GateScope = (typeof GATE_SCOPE)[keyof typeof GATE_SCOPE];
 
-/** Why a check failed, from a fixed vocabulary a consumer can switch on. */
-export const GATE_REASON = Object.freeze({
-  Met: 'met',
-  BelowTarget: 'below-target',
-  NoTraffic: 'no-measured-traffic',
-  NotRecorded: 'client-never-recorded',
-} as const);
+/**
+ * Why a check failed, and one check's shape: the gate rule's own vocabulary,
+ * from the core. `name` is the client a `Client` check is about; null for the
+ * two halves.
+ */
+export { GATE_REASON, type GateReason };
 
-export type GateReason = (typeof GATE_REASON)[keyof typeof GATE_REASON];
-
-export interface GateCheck {
-  readonly scope: GateScope;
-  /** The client a `Client` check is about; null for the two halves. */
-  readonly name: string | null;
-  readonly targetPercent: number;
-  /** The measured percentage, or null when nothing was measured. */
-  readonly measuredPercent: number | null;
-  /** The operations the measurement is over -- the denominator of the claim. */
-  readonly operations: number;
-  readonly passed: boolean;
-  readonly reason: GateReason;
-}
+export type GateCheck = MeasurementCheck<GateScope>;
 
 export interface GateVerdict {
   readonly window: GateWindow;
@@ -150,35 +148,13 @@ function boundaryFor(
 }
 
 /** One check over a measured percentage and the operations behind it. */
-function check(
+const check = (
   scope: GateScope,
   name: string | null,
   targetPercent: number,
-  measured: { readonly percent: number; readonly operations: number } | null,
+  measured: Measurement | null,
   absent: GateReason
-): GateCheck {
-  if (measured === null || measured.operations === 0) {
-    return {
-      scope,
-      name,
-      targetPercent,
-      measuredPercent: null,
-      operations: measured === null ? 0 : measured.operations,
-      passed: false,
-      reason: absent,
-    };
-  }
-  const passed = measured.percent >= targetPercent;
-  return {
-    scope,
-    name,
-    targetPercent,
-    measuredPercent: measured.percent,
-    operations: measured.operations,
-    passed,
-    reason: passed ? GATE_REASON.Met : GATE_REASON.BelowTarget,
-  };
-}
+): GateCheck => checkMeasurement(scope, name, targetPercent, measured, absent);
 
 /** The window's figures from the MCP half, by the report's own summarizer. */
 function mcpWindow(input: GateInput, window: GateWindow): SavingsWindow {
@@ -302,7 +278,7 @@ export function evaluateGate(
     label,
     targetPercent: request.targetPercent,
     checks: Object.freeze(checks),
-    passed: checks.length > 0 && checks.every((one) => one.passed),
+    passed: gatePassed(checks),
   };
 }
 

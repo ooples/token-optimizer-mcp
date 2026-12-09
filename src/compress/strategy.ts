@@ -15,13 +15,22 @@
  * and the plan says to stop and report rather than ship the proxy.
  */
 
-import { compressBlock } from './router.js';
+import { compressBlock } from '@ooples/token-optimizer-core/compress/router.js';
 import { substituteHistory } from './history.js';
-import { dedupBlocks, type DedupBlock } from './dedup.js';
-import { queryFrom } from './relevance.js';
-import { DEFAULT_TUNING, type Tuning } from './options.js';
-import type { EmbeddingCache } from './embedding.js';
-import { dedupImages, isImageBlock } from './images.js';
+import {
+  dedupBlocks,
+  type DedupBlock,
+} from '@ooples/token-optimizer-core/compress/dedup.js';
+import { queryFrom } from '@ooples/token-optimizer-core/compress/relevance.js';
+import {
+  DEFAULT_TUNING,
+  type Tuning,
+} from '@ooples/token-optimizer-core/compress/options.js';
+import type { EmbeddingCache } from '@ooples/token-optimizer-core/compress/embedding.js';
+import {
+  dedupImages,
+  isImageBlock,
+} from '@ooples/token-optimizer-core/compress/images.js';
 import {
   injectKnowledge,
   knowledgeBlock,
@@ -42,7 +51,10 @@ import {
   type Position,
   type ProviderRequest,
 } from './frontier.js';
-import type { Elision, Stamp } from './types.js';
+import type {
+  Elision,
+  Stamp,
+} from '@ooples/token-optimizer-core/compress/types.js';
 
 export type StrategyName =
   'v1-frontier' | 'v2-speculative' | 'v3-history' | 'v4-substitute' | 'ccr';
