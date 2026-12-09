@@ -24,7 +24,10 @@
  * `token-optimizer-inspect --ledger` reads it. Neither replaces the other.
  */
 
-import type { AccountingRecord, TokenAccountingFacts } from '../accounting/accounting.js';
+import type {
+  AccountingRecord,
+  TokenAccountingFacts,
+} from '../accounting/accounting.js';
 
 /**
  * How many transformations one listener remembers.

@@ -35,7 +35,7 @@
     "build": "tsc -p tsconfig.json",
     "clean": "rm -rf dist"
   },
-  "dependencies": {
+  "peerDependencies": {
     "@babel/parser": "^8.1.3"
   }
 }
