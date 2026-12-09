@@ -126,12 +126,39 @@ interface Entry {
   lastSeen: number;
 }
 
-/** The longest cache lifetime any marker in the request asks for (default 5 minutes). */
+/**
+ * The longest cache lifetime any marker in the request asks for (default 5 minutes).
+ *
+ * The same match as `/"cache_control":\{[^}]*"ttl":"1h"/` -- a `"ttl":"1h"`
+ * inside a cache_control object, before its first `}` -- done in one linear
+ * pass. The regex backtracks quadratically on a body of many unclosed
+ * `"cache_control":{` markers, and the body is caller-supplied.
+ */
 export function ttlOf(body: Buffer): number {
-  const text = body.toString('utf8');
-  return /"cache_control":\{[^}]*"ttl":"1h"/.test(text)
-    ? 60 * 60 * 1000
-    : 5 * 60 * 1000;
+  return hasHourTtl(body.toString('utf8')) ? 60 * 60 * 1000 : 5 * 60 * 1000;
+}
+
+const CACHE_CONTROL_OPEN = '"cache_control":{';
+const HOUR_TTL = '"ttl":"1h"';
+
+function hasHourTtl(text: string): boolean {
+  // Both cursors only move forward, so the scan is linear in `text`.
+  let brace = -2; // next `}` at or after the current object start; -1 = none
+  let ttl = -2; // next HOUR_TTL at or after the current object start; -1 = none
+  for (
+    let at = text.indexOf(CACHE_CONTROL_OPEN);
+    at !== -1;
+    at = text.indexOf(CACHE_CONTROL_OPEN, at + 1)
+  ) {
+    const start = at + CACHE_CONTROL_OPEN.length;
+    if (brace !== -1 && brace < start) brace = text.indexOf('}', start);
+    if (ttl !== -1 && ttl < start) ttl = text.indexOf(HOUR_TTL, start);
+    if (ttl === -1) return false;
+    // HOUR_TTL holds no `}`, so it is inside the object iff it starts before
+    // the object's first `}`.
+    if (brace === -1 || ttl < brace) return true;
+  }
+  return false;
 }
 
 /**
