@@ -1,7 +1,7 @@
 import { expect, test } from '@jest/globals';
 import { compressResponses } from '../../../src/proxy/responses.js';
 import { tokenBenefit } from '../../../src/proxy/token-gate.js';
-import { compressJsonArray } from '../../../src/compress/json-fragments.js';
+import { compressJsonArray } from '../../../packages/core/src/compress/json-fragments.js';
 import {
   responseJsonEnvelope,
   replaceJsonText,

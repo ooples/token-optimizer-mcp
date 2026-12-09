@@ -4,7 +4,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { get_encoding } from 'tiktoken';
-import { compressJsonFragments } from '../../dist/compress/json-fragments.js';
+import { compressJsonFragments } from '../../packages/core/dist/compress/json-fragments.js';
 import { compressResponses } from '../../dist/proxy/responses.js';
 const capture = resolve(process.argv[2]);
 const evidence = resolve(process.argv[3]);
@@ -80,7 +80,7 @@ try {
       'Replay of captured synthetic tool results; token counts are o200k_base estimates, not provider usage. Original live result remains retained.',
     capture,
     compiledSha256: createHash('sha256')
-      .update(await readFile('dist/compress/json-fragments.js'))
+      .update(await readFile('packages/core/dist/compress/json-fragments.js'))
       .digest('hex'),
     fragments,
     requests: rows,

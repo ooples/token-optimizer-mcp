@@ -32,7 +32,7 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { compressBlock } from '../../dist/compress/router.js';
+import { compressBlock } from '../../packages/core/dist/compress/router.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 

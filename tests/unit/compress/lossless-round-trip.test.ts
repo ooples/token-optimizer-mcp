@@ -1,6 +1,9 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock, FOLD_MIN_CHARS } from '../../../src/compress/router.js';
-import { expandLog } from '../../../src/compress/expand-log.js';
+import {
+  compressBlock,
+  FOLD_MIN_CHARS,
+} from '../../../packages/core/src/compress/router.js';
+import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
 
 /**
  * THE GATE ON `lossless: true`, held to its word by reconstruction.

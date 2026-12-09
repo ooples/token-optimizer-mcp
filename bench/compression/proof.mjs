@@ -36,7 +36,10 @@ import {
 import { STRATEGIES, v1Frontier } from '../../dist/compress/strategy.js';
 import { lastCacheBreakpoint, isAfter } from '../../dist/compress/frontier.js';
 import { anchorStore } from '../../dist/compress/anchor.js';
-import { describeImage, isImageBlock } from '../../dist/compress/images.js';
+import {
+  describeImage,
+  isImageBlock,
+} from '../../packages/core/dist/compress/images.js';
 import { pathToFileURL } from 'node:url';
 import { benchSpillPath } from './spill-sink.mjs';
 import { censusMode, tokens } from './currency.mjs';

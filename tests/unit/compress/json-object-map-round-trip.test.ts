@@ -1,6 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressJsonObjectMap } from '../../../src/compress/json-fragments.js';
-import { expandJsonRecords } from '../../../src/compress/rehydrate.js';
+import { compressJsonObjectMap } from '../../../packages/core/src/compress/json-fragments.js';
+import { expandJsonRecords } from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * A KEYED MAP IS ANNOUNCED UNDER A HEADER NOBODY COULD DECODE.

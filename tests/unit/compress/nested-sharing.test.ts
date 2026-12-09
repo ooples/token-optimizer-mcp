@@ -1,5 +1,5 @@
 import { test, expect } from '@jest/globals';
-import { compressNestedStrings } from '../../../src/compress/nested.js';
+import { compressNestedStrings } from '../../../packages/core/src/compress/nested.js';
 
 test('unchanged trees share storage; changed branches copy without mutating siblings', () => {
   const input = {

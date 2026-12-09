@@ -1,8 +1,8 @@
 import { decodeSpill, reassemble } from './spill-reassembly.js';
 import { expect, test } from '@jest/globals';
 import { cachedOutput } from '../../../src/proxy/output-cache.js';
-import { compressBlock } from '../../../src/compress/router.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 
 const text = JSON.stringify(
   Array.from({ length: 240 }, (_, id) => ({

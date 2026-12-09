@@ -1,6 +1,6 @@
 import { reassemble } from './spill-reassembly.js';
 import { expect, test } from '@jest/globals';
-import { compressJson } from '../../../src/compress/json.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
 test('unsafe integer lexemes survive with no parsed extrema', () => {
   const text =
     '[' +

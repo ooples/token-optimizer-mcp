@@ -5,9 +5,9 @@ import {
   isSecretLike,
   overlapsStructural,
   structuralRanges,
-} from '../../../src/compress/structural.js';
-import { compressLog } from '../../../src/compress/log.js';
-import { compressProse } from '../../../src/compress/prose.js';
+} from '../../../packages/core/src/compress/structural.js';
+import { compressLog } from '../../../packages/core/src/compress/log.js';
+import { compressProse } from '../../../packages/core/src/compress/prose.js';
 
 /**
  * Identifiers survive every transform.

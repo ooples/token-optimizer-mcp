@@ -1,8 +1,8 @@
 import { reassemble } from './spill-reassembly.js';
 import { test, expect } from '@jest/globals';
-import { numericExtrema } from '../../../src/compress/json-numeric.js';
-import { compressJson } from '../../../src/compress/json.js';
-import { nullFacts } from '../../../src/compress/json-facts.js';
+import { numericExtrema } from '../../../packages/core/src/compress/json-numeric.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
+import { nullFacts } from '../../../packages/core/src/compress/json-facts.js';
 
 test('null facts distinguish null from missing and typed values', () => {
   expect(

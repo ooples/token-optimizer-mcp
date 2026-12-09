@@ -1,5 +1,5 @@
-import { compressSearchResults } from '../../../src/compress/search.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { compressSearchResults } from '../../../packages/core/src/compress/search.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * A minted path id, and a real path that looks like one.

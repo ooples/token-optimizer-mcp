@@ -16,7 +16,7 @@ import {
   spillBase,
   spillName,
   spillRootFor,
-} from '../../../src/compress/spill-path.js';
+} from '../../../packages/core/src/compress/spill-path.js';
 
 const salt = (seed: string): Buffer =>
   createHash('sha256').update(seed).digest();

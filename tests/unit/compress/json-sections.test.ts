@@ -1,6 +1,6 @@
 import { expect, test } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
-import { looksLikeJsonSections } from '../../../src/compress/json-sections.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { looksLikeJsonSections } from '../../../packages/core/src/compress/json-sections.js';
 const rows = Array.from({ length: 240 }, (_, id) => ({
   id: `route-${id}`,
   enabled: id !== 179,

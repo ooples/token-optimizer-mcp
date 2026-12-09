@@ -1,31 +1,37 @@
 import { decodeSpill, reassemble } from './spill-reassembly.js';
 import { variedRows } from './varied-rows.js';
 import { describe, it, expect } from '@jest/globals';
-import { compressJson, looksLikeJson } from '../../../src/compress/json.js';
-import { compressLog, looksLikeLog } from '../../../src/compress/log.js';
-import { expandLog } from '../../../src/compress/expand-log.js';
+import {
+  compressJson,
+  looksLikeJson,
+} from '../../../packages/core/src/compress/json.js';
+import {
+  compressLog,
+  looksLikeLog,
+} from '../../../packages/core/src/compress/log.js';
+import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
 import {
   compressCode,
   looksLikeCode,
   looksLikeDiff,
-} from '../../../src/compress/code.js';
+} from '../../../packages/core/src/compress/code.js';
 import {
   compressProse,
   looksLikeProse,
   score,
-} from '../../../src/compress/prose.js';
+} from '../../../packages/core/src/compress/prose.js';
 import {
   compressSearchResults,
   looksLikeSearchResults,
-} from '../../../src/compress/search.js';
+} from '../../../packages/core/src/compress/search.js';
 import {
   count,
   inlineMarker,
   marker,
   span,
-} from '../../../src/compress/annotate.js';
-import { unchanged } from '../../../src/compress/types.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+} from '../../../packages/core/src/compress/annotate.js';
+import { unchanged } from '../../../packages/core/src/compress/types.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 
 /**
  * The engines, one at a time.
