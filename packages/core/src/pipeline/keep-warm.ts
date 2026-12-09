@@ -20,9 +20,12 @@
  * context is large enough for a rewrite to matter, and never again once a ping
  * fails or reads nothing back (the entry was already gone). Every ping is
  * reported through `observe`, so its cost is on the same ledger as the turns.
+ *
+ * NO TRANSPORT HERE, SO OFF BY DEFAULT. This module schedules pings and reads
+ * their outcomes; it never opens a connection. A `KeepWarm` built without a
+ * `sender` tracks cache lifetimes (`expired`) but arms no ping at all. The host
+ * supplies the sender, and decides from its own configuration whether to.
  */
-import { request as httpsRequest } from 'node:https';
-import { request as httpRequest } from 'node:http';
 import { createHash } from 'node:crypto';
 
 /**
@@ -163,71 +166,14 @@ export function pingBody(body: Buffer): Buffer | null {
   }
 }
 
-export function keepWarmEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !/^(0|false|no|off)$/i.test(
-    String(env.TOKEN_OPTIMIZER_PROXY_KEEPWARM ?? '').trim()
-  );
-}
-
-export function maxPingsFromEnv(env: NodeJS.ProcessEnv = process.env): number {
-  const n = Number(env.TOKEN_OPTIMIZER_PROXY_KEEPWARM_PINGS);
-  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_MAX_PINGS;
-}
-
-type Sender = (
+/**
+ * Sends one ping and reads the JSON reply. Supplied by the host: the core
+ * performs no network I/O of its own.
+ */
+export type KeepWarmSender = (
   target: WarmTarget,
   body: Buffer
 ) => Promise<{ status: number; json: unknown }>;
-
-/** POSTs a ping and reads the JSON reply. */
-const defaultSender: Sender = (target, body) =>
-  new Promise((resolve, reject) => {
-    const url = new URL(target.path, target.upstream);
-    const send = url.protocol === 'http:' ? httpRequest : httpsRequest;
-    const headers: Record<string, string | string[]> = {};
-    for (const [k, v] of Object.entries(target.headers)) {
-      const key = k.toLowerCase();
-      if (
-        key === 'content-length' ||
-        key === 'host' ||
-        key === 'accept-encoding' ||
-        key === 'connection'
-      )
-        continue;
-      headers[k] = v;
-    }
-    headers['content-length'] = String(body.length);
-    headers['accept'] = 'application/json';
-    const req = send(
-      {
-        protocol: url.protocol,
-        hostname: url.hostname,
-        port: url.port || (url.protocol === 'http:' ? 80 : 443),
-        path: url.pathname + url.search,
-        method: 'POST',
-        headers,
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (c: Buffer) => chunks.push(c));
-        res.on('end', () => {
-          let json: unknown = null;
-          try {
-            json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          } catch {
-            /* not JSON */
-          }
-          resolve({ status: res.statusCode ?? 0, json });
-        });
-        res.on('error', reject);
-      }
-    );
-    req.on('error', reject);
-    req.setTimeout(120_000, () =>
-      req.destroy(new Error('keep-warm ping timed out'))
-    );
-    req.end(body);
-  });
 
 /** Slack before a cache is called expired: a wrong "expired" rewrites a warm prefix. */
 export const EXPIRY_SLACK_MS = 60_000;
@@ -267,7 +213,7 @@ export class KeepWarm {
       marginMs?: number;
       minPrefixBytes?: number;
       onPing?: (outcome: PingOutcome) => void;
-      sender?: Sender;
+      sender?: KeepWarmSender;
       now?: () => number;
     } = {}
   ) {}
@@ -279,6 +225,7 @@ export class KeepWarm {
     const existing = this.entries.get(key);
     if (existing?.timer) clearTimeout(existing.timer);
     if (
+      this.opts.sender === undefined ||
       target.body.length < (this.opts.minPrefixBytes ?? MIN_PREFIX_BYTES) ||
       (this.opts.maxPings ?? DEFAULT_MAX_PINGS) === 0
     ) {
@@ -308,10 +255,9 @@ export class KeepWarm {
     entry.pings += 1;
     let outcome: PingOutcome;
     try {
-      const { status, json } = await (this.opts.sender ?? defaultSender)(
-        entry.target,
-        body
-      );
+      const sender = this.opts.sender;
+      if (sender === undefined) return void this.entries.delete(key);
+      const { status, json } = await sender(entry.target, body);
       const u = ((json as { usage?: Record<string, number> } | null)?.usage ??
         {}) as Record<string, number>;
       outcome = {

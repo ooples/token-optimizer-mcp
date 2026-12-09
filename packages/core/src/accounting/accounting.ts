@@ -15,23 +15,35 @@
  * `usage` the provider reports and writes it beside what compression did to the
  * same request, so the two can be joined per turn.
  *
- * OFF UNLESS ASKED FOR. It writes a file, and a proxy that writes files nobody
- * requested is a proxy nobody should run. `TOKEN_OPTIMIZER_PROXY_ACCOUNTING`
- * names the path; absent, nothing here does anything.
+ * NO I/O HERE. This module parses usage and defines the record; where a record
+ * is written (and whether at all) is the host's decision. The proxy's JSONL
+ * ledger writer lives in the product, beside the retention policy it prunes by.
  *
  * FAILS OPEN, ALWAYS. This is instrumentation. An optimizer that wedges the
  * agent is worse than one that saves nothing, and that goes double for a
  * measurement it was not asked to take.
  */
 
-import { appendFileSync } from 'node:fs';
-import type { OutputArm } from './output-savings.js';
 import type { Readable, Writable } from 'node:stream';
 import { createGunzip, createInflate, createBrotliDecompress } from 'node:zlib';
 import * as zlib from 'node:zlib';
 import { StringDecoder } from 'node:string_decoder';
 import { UsageParser } from './usage-parser.js';
-import { pruneProxyLedger } from '../savings/retention.js';
+
+/**
+ * Which side of a holdout comparison a request is on.
+ *
+ * DEFINED HERE, beside the record that carries it, so a consumer of the
+ * accounting types does not need the host's output-savings module to name one.
+ */
+export const OUTPUT_ARM = {
+  /** The request we compressed. */
+  Treatment: 'treatment',
+  /** The request we deliberately left alone, so it can be compared against. */
+  Control: 'control',
+} as const;
+
+export type OutputArm = (typeof OUTPUT_ARM)[keyof typeof OUTPUT_ARM];
 
 /** The token classes a provider bills separately. */
 export interface RequestUsage {
@@ -350,90 +362,6 @@ export interface AccountingRecord extends CompressionFacts {
    * A RATIO, NEVER THE TEXT IT CAME FROM. See `./echo.ts`.
    */
   readonly echoRatio?: number;
-}
-
-/** The ledger path, or null when accounting was not asked for. */
-export function accountingPath(
-  env: NodeJS.ProcessEnv = process.env
-): string | null {
-  const raw = env.TOKEN_OPTIMIZER_PROXY_ACCOUNTING;
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-/**
- * Appends one record. Swallows every failure by design -- see the file header.
- */
-export function appendRecord(path: string, record: AccountingRecord): void {
-  try {
-    // SYNCHRONOUS ON PURPOSE, against `n/no-sync`, for the same reason the spill
-    // is: a JSONL ledger is only usable if every line is whole and in order.
-    // The async form is open/write/close per call, so two responses finishing
-    // together can interleave -- and a torn line is not a slightly worse
-    // measurement, it is a parse error in the middle of the data we are trying
-    // to read. Append ordering under O_APPEND is also emulated on Windows,
-    // which is the platform this rig runs on.
-    //
-    // The cost it is weighed against is small and off the critical path: this
-    // runs once per request, after the response stream has already ended, and
-    // only when someone explicitly asked for a ledger.
-    // eslint-disable-next-line n/no-sync -- ledger lines must not interleave; see above
-    appendFileSync(path, `${JSON.stringify(record)}\n`, 'utf8');
-  } catch {
-    // An unwritable ledger must not cost the agent its response.
-  }
-  maybePrune(path);
-}
-
-/**
- * How many appends pass between two prunes of the same ledger.
- *
- * AMORTISED, BECAUSE A PRUNE READS THE WHOLE FILE. Checking on every append
- * would turn a per-request constant into a per-request pass over the ledger,
- * which is exactly the cost the append above was written to avoid. At this
- * interval the read is spread thin enough to disappear, and the file can still
- * only overshoot its ceiling by the few hundred lines written in between --
- * which is why the ceiling is set well under any real limit rather than at it.
- */
-const PRUNE_EVERY_APPENDS = 512;
-
-/**
- * Appends since each ledger was last pruned. Keyed by path because one process
- * can be told to write more than one.
- */
-const sinceLastPrune = new Map<string, number>();
-
-/**
- * Folds whatever has aged out of the ledger, occasionally.
- *
- * IT RUNS HERE, IN THE WRITER, ON PURPOSE. The prune rewrites the file, so it
- * cannot run beside an append without the risk of losing the line that lands
- * mid-rewrite. The single writer is the one place where "no append is in
- * flight" is known rather than hoped for, and both are synchronous, so the
- * rewrite cannot interleave with the append that triggered it.
- *
- * THE FIRST APPEND ALWAYS CHECKS. A ledger that grew under an older build, or
- * under a proxy that only ever handled a handful of requests before exiting,
- * would otherwise never reach a counter-driven prune at all -- it would just
- * stay as big as it already was, forever.
- */
-function maybePrune(path: string): void {
-  const seen = sinceLastPrune.get(path);
-  const next = (seen ?? 0) + 1;
-  if (seen !== undefined && next < PRUNE_EVERY_APPENDS) {
-    sinceLastPrune.set(path, next);
-    return;
-  }
-  sinceLastPrune.set(path, 0);
-  try {
-    pruneProxyLedger(path);
-  } catch {
-    // A ledger that cannot be pruned is a ledger that grows, which is worth a
-    // disk; it is not worth the agent's response, and it is not worth losing
-    // the line we just wrote either. Swallowed for the same reason the append
-    // above is -- see the file header.
-  }
 }
 
 /**

@@ -1,0 +1,41 @@
+{
+  "name": "@ooples/token-optimizer-core",
+  "version": "0.1.0",
+  "description": "Request-pipeline stages and token accounting for LLM traffic: byte-exact cached-prefix preservation, provider-reported usage accounting, a savings gate, a transformation log, request-local dedup, cache keep-warm scheduling and the generic block compressors. No network, host or MCP code.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*.js": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ooples/token-optimizer-mcp.git",
+    "directory": "packages/core"
+  },
+  "engines": {
+    "node": "^22.18.0 || >=24.11.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@babel/parser": "^8.1.3"
+  }
+}
