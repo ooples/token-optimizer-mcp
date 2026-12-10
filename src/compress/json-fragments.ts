@@ -518,8 +518,11 @@ interface Templated {
     /** Which piece of the split this slot holds. */
     piece?: number;
   }[];
-  /** Slots the rows omit because an arithmetic rule generates them. */
-  runs: Map<number, { first: number; step: number }>;
+  /**
+   * Slots the rows omit because an arithmetic rule generates them. `byPosition`
+   * rules count the record's position in the run rather than its row index.
+   */
+  runs: Map<number, { first: number; step: number; byPosition?: boolean }>;
   /** Slots whose cells are drawn from a small closed set, stated once. */
   dicts: Map<number, string[]>;
 }
@@ -638,7 +641,7 @@ function splitOn(mid: string, parts: string[]): string[] {
  * drift apart. The caller decides WHICH records share a template; this decides
  * what the template is.
  */
-function templateOf(group: RecordParts[]): Templated {
+function templateOf(group: RecordParts[], positions?: number[]): Templated {
   const first = group[0];
   const varying = first.values.map((value, col) =>
     group.some((row) => row.values[col] !== value)
@@ -653,7 +656,7 @@ function templateOf(group: RecordParts[]): Templated {
   // piece of a split column.
   const runOfCells = (
     cells: string[]
-  ): { first: number; step: number } | null => {
+  ): { first: number; step: number; byPosition?: boolean } | null => {
     if (cells.length < 4) return null;
     const nums: number[] = [];
     for (const raw of cells) {
@@ -663,10 +666,26 @@ function templateOf(group: RecordParts[]): Templated {
       nums.push(n);
     }
     const step = nums[1] - nums[0];
-    for (let i = 2; i < nums.length; i += 1)
-      if (nums[i] - nums[i - 1] !== step) return null;
+    let byIndex = step !== 0;
+    for (let i = 2; byIndex && i < nums.length; i += 1)
+      if (nums[i] - nums[i - 1] !== step) byIndex = false;
     // A zero step is a constant column, which the template already hoists.
-    return step === 0 ? null : { first: nums[0], step };
+    if (byIndex) return { first: nums[0], step };
+    // A CLASS SCATTERED THROUGH A RUN STILL CARRIES ITS POSITION. An `id`
+    // that counts records counts ALL of them, so the rows of one shape hold
+    // 0,1,2,4,5,... -- not a run by row index, and spelled out in full on
+    // every row. Measured against the record's position in the run it is an
+    // exact rule again: every value is generated, none is approximated.
+    if (!positions || positions.length !== nums.length) return null;
+    const span = positions[1] - positions[0];
+    if (span <= 0 || (nums[1] - nums[0]) % span !== 0) return null;
+    const pStep = (nums[1] - nums[0]) / span;
+    if (pStep === 0) return null;
+    const first = nums[0] - pStep * positions[0];
+    if (!Number.isSafeInteger(first)) return null;
+    for (let i = 0; i < nums.length; i += 1)
+      if (first + pStep * positions[i] !== nums[i]) return null;
+    return { first, step: pStep, byPosition: true };
   };
   const cellsOf = (col: number, head: number, tail: number): string[] =>
     group.map((row) => row.values[col].slice(head, tail ? -tail : undefined));
@@ -674,7 +693,7 @@ function templateOf(group: RecordParts[]): Templated {
     col: number,
     head: number,
     tail: number
-  ): { first: number; step: number } | null =>
+  ): { first: number; step: number; byPosition?: boolean } | null =>
     group.length < 4 ? null : runOfCells(cellsOf(col, head, tail));
   let literal = first.chunks[0];
   first.values.forEach((value, col) => {
@@ -720,8 +739,22 @@ function templateOf(group: RecordParts[]): Templated {
       // the smallest run worth the indirection.
       const pays = (shared: number): boolean =>
         quoted && shared >= 2 && shared * (group.length - 1) > shared;
-      if (!pays(start)) start = 0;
-      if (!pays(suffix)) suffix = 0;
+      // A LONE QUOTE PAYS TOO, because the row writer escapes it. A cell
+      // holding `"INFO"` is written `"\"INFO\""`: the column's own quotes
+      // cost two escapes per row and per dictionary member, which is more
+      // than the template pays to state them once. Only a quote standing
+      // alone qualifies -- one preceded by a backslash is part of the value.
+      const loneQuote = (cut: number, atEnd: boolean): boolean =>
+        cut === 1 &&
+        group.length > 1 &&
+        group.every((row) => {
+          const v = row.values[col];
+          return atEnd
+            ? v.endsWith(QUOTE) && !v.endsWith(ESCAPED_QUOTE)
+            : v.startsWith(QUOTE);
+        });
+      if (!pays(start) && !loneQuote(start, false)) start = 0;
+      if (!pays(suffix) && !loneQuote(suffix, true)) suffix = 0;
 
       // A KEY COLUMN ENDS IN ITS CLOSING QUOTE -- one character -- and the
       // `shared >= 2` floor above rejects it, leaving the row holding `0"`
@@ -792,7 +825,7 @@ function templateOf(group: RecordParts[]): Templated {
   // json-anomaly-completeness guards. Here the guard is structural: a run
   // requires every value to be a SAFE integer, so an unsafe id can never
   // enter one.
-  const runs = new Map<number, { first: number; step: number }>();
+  const runs: Templated['runs'] = new Map();
   // A PIECE OF A SPLIT COLUMN IS ELIGIBLE TOO. `... for tenant 1`, `... for
   // tenant 2` is the shape interior factoring produces, and the piece left
   // after ` for tenant ` is hoisted is exactly the run the rows should stop
@@ -918,15 +951,40 @@ function dictsOf(
   return dicts;
 }
 
-/** `; slots 0=1+1n count from 0`, or nothing when no column is a rule. */
+/**
+ * `; slots 0=1+1n count from 0`, or nothing when no column is a rule. A rule
+ * ending in `p` counts the record's position in the run, `n` its row index.
+ */
 function slotClause(runs: Templated['runs']): string {
   return runs.size
     ? '; slots ' +
         [...runs]
-          .map(([slot, r]) => `${slot}=${r.first}+${r.step}n`)
+          .map(
+            ([slot, r]) =>
+              `${slot}=${r.first}+${r.step}${r.byPosition ? 'p' : 'n'}`
+          )
           .join(' ') +
         ' count from 0'
     : '';
+}
+
+/**
+ * A position list with every run of three or more written as `first-last`.
+ *
+ * A class that fills most of a run used to name every position it filled --
+ * `0,1,2,...,345` is several hundred tokens of header in front of rows that
+ * already carry their own content. Ranges state exactly the same set.
+ */
+export function positionList(at: number[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < at.length;) {
+    let j = i;
+    while (j + 1 < at.length && at[j + 1] === at[j] + 1) j += 1;
+    if (j - i >= 2) out.push(`${at[i]}-${at[j]}`);
+    else for (let k = i; k <= j; k += 1) out.push(String(at[k]));
+    i = j + 1;
+  }
+  return out.join(',');
 }
 
 /**
@@ -1064,9 +1122,9 @@ function byPositionMarker(
   const blocks: string[] = [];
   for (const cls of classes)
     if (cls.rows.length >= 3) {
-      const shaped = templateOf(cls.rows);
+      const shaped = templateOf(cls.rows, cls.at);
       blocks.push(
-        `[rows at ${cls.at.join(',')}${slotClause(shaped.runs)}${dictClause(
+        `[rows at ${positionList(cls.at)}${slotClause(shaped.runs)}${dictClause(
           shaped.dicts
         )}; Template: ` +
           JSON.stringify(shaped.template) +
