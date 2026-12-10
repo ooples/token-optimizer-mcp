@@ -29,9 +29,11 @@
  * that request costs when it carries nothing. The envelope is measured, never
  * assumed: a ladder of n copies of a single-token word returned 8, 9, 10, 11,
  * 15, 23, 39, 71 for n = 1, 2, 3, 4, 8, 16, 32, 64 -- exactly linear, slope 1,
- * intercept 7 -- so the envelope is 7 and `tokens(text)` is `count(text) - 7`.
- * The recorder re-measures that ladder on every re-record and refuses to write
- * a fixture if it is not linear.
+ * intercept 7 -- so the envelope was 7 and `tokens(text)` was `count(text) - 7`.
+ * On claude-sonnet-5-5, the model the counts moved to when the endpoint stopped
+ * accepting claude-sonnet-4-5-20250929, the envelope is 8. The recorder
+ * re-measures it on every re-record with two ladders that must agree, and
+ * refuses to write a fixture if either is not linear (count-tokens-api.mjs).
  *
  * IT IS ALSO A CROSS-PROCESS DETERMINISM GATE, which is not what it was for.
  * A count is keyed on the exact bytes, so a figure derived from a string the
