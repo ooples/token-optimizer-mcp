@@ -142,11 +142,14 @@ describe('by-position runs, ranges and bare string columns', () => {
     }[];
     const block = (outer[1].content as { content: string }[])[0];
     expect(rehydrate(block.content, out.stamp ?? null)).toBe(text);
-    // The timed-out requests are answerable from the compressed request alone.
+    // The timed-out requests are answerable from the compressed request alone:
+    // each message appears as written, or as the JSON string encoding of it
+    // (inside a tool result that is itself a string), which escapes both
+    // backslashes and quotes.
     for (const message of errors)
       expect(
         out.text.includes(message) ||
-          out.text.includes(message.replace(/"/g, '\\"'))
+          out.text.includes(JSON.stringify(message).slice(1, -1))
       ).toBe(true);
   });
 
