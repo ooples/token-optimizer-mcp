@@ -28,7 +28,8 @@ import { tmpdir } from 'node:os';
 import { mkdtempSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { readOAuthToken } from '../subscription/meter.mjs';
-import { FIXTURE, MODEL, digest } from './currency.mjs';
+import { FIXTURE, MODEL } from './currency.mjs';
+import { apiCounter } from './count-tokens-api.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..');
@@ -44,9 +45,16 @@ const REPO = join(HERE, '..', '..');
  * for nothing. The fixed point is per-target anyway: a pass that discovers no
  * new string is the fixed point for whatever was run.
  */
+// REPEATABLE: `--only a --only b` walks both. Re-recording after a model change
+// starts from an empty fixture, and on a machine without the comparator's
+// capture directories the head-to-head targets cannot run at all; naming the
+// targets that can is how the rest are recorded without them.
 const only = (() => {
-  const at = process.argv.indexOf('--only');
-  return at === -1 ? null : process.argv[at + 1];
+  const names = [];
+  process.argv.forEach((arg, at) => {
+    if (arg === '--only') names.push(process.argv[at + 1]);
+  });
+  return names.length === 0 ? null : names;
 })();
 
 const TARGETS = [
@@ -129,113 +137,26 @@ const TARGETS = [
 // invocations of the same file. Comparing the array itself to the string matched nothing, and head-to-head --
 // the target that most needs a narrow run -- could not be recorded on its own at all.
 const targetName = (t) => (Array.isArray(t) ? t.join(' ') : t);
-const RUN = only === null ? TARGETS : TARGETS.filter((t) => targetName(t) === only);
-if (RUN.length === 0) {
-  console.error(`--only ${only} matches no target; add it to TARGETS first`);
+const RUN =
+  only === null ? TARGETS : TARGETS.filter((t) => only.includes(targetName(t)));
+const unknown =
+  only === null
+    ? []
+    : only.filter((o) => !TARGETS.some((t) => targetName(t) === o));
+if (unknown.length > 0) {
+  console.error(
+    `--only ${unknown.join(', ')} matches no target; add it to TARGETS first`
+  );
   process.exit(2);
 }
 
-const ENDPOINT = 'https://api.anthropic.com/v1/messages/count_tokens';
 const { token } = readOAuthToken();
 if (!token)
   throw new Error(
     'no Claude credential found. Set CLAUDE_CODE_OAUTH_TOKEN or sign in with Claude Code.'
   );
-
-let calls = 0;
-
-async function countRequest(text) {
-  for (let attempt = 0; ; attempt += 1) {
-    calls += 1;
-    // A TRANSPORT FAILURE IS RETRYABLE TOO, and it used to escape this loop.
-    // The retry below covers HTTP statuses only, so a connection aborted mid
-    // write -- ECONNABORTED, which the comparator's six-figure payloads provoke
-    // -- threw straight out of the recorder and ended the run with a stack
-    // trace, after it had already spent every call before it. The payload size
-    // is not the problem: the largest fixture counts fine on its own.
-    let response;
-    try {
-      response = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'anthropic-version': '2023-06-01',
-          'anthropic-beta': 'oauth-2025-04-20',
-          authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          messages: [{ role: 'user', content: [{ type: 'text', text }] }],
-        }),
-      });
-    } catch (error) {
-      if (attempt >= 5)
-        throw new Error(
-          `count_tokens transport failure after ${attempt + 1} attempts on a ${text.length}-character payload: ${error.message}`
-        );
-      await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
-      continue;
-    }
-    if (response.ok) return (await response.json()).input_tokens;
-    const body = (await response.text()).slice(0, 200);
-    const retryable = response.status === 429 || response.status >= 500;
-    if (!retryable || attempt >= 5)
-      throw new Error(`count_tokens ${response.status}: ${body}`);
-    await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
-  }
-}
-
-/**
- * The envelope, derived rather than assumed.
- *
- * `count_tokens` prices a request, so a per-string count has to have the
- * request's own fixed cost taken off it. Repeating one single-token word n
- * times gives `count = envelope + slope * n`, and two points solve it -- but
- * only if the relation really is linear, so every rung is checked against the
- * fit and a fixture is not written if any disagrees. (Measured 2026-10-03:
- * 8, 9, 10, 11, 15, 23, 39, 71 -- slope 1, envelope 7.)
- */
-const LADDER = [1, 2, 3, 4, 8, 16, 32, 64];
-const WORD = ' hello';
-
-async function measureEnvelope() {
-  const rungs = [];
-  for (const n of LADDER) rungs.push([n, await countRequest(WORD.repeat(n))]);
-  const [first, last] = [rungs[0], rungs[rungs.length - 1]];
-  const slope = (last[1] - first[1]) / (last[0] - first[0]);
-  const envelope = first[1] - slope * first[0];
-  const off = rungs.filter(([n, c]) => c !== envelope + slope * n);
-  if (!Number.isInteger(slope) || !Number.isInteger(envelope) || off.length)
-    throw new Error(
-      `the envelope ladder is not linear, so a per-string count cannot be derived from it: ${JSON.stringify(rungs)}`
-    );
-  return { envelope, slope, ladder: rungs };
-}
-
-/** Whitespace-only text is priced at the margin, since the API refuses it bare. */
-let dot = 0;
-
-async function countString(text, envelope) {
-  if (/\S/.test(text)) return (await countRequest(text)) - envelope;
-  if (!dot) dot = await countRequest('.');
-  return (await countRequest(`.${text}`)) - dot;
-}
-
-/** Three at a time: polite to the endpoint, and fast enough for a few hundred. */
-async function countAll(texts, envelope, onProgress) {
-  const out = new Map();
-  const queue = [...texts];
-  const worker = async () => {
-    for (;;) {
-      const text = queue.pop();
-      if (text === undefined) return;
-      out.set(digest(text), await countString(text, envelope));
-      onProgress(out.size);
-    }
-  };
-  await Promise.all([worker(), worker(), worker()]);
-  return out;
-}
+const counter = apiCounter(token);
+const { measureEnvelope, countAll } = counter;
 
 function save(record) {
   // DIGESTS AND COUNTS ONLY. Asserted on the way out rather than trusted,
@@ -299,7 +220,10 @@ const record = existsSync(FIXTURE)
 // A COUNT IS ONLY A COUNT FOR THE ENVELOPE IT WAS TAKEN WITH. If the measured
 // envelope has moved, every stored count was derived by subtracting a
 // different number and none of them is salvageable.
-if (record.envelope !== measured.envelope) record.counts = {};
+// AND ONLY FOR THE MODEL IT WAS TAKEN ON: a count from another tokenizer is a
+// different number for the same bytes, so a model change starts from empty.
+if (record.envelope !== measured.envelope || record.model !== MODEL)
+  record.counts = {};
 record.model = MODEL;
 record.envelope = measured.envelope;
 record.ladder = measured.ladder;
@@ -389,7 +313,7 @@ const dead =
     : [];
 if (only !== null)
   console.log(
-    `  prune withheld: --only walked 1 of ${TARGETS.length} target(s), so what this run did not reach is not dead`
+    `  prune withheld: --only walked ${RUN.length} of ${TARGETS.length} target(s), so what this run did not reach is not dead`
   );
 if (dead.length > 0) {
   for (const d of dead) delete record.counts[d];
@@ -400,7 +324,7 @@ if (dead.length > 0) {
 rmSync(scratch, { recursive: true, force: true });
 console.log(
   `${Object.keys(record.counts).length} counts recorded, ` +
-    `${dead.length} pruned, ${calls} API calls`
+    `${dead.length} pruned, ${counter.calls} API calls`
 );
 
 // THE ONLY PROOF THE FIXTURE IS COMPLETE: a pass with no census and no

@@ -55,8 +55,13 @@ test('capped shape representatives do not claim the whole population survives', 
 });
 
 test('complete exceptional shapes still report the actual retained population', () => {
+  // THE IDS ARE NOT A RUN. With `id: i` the by-position encoder states the id
+  // column as a rule on the record's position and encodes this array whole and
+  // losslessly -- smaller than the capped form -- so the fixture would stop
+  // reaching the anomaly path this test is about. A scrambled id keeps it there.
+  const idOf = (i: number): number => (i * 7919) % 10007;
   const rows = Array.from({ length: 200 }, (_, i) => ({
-    id: i,
+    id: idOf(i),
     description: 'ordinary payload '.repeat(20),
     ...(i === 140 || i === 170 ? { relationships: [i] } : {}),
   }));
@@ -64,6 +69,6 @@ test('complete exceptional shapes still report the actual retained population', 
     spill: () => '/recovery/rows.json',
   });
   expect(result.text).toContain('all 2 rows that differ are kept above');
-  expect(result.text).toContain('"id":140,');
-  expect(result.text).toContain('"id":170,');
+  expect(result.text).toContain(`"id":${idOf(140)},`);
+  expect(result.text).toContain(`"id":${idOf(170)},`);
 });

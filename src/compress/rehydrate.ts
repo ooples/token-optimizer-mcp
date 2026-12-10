@@ -465,7 +465,7 @@ export function expandSearchHunks(text: string, stamp: Stamp = null): string {
 
 /** One `rows` block header: the positions it fills, its rules, its template. */
 const BY_POSITION_ROWS =
-  /^\[rows at ([\d,]+)(?:; slots ((?:-?\d+=-?\d+\+-?\d+n ?)+)count from 0)?(?:; dict (.+?))?; Template: (\[[^\n]*)\]\n/;
+  /^\[rows at ([\d,-]+)(?:; slots ((?:-?\d+=-?\d+\+-?\d+[np] ?)+)count from 0)?(?:; dict (.+?))?; Template: (\[[^\n]*)\]\n/;
 /** One preserved record: its position, and how many characters it is. */
 const BY_POSITION_RECORD = /^\[at (\d+); (\d+) chars\]\n/;
 
@@ -501,6 +501,25 @@ function byPositionPattern(stamp: Stamp): RegExp {
   );
 }
 
+/**
+ * A `rows at` list: positions and `first-last` ranges. A reversed or empty
+ * range is refused: the encoder never writes one, and reading it would mean
+ * guessing. A position stated twice is refused by the caller.
+ */
+function positionsOf(list: string): number[] {
+  const out: number[] = [];
+  for (const part of list.split(',')) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!m) throw new Error(`unreadable position ${JSON.stringify(part)}`);
+    const from = Number(m[1]),
+      to = m[2] === undefined ? from : Number(m[2]);
+    if (to <= from && m[2] !== undefined)
+      throw new Error(`position range out of order at ${part}`);
+    for (let p = from; p <= to; p += 1) out.push(p);
+  }
+  return out;
+}
+
 export function expandJsonRecordsByPosition(
   text: string,
   stamp: Stamp = null
@@ -512,14 +531,18 @@ export function expandJsonRecordsByPosition(
     while (rest.length) {
       const rows = BY_POSITION_ROWS.exec(rest);
       if (rows) {
-        const at = rows[1].split(',').map(Number);
-        const rules = new Map<number, { first: number; step: number }>();
+        const at = positionsOf(rows[1]);
+        const rules = new Map<
+          number,
+          { first: number; step: number; byPosition: boolean }
+        >();
         for (const part of (rows[2] ?? '').split(' ').filter(Boolean)) {
-          const m = /^(\d+)=(-?\d+)\+(-?\d+)n$/.exec(part);
+          const m = /^(\d+)=(-?\d+)\+(-?\d+)([np])$/.exec(part);
           if (!m) throw new Error(`unreadable run clause ${part}`);
           rules.set(Number(m[1]), {
             first: Number(m[2]),
             step: Number(m[3]),
+            byPosition: m[4] === 'p',
           });
         }
         // THE CAPTURE ALREADY ENDS AT THE TEMPLATE'S OWN BRACKET. The header's
@@ -542,7 +565,10 @@ export function expandJsonRecordsByPosition(
             values.push(
               slotValue(
                 slot,
-                rule ? rule.first + rule.step * index : present[next++],
+                rule
+                  ? rule.first +
+                      rule.step * (rule.byPosition ? position : index)
+                  : present[next++],
                 dicts
               )
             );
