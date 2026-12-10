@@ -107,10 +107,15 @@ const REFRESH_RETRY_MS = numericEnv('TOKEN_OPTIMIZER_REFRESH_RETRY_MS', 15 * 60 
 // 12 h after, both at the next launch. 0 disables it.
 const REFRESH_RECHECK_MS = numericEnv('TOKEN_OPTIMIZER_REFRESH_RECHECK_MS', 30 * 60 * 1000);
 
-// How long a launch waits for the plugin's own version to install before serving what it has.
-// Claude Code gives an MCP server about 30 s to answer. Measured 2026-09-17 on Windows: a real
-// install of 7.0.1 took ~20 s and a cold server start up to 6 s, so 15 s keeps a margin; a slower
-// install serves the previous runtime once and the new one from the next launch.
+// How long a launch waits for the plugin's own version to install when it has NOTHING ELSE to serve.
+// Claude Code gives an MCP server 30 s to answer `initialize`, measured from the spawn of this shim.
+//
+// A launch that already has a runtime never waits. Blocking here holds the handshake hostage to an
+// npm install: measured 2026-12-10 on Windows, a 7.11.0 runtime with the 7.12.0 plugin answered
+// `initialize` after ~20 s (15 s of this wait, then a server cold start slowed by the npm install
+// running beside it), and in a real session on 2026-12-04 the same upgrade hit CONNECT_TIMEOUT at
+// 30 s. Serving the installed runtime answers in about a second; the detached install flips
+// `current` when it lands, so hooks pick the new version up at once and the server on the next launch.
 const PLUGIN_UPGRADE_WAIT_MS = numericEnv('TOKEN_OPTIMIZER_PLUGIN_UPGRADE_WAIT_MS', 15 * 1000);
 const PLUGIN_UPGRADE_RETRY_MS = numericEnv('TOKEN_OPTIMIZER_PLUGIN_RETRY_MS', 10 * 60 * 1000);
 
@@ -885,12 +890,14 @@ function runInstallVersion(version) {
 /**
  * Make the runtime at least the plugin's own version and return the entry to serve, or null.
  *
- * An already-installed copy is adopted at once. Otherwise the install runs DETACHED and this launch
- * waits up to PLUGIN_UPGRADE_WAIT_MS for it: in time, the new server is served now; too slow, the old
- * one is served and the next launch finds the new one; impossible (not on npm yet, offline), the
- * failure is recorded so later launches do not each wait for it again.
+ * An already-installed copy is adopted at once. Otherwise the install runs DETACHED. When `fallback`
+ * (the runtime already installed) is servable this launch returns null at once and serves it: the
+ * MCP handshake must not wait on npm (see PLUGIN_UPGRADE_WAIT_MS). Only a launch with nothing to
+ * serve waits up to PLUGIN_UPGRADE_WAIT_MS: in time, the new server is served now; too slow or
+ * impossible (not on npm yet, offline), the caller's own fallbacks run, and an impossible install is
+ * recorded so later launches do not each wait for it again.
  */
-function ensurePluginVersion(version) {
+function ensurePluginVersion(version, { fallback = null } = {}) {
   const versionDir = join(VERSIONS_DIR, version);
   const installed = entryFor(versionDir);
   if (installed) {
@@ -924,6 +931,12 @@ function ensurePluginVersion(version) {
   if (cached) {
     log(`plugin ${version}: serving the npx-cached copy while the runtime installs it`);
     return cached.entry;
+  }
+
+  if (fallback) {
+    log(`plugin ${version} is newer than the runtime; installing it in the background ` +
+      `(serving ${currentVersion() ?? 'the installed runtime'} now, ${version} from the next launch)`);
+    return null;
   }
 
   log(`plugin ${version} is newer than the runtime; installing it...`);
@@ -1261,8 +1274,9 @@ function main() {
   const floor = pluginVersion();
   if (floor) {
     const served = currentVersion();
-    if (!served || !currentEntry() || compareVersions(floor, served) > 0) {
-      const upgraded = ensurePluginVersion(floor);
+    const servable = currentEntry();
+    if (!served || !servable || compareVersions(floor, served) > 0) {
+      const upgraded = ensurePluginVersion(floor, { fallback: servable });
       if (upgraded) {
         spawnBackgroundRefresh();
         runServer(upgraded);
