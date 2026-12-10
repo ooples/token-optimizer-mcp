@@ -736,7 +736,7 @@ export function withBatchedWrites(dir, fn) {
     // The writes inside the batch were told `queued`; this flush is where they
     // persist or are rejected, and a rejection is reported here.
     if (batch.records.length) appendAll(dir, batch.records);
-    for (const record of batch.snapshots) appendSnapshot(dir, record);
+    appendSnapshots(dir, batch.snapshots);
   }
 }
 
@@ -949,9 +949,20 @@ function appendSnapshot(dir, record) {
     openBatch.snapshots.push(record);
     return queued('batched');
   }
+  return appendSnapshots(dir, [record]);
+}
+
+/**
+ * Appends snapshot records in ONE write. A batch flush used to call
+ * appendSnapshot per record, so indexing a file with hundreds of symbols paid
+ * one open/append/close per symbol on top of the batched graph append.
+ */
+function appendSnapshots(dir, records) {
+  if (!records.length) return persisted();
   try {
-    const lease = withWriteLease(dir, () => appendFileSync(snapshotsPath(dir), JSON.stringify(record) + '\n'), undefined, {
-      queue: (state) => spool(dir, storeRelative(dir, snapshotsPath(dir)), [record], state),
+    const payload = records.map((record) => JSON.stringify(record) + '\n').join('');
+    const lease = withWriteLease(dir, () => appendFileSync(snapshotsPath(dir), payload), undefined, {
+      queue: (state) => spool(dir, storeRelative(dir, snapshotsPath(dir)), records, state),
     });
     if (!lease.admitted) return lease.value;
     return persisted();

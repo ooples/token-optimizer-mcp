@@ -51,7 +51,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { putNode, putEdge, contentHash, nodeId, load, loadSymbolsOf } from './wiki.mjs';
+import { putNode, putEdge, contentHash, nodeId, load, loadSymbolsOf, withBatchedWrites } from './wiki.mjs';
 import { hasOutstandingContradiction } from './curate.mjs';
 import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports, languageOf } from './symbols.mjs';
 import { canonicalPath, resolvableCandidates, isFsSafePath } from './paths.mjs';
@@ -119,7 +119,17 @@ function symbolSnapshotLimit() {
  * bounded: only regions that findings actually anchor to are stored, and a
  * function is orders of magnitude smaller than the file containing it.
  */
-export function indexFile(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null, qualifiedIndex = null } = {}) {
+export function indexFile(dir, rawPath, text, options = {}) {
+  // ONE APPEND PER FILE, not one per record. Indexing a file writes a node, a
+  // snapshot and a `contains` edge per symbol; unbatched, each paid its own
+  // lock, open, append and close. Measured 2026-12-10 on Windows with real-time
+  // scanning: a 300-function Python file took 11-48 s in the PreToolUse hook,
+  // past the hook's own timeout. Batched it is a handful of writes. Order is
+  // preserved, and a scope already open (seeding) is joined, not nested.
+  return withBatchedWrites(dir, () => indexFileUnbatched(dir, rawPath, text, options));
+}
+
+function indexFileUnbatched(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null, qualifiedIndex = null } = {}) {
   // This reads rawPath through its own loop rather than readAnySpelling, so it
   // needs the same guard: an unsafe path aborts libuv instead of throwing, and
   // the per-candidate try/catch below cannot catch that.
