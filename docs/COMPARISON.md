@@ -2,6 +2,16 @@
 
 Measured head-to-head results against Headroom, tokenjuice, Tokenade and claude-token-optimizer, what this optimizer does that others do not, and where it loses. Back to the [README](../README.md).
 
+> **The tokenizer changed.** The benchmark harness counts tokens with
+> Anthropic's `count_tokens`. Its pinned model moved from
+> `claude-sonnet-4-5-20250929`, which the endpoint no longer accepts, to
+> `claude-sonnet-5-5`, and every count it serves was re-recorded. The new
+> tokenizer charges more for the same text (a 200-character run of one letter
+> is 200 tokens, against 68 before), so a figure taken before the change and
+> one taken after are not comparable. Re-measured on the new tokenizer: the
+> four-workload table, the per-tool ranges and the no-read-back table below.
+> The Headroom table and the campaign rows were measured before the change.
+
 ## The short answer
 
 **Does Token Optimizer win?** In like-for-like runs it saves more than every
@@ -227,6 +237,48 @@ python bench/compression/alt-a/resolve-theirs.py <alt-a-clone> <out-dir>
 node bench/compression/head-to-head.mjs <out-dir>
 ```
 
+### With nothing leaving the request
+
+The table above lets their best arm move content out of the request and fetch
+it back later. This one asks the narrower question that a direct API call
+without a store has to answer: if nothing may leave the request, who leaves
+fewer tokens? `ours` is the block engine with no sink, so every elision is
+recoverable from the request itself. Their side is Headroom 0.45.0, every arm
+`run-theirs.py` runs, on the same bytes. Counted with `count_tokens` on
+`claude-sonnet-5-5`; images are priced by their pixels on both sides.
+
+| workload | tokens in | ours, nothing leaves the request | theirs, best arm that leaves no marker | theirs, best arm of any kind | ours vs no-marker | ours vs any |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| log-entries | 39556 | 16433 (58.5%) | 21306 (46.1%) | 8062 (79.6%, crusher-lossy-ccr, marker) | win | loss |
+| search-results | 36918 | 11329 (69.3%) | 21185 (42.6%) | 1974 (94.7%, crusher-lossy-ccr, marker) | win | loss |
+| api-responses | 22919 | 8557 (62.7%) | 16180 (29.4%) | 2835 (87.6%, crusher-lossy-ccr, marker) | win | loss |
+| database-rows | 20181 | 8196 (59.4%) | 11298 (44.0%) | 2719 (86.5%, crusher-lossy-ccr, marker) | win | loss |
+| agentic-conversation | 125107 | 73691 (41.1%) | 88523 (29.2%) | 88523 (29.2%, pipeline@0.10) | win | win |
+| rag-conversation | 76864 | 12788 (83.4%) | 76864 (0.0%) | 372 (99.5%, router, marker) | win | loss |
+| agent-loop | 72509 | 23267 (67.9%) | 37251 (48.6%) | 37251 (48.6%, pipeline@0.10) | win | win |
+| agent-loop-logs | 169874 | 57766 (66.0%) | 80408 (52.7%) | 80408 (52.7%, pipeline@0.10) | win | win |
+| code-search | 56901 | 10930 (80.8%) | 25755 (54.7%) | 25755 (54.7%, router) | win | win |
+| sre-debugging | 165336 | 50144 (69.7%) | 72940 (55.9%) | 19427 (88.2%, crusher-lossy-ccr, marker) | win | loss |
+| raw-build-log | 83210 | 34656 (58.4%) | 83210 (0.0%) | 150 (99.8%, router, marker) | win | loss |
+| issue-triage | 54791 | 7856 (85.7%) | 28385 (48.2%) | 28385 (48.2%, router) | win | win |
+| human-authored-json | 21830 | 7918 (63.7%) | 21830 (0.0%) | 15352 (29.7%, router, marker) | win | win |
+| grep-output | 37114 | 15991 (56.9%) | 37114 (0.0%) | 144 (99.6%, router, marker) | win | loss |
+| browser-session | 46097 | 30762 (33.3%) | 46097 (0.0%) | 433 (99.1%, router, marker) | win | loss |
+| relevance-probe | 26147 | 6045 (76.9%) | 7835 (70.0%) | 7835 (70.0%, router) | win | win |
+| repeated-reads | 74912 | 22310 (70.2%) | 74912 (0.0%) | 272 (99.6%, router, marker) | win | loss |
+| codebase-exploration | 62701 | 53139 (15.3%) | 62701 (0.0%) | 218 (99.7%, router, marker) | win | loss |
+
+Ours leaves fewer tokens than their best no-marker arm on every row (18/18):
+451,778 tokens left from 1,192,967, against their 813,794. Against their best
+arm of any kind it wins 7 rows, and each of the 11 losses is a row where that
+arm replaced content with a retrieval marker, which a request with no store
+cannot redeem. Reproduce it with:
+
+```bash
+python bench/compression/alt-a/run-theirs.py <alt-a-clone> <out-dir>
+node bench/compression/alt-a/self-contained.mjs <out-dir> --currency anthropic
+```
+
 ### Against their published design
 
 A second arm reimplements their published design from their own benchmark
@@ -240,10 +292,10 @@ comparator can be checked without their clone. `node bench/compression/proof.mjs
 
 | workload             | payload | theirs |  ours | verdict |
 | -------------------- | ------: | -----: | ----: | ------- |
-| code-search          |   17765 |  92.1% | 97.8% | ours    |
-| sre-debugging        |   65694 |  92.2% | 98.6% | ours    |
-| issue-triage         |   54174 |  72.8% | 97.5% | ours    |
-| codebase-exploration |   78502 |  47.4% | 54.7% | ours    |
+| code-search          |   17765 |  92.1% | 97.5% | ours    |
+| sre-debugging        |   65694 |  92.2% | 98.4% | ours    |
+| issue-triage         |   54174 |  72.8% | 97.2% | ours    |
+| codebase-exploration |   78502 |  47.4% | 59.4% | ours    |
 
 <!-- PROOF-TABLE:END -->
 
@@ -251,7 +303,7 @@ Four workloads, because those are the four this arm has a published comparator
 for. The head-to-head harness scores eighteen; the other fourteen are not in
 this arm, and are scored against their real implementation in the table above.
 
-**`codebase-exploration` was theirs and is now ours, by 7.3 points.** An earlier
+**`codebase-exploration` was theirs and is now ours, by 12.0 points.** An earlier
 version of this table claimed 61.3% for us on that row, then parity, then a
 published loss at 46.0% against their 47.4%. The first two were figures from a
 branch rather than from here; the third was true on this tree when it was
@@ -281,7 +333,11 @@ same tree, the same fixture, only the stamp pinned back to its base-31 form --
 that bought **a tenth of a point**, and a tenth is the honest size of it: a
 marker got better than a quarter cheaper, but markers are a small part of what
 the engine emits, so the headline moves far less than the per-marker saving
-suggests. A
+suggests. Then
+`count_tokens` stopped accepting `claude-sonnet-4-5-20250929`, the counts were
+re-recorded on `claude-sonnet-5-5`, and under that tokenizer the row reads
+**59.4%**; every figure in this paragraph before that one was taken on the
+earlier tokenizer. A
 number in prose is a fact about the tree it was measured on, which is why
 `bench/compression/readme-table.check.mjs` re-derives every figure in the block
 above from the harness rather than trusting it.
@@ -367,7 +423,7 @@ from truncation.
 
 Reduction over the content each strategy is permitted to rewrite, on fixtures
 matching the four workloads Headroom publishes, is the guarded table earlier in
-this section -- 97.5%, 97.8%, 98.6% and 54.7% against their 72.8%, 92.1%, 92.2%
+this section -- 97.2%, 97.5%, 98.4% and 59.4% against their 72.8%, 92.1%, 92.2%
 and 47.4%. It is stated once and checked there rather than restated here, which
 is how this copy came to claim 98.9%, 98.2%, 92.8% and 61.3% long after the
 tree had moved.

@@ -25,8 +25,14 @@
  * OUR SIDE gets no sink. Every elision it makes must be recoverable from the
  * request itself (`recoverAt === null`); the run fails if one is not.
  *
+ * `--currency anthropic` COUNTS IN THE PUBLISHED CURRENCY INSTEAD: Anthropic's
+ * `count_tokens` for the model the fixture is pinned to, called live with the
+ * same per-string definition the recorder uses (count-tokens-api.mjs). It needs
+ * the credential the recorder needs and is the mode a published table is taken
+ * in; the default stays offline so an edit can still be measured without one.
+ *
  * Usage:
- *   node bench/compression/alt-a/self-contained.mjs <out-dir> [--json out.json] [--only a,b]
+ *   node bench/compression/alt-a/self-contained.mjs <out-dir> [--json out.json] [--only a,b] [--currency o200k_base|anthropic]
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -35,10 +41,6 @@ import { createRequire } from 'node:module';
 
 import { compressBlock } from '../../../dist/compress/router.js';
 import { imageSize } from '../../../dist/compress/images.js';
-
-const require = createRequire(import.meta.url);
-const { get_encoding } = require('tiktoken');
-const enc = get_encoding('o200k_base');
 
 const dir = process.argv[2];
 if (!dir) {
@@ -52,10 +54,38 @@ const arg = (name) => {
   return i === -1 ? null : process.argv[i + 1];
 };
 const only = arg('--only')?.split(',').filter(Boolean) ?? null;
+const currency = arg('--currency') ?? 'o200k_base';
+
+/** Tokens in one piece of text, in the chosen currency. */
+const countText = await (async () => {
+  if (currency === 'o200k_base') {
+    const require = createRequire(import.meta.url);
+    const { get_encoding } = require('tiktoken');
+    const enc = get_encoding('o200k_base');
+    return async (text) => enc.encode(text, 'all').length;
+  }
+  if (currency === 'anthropic') {
+    const { readOAuthToken } = await import('../../subscription/meter.mjs');
+    const { apiCounter } = await import('../count-tokens-api.mjs');
+    const { digest } = await import('../currency.mjs');
+    const counter = apiCounter(readOAuthToken().token);
+    const { envelope } = await counter.measureEnvelope();
+    // Their arms repeat one another's text often; each distinct string once.
+    const memo = new Map();
+    return (text) => {
+      if (text.length === 0) return Promise.resolve(0);
+      const key = digest(text);
+      if (!memo.has(key)) memo.set(key, counter.countString(text, envelope));
+      return memo.get(key);
+    };
+  }
+  console.error(`unknown --currency ${currency}: o200k_base or anthropic`);
+  process.exit(2);
+})();
 
 const PIXELS_PER_TOKEN = 750;
 const BASE64_RUN = /[A-Za-z0-9+/]{1000,}={0,2}/g;
-const tokens = (text) => {
+const tokens = async (text) => {
   let imaged = 0;
   const stripped = text.replace(BASE64_RUN, (run) => {
     const size = imageSize(run);
@@ -63,7 +93,7 @@ const tokens = (text) => {
     imaged += Math.ceil((size.width * size.height) / PIXELS_PER_TOKEN);
     return '';
   });
-  return enc.encode(stripped, 'all').length + imaged;
+  return (await countText(stripped)) + imaged;
 };
 
 // Their retrieval markers, as their own prefix tracker matches them
@@ -94,7 +124,7 @@ for (const [name, text] of Object.entries(payloads)) {
   if (only && !only.includes(name)) continue;
   const row = theirs[name];
   if (!row) throw new Error(`theirs.json has no row for ${name}`);
-  const inTok = tokens(text);
+  const inTok = await tokens(text);
 
   const out = compressBlock(text, { query: queryOf(text), stamp: '100000001' });
   const leaked = out.elisions.filter((e) => e.recoverAt !== null);
@@ -102,13 +132,24 @@ for (const [name, text] of Object.entries(payloads)) {
     throw new Error(
       `${name}: ${leaked.length} elision(s) point outside the request`
     );
-  const oursTok = tokens(out.text);
+  const oursTok = await tokens(out.text);
 
   let best = null;
   let bestInline = null;
-  for (const [label, armText] of Object.entries(row.armTexts)) {
-    const before = row.armBeforeTexts?.[label] ?? text;
-    const ratio = tokens(armText) / tokens(before);
+  const arms = await Promise.all(
+    Object.entries(row.armTexts).map(async ([label, armText]) => {
+      const before = row.armBeforeTexts?.[label] ?? text;
+      return [
+        label,
+        armText,
+        before,
+        await tokens(armText),
+        await tokens(before),
+      ];
+    })
+  );
+  for (const [label, armText, before, armTok, beforeTok] of arms) {
+    const ratio = armTok / beforeTok;
     const charRatio = armText.length / before.length;
     const cand = {
       label,
@@ -147,6 +188,8 @@ for (const r of rows) {
   );
 }
 const wins = rows.filter((r) => r.win).length;
-console.log(`\nwins ${wins}/${rows.length} (a tie is a loss)`);
+console.log(
+  `\nwins ${wins}/${rows.length} (a tie is a loss); currency ${currency}`
+);
 const out = arg('--json');
 if (out) writeFileSync(out, JSON.stringify(rows, null, 2));
