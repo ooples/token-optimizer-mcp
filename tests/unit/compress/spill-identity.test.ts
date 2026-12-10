@@ -1,6 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
-import { spillFor } from '../../../src/compress/types.js';
-import { compressBlock } from '../../../src/compress/router.js';
+import { spillFor } from '../../../packages/core/src/compress/types.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
 
 /**
  * One path per distinct content, for the life of one sink.

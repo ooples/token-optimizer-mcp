@@ -15,7 +15,7 @@ import {
   containsStructural,
   structuralRanges,
   structuralRangesCacheOccupancy,
-} from '../../../src/compress/structural.js';
+} from '../../../packages/core/src/compress/structural.js';
 
 // A line carrying something the scanner protects, so these tests are about a
 // real range list and not about empty arrays agreeing with each other.

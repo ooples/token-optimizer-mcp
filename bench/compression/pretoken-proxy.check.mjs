@@ -32,8 +32,8 @@
  */
 import { get_encoding } from 'tiktoken';
 import { fixtures } from './fixtures.mjs';
-import { tokenCost } from '../../dist/compress/json-fragments.js';
-import { expandJsonRecordsByPosition } from '../../dist/compress/rehydrate.js';
+import { tokenCost } from '../../packages/core/dist/compress/json-fragments.js';
+import { expandJsonRecordsByPosition } from '../../packages/core/dist/compress/rehydrate.js';
 import { compressBlock } from './ours-engine.mjs';
 
 const enc = get_encoding('cl100k_base');

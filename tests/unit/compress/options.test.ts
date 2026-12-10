@@ -4,12 +4,12 @@ import {
   PRESETS,
   presetFromEnv,
   resolveTuning,
-} from '../../../src/compress/options.js';
-import { compressBlock } from '../../../src/compress/router.js';
-import { compressJson } from '../../../src/compress/json.js';
-import { compressProse } from '../../../src/compress/prose.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
-import { compressCode } from '../../../src/compress/code.js';
+} from '../../../packages/core/src/compress/options.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
+import { compressProse } from '../../../packages/core/src/compress/prose.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
+import { compressCode } from '../../../packages/core/src/compress/code.js';
 import { variedRows } from './varied-rows.js';
 
 /**

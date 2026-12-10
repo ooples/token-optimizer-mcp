@@ -16,8 +16,8 @@ import {
   foldRepeatedSegments,
   encodeOrder,
   decodeOrder,
-} from '../../../src/compress/segments.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+} from '../../../packages/core/src/compress/segments.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 /** Distinct, heading-led, and long enough for the engine's floors. */
 function section(name: string): string {

@@ -14,7 +14,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   tokenCost,
   tokenCostCacheOccupancy,
-} from '../../../src/compress/json-fragments.js';
+} from '../../../packages/core/src/compress/json-fragments.js';
 
 // THE INDEPENDENT WALK. Deliberately a second copy of the pattern rather than
 // an import: a test that reuses the implementation's own regex object cannot

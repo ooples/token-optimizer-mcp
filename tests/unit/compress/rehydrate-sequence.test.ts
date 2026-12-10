@@ -16,10 +16,10 @@ import {
   dedupBlocks,
   MIN_DEDUP_BYTES,
   type DedupBlock,
-} from '../../../src/compress/dedup.js';
-import { dedupImages } from '../../../src/compress/images.js';
-import { rehydrateSequence } from '../../../src/compress/rehydrate.js';
-import { PathAddressedError } from '../../../src/compress/annotate.js';
+} from '../../../packages/core/src/compress/dedup.js';
+import { dedupImages } from '../../../packages/core/src/compress/images.js';
+import { rehydrateSequence } from '../../../packages/core/src/compress/rehydrate.js';
+import { PathAddressedError } from '../../../packages/core/src/compress/annotate.js';
 
 /** A block comfortably over the floor, with a first line of its own. */
 function body(tag: string): string {

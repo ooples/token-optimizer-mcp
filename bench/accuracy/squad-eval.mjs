@@ -51,7 +51,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { compressBlock } from '../../dist/compress/router.js';
+import { compressBlock } from '../../packages/core/dist/compress/router.js';
 import { benchSpillPath } from '../compression/spill-sink.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

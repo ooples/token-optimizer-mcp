@@ -23,6 +23,11 @@ export default {
   testEnvironment: 'node',
   extensionsToTreatAsEsm: ['.ts'],
   moduleNameMapper: {
+    // The core package resolves to its SOURCE, not its build, so the suite
+    // runs on the extracted code without a prior `npm run build`.
+    '^@ooples/token-optimizer-core$': '<rootDir>/packages/core/src/index.ts',
+    '^@ooples/token-optimizer-core/(.*)\\.js$':
+      '<rootDir>/packages/core/src/$1',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   transform: {
@@ -66,7 +71,12 @@ export default {
   setupFilesAfterEnv: ['<rootDir>/tests/setup-close-databases.ts'],
   globalSetup: '<rootDir>/tests/global-isolated-home.cjs',
   globalTeardown: '<rootDir>/tests/teardown-isolated-home.cjs',
-  collectCoverageFrom: ['src/**/*.ts', '!src/**/*.d.ts', '!src/**/*.test.ts'],
+  collectCoverageFrom: [
+    'src/**/*.ts',
+    'packages/core/src/**/*.ts',
+    '!**/*.d.ts',
+    '!**/*.test.ts',
+  ],
   // Coverage thresholds disabled for initial release
   // Will be gradually increased as test coverage improves
   // coverageThreshold: {

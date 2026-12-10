@@ -29,7 +29,7 @@ import {
   minRewriteShare,
   v1Frontier,
 } from '../../../src/compress/strategy.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 import type { ProviderRequest } from '../../../src/compress/frontier.js';
 
 describe('the exact break-even share', () => {

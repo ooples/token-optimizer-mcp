@@ -18,7 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startProxy } from '../../../src/proxy/server.js';
-import { SPILL_OWNER_MARKER } from '../../../src/compress/spill-path.js';
+import { SPILL_OWNER_MARKER } from '../../../packages/core/src/compress/spill-path.js';
 
 // No process can have this pid, so the OS reports its owner gone.
 const DEAD = String(2 ** 31 - 2);

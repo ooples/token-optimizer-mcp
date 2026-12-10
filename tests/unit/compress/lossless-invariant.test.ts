@@ -22,11 +22,11 @@
  * is not which branch an engine takes but that a `true` is always backed.
  */
 import { describe, it, expect } from '@jest/globals';
-import { foldRepeatedSegments } from '../../../src/compress/segments.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
-import { compressCode } from '../../../src/compress/code.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
-import type { CompressionResult } from '../../../src/compress/types.js';
+import { foldRepeatedSegments } from '../../../packages/core/src/compress/segments.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
+import { compressCode } from '../../../packages/core/src/compress/code.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
+import type { CompressionResult } from '../../../packages/core/src/compress/types.js';
 
 /** `lossless` means the output IS the input, for an engine that only abstains. */
 function assertStrict(input: string, result: CompressionResult): void {

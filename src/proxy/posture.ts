@@ -46,7 +46,7 @@
  * and how much, and a one-word posture cannot say it for them. A test pins this.
  */
 
-import type { PresetName } from '../compress/options.js';
+import type { PresetName } from '@ooples/token-optimizer-core/compress/options.js';
 import { FeatureName, FEATURES } from '../rollout/features.js';
 import { RolloutChannel } from '../rollout/channel.js';
 import {

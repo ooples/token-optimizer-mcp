@@ -66,7 +66,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compressBlock } from './ours-engine.mjs';
-import { resolveTuning } from '../../dist/compress/options.js';
+import { resolveTuning } from '../../packages/core/dist/compress/options.js';
 import { benchSpillPath } from './spill-sink.mjs';
 
 /**

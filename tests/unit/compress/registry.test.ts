@@ -5,14 +5,14 @@ import {
   registeredEngines,
   runEngine,
   unregisterEngine,
-} from '../../../src/compress/registry.js';
+} from '../../../packages/core/src/compress/registry.js';
 import {
   BUILT_IN_ENGINES,
   classify,
   compressBlock,
   engineNameFor,
-} from '../../../src/compress/router.js';
-import type { EngineRegistration } from '../../../src/compress/registry.js';
+} from '../../../packages/core/src/compress/router.js';
+import type { EngineRegistration } from '../../../packages/core/src/compress/registry.js';
 
 /**
  * The extension point, and the boundary that makes it safe to use.

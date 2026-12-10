@@ -15,9 +15,9 @@
  */
 import { describe, expect, it } from '@jest/globals';
 import { compressBody } from '../../../src/proxy/server.js';
-import { resolveTuning } from '../../../src/compress/options.js';
+import { resolveTuning } from '../../../packages/core/src/compress/options.js';
 import { variedRows } from '../compress/varied-rows.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 /** Random-looking text the engine cannot shrink, so the threshold must fire. */
 function incompressible(seed: number, lines: number): string {

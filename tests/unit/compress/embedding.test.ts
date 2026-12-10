@@ -8,10 +8,13 @@ import {
   semanticRanker,
   warmEmbeddings,
   type SemanticEncoder,
-} from '../../../src/compress/embedding.js';
-import { activeRanker } from '../../../src/compress/ranking.js';
-import { compressJson } from '../../../src/compress/json.js';
-import { hashingTokenizer, onnxEncoder } from '../../../src/compress/onnx.js';
+} from '../../../packages/core/src/compress/embedding.js';
+import { activeRanker } from '../../../packages/core/src/compress/ranking.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
+import {
+  hashingTokenizer,
+  onnxEncoder,
+} from '../../../packages/core/src/compress/onnx.js';
 
 /**
  * Semantic ranking behind the synchronous engine contract.

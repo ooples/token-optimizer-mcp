@@ -3,9 +3,9 @@ import {
   expandLongRepeats,
   foldLongRepeats,
   hasFoldedRuns,
-} from '../../../src/compress/runs.js';
-import { compressBlock } from '../../../src/compress/router.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+} from '../../../packages/core/src/compress/runs.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * A body with no repeat in it.

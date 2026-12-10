@@ -35,7 +35,7 @@ if (KNOWN_ANSWER_OURS) {
   );
 } else {
   const [router, server, anchor] = await Promise.all([
-    import('../../dist/compress/router.js'),
+    import('../../packages/core/dist/compress/router.js'),
     import('../../dist/proxy/server.js'),
     import('../../dist/compress/anchor.js'),
   ]);

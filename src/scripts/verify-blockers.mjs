@@ -421,7 +421,7 @@ check('B9', 'the frozen comparators carry provenance', () => {
 // ---------------------------------------------------------------- B10
 check('B10', 'ndjson is compressed, and damaged json still refused', () => {
   const probe = `
-    import('./dist/compress/json.js').then(j => {
+    import('./packages/core/dist/compress/json.js').then(j => {
       // ONE UNIQUELY IDENTIFIABLE ERROR RECORD. Checking only that the
       // string ERROR survived passes on output that keeps the marker and
       // drops the record it belonged to, or its host -- which is the

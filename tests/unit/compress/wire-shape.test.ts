@@ -9,7 +9,10 @@ import {
 } from '../../../bench/compression/wire-shape.mjs';
 import { v1Frontier } from '../../../src/compress/strategy.js';
 import { anchorStore } from '../../../src/compress/anchor.js';
-import { classify, engineNameFor } from '../../../src/compress/router.js';
+import {
+  classify,
+  engineNameFor,
+} from '../../../packages/core/src/compress/router.js';
 import type { ProviderRequest } from '../../../src/compress/frontier.js';
 
 /**
@@ -39,7 +42,10 @@ const fixture = (): ProviderRequest =>
   wireShapeRequest({
     root: ROOT,
     // This repository's own source, so the code engine meets real code.
-    readFiles: ['src/compress/log.ts', 'src/compress/json.ts'],
+    readFiles: [
+      'packages/core/src/compress/log.ts',
+      'packages/core/src/compress/json.ts',
+    ],
   }) as ProviderRequest;
 
 describe('the fixture still looks like the wire', () => {
@@ -171,11 +177,11 @@ describe('the compressed prefix is reproducible turn over turn', () => {
     // measurement were the client's doing and not ours.
     const anchors = anchorStore();
     const files = [
-      'src/compress/log.ts',
-      'src/compress/json.ts',
-      'src/compress/prose.ts',
-      'src/compress/dedup.ts',
-      'src/compress/code.ts',
+      'packages/core/src/compress/log.ts',
+      'packages/core/src/compress/json.ts',
+      'packages/core/src/compress/prose.ts',
+      'packages/core/src/compress/dedup.ts',
+      'packages/core/src/compress/code.ts',
     ];
     let previousOurs: string[] | null = null;
     let previousTheirs: string[] | null = null;
@@ -227,9 +233,9 @@ describe('compression is not inert on a wire-shaped request', () => {
     const second = wireShapeRequest({
       root: ROOT,
       readFiles: [
-        'src/compress/log.ts',
-        'src/compress/json.ts',
-        'src/compress/prose.ts',
+        'packages/core/src/compress/log.ts',
+        'packages/core/src/compress/json.ts',
+        'packages/core/src/compress/prose.ts',
       ],
     }) as ProviderRequest;
     const before = JSON.stringify(second).length;
@@ -252,9 +258,9 @@ describe('compression is not inert on a wire-shaped request', () => {
     const second = wireShapeRequest({
       root: ROOT,
       readFiles: [
-        'src/compress/log.ts',
-        'src/compress/json.ts',
-        'src/compress/prose.ts',
+        'packages/core/src/compress/log.ts',
+        'packages/core/src/compress/json.ts',
+        'packages/core/src/compress/prose.ts',
       ],
     }) as ProviderRequest;
     const before = JSON.stringify(second).length;

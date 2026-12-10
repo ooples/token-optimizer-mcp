@@ -40,8 +40,8 @@
  * compression figure it would flatter nobody by joining.
  */
 
-import { activeRanker } from './ranking.js';
-import type { EmbeddingCache } from './embedding.js';
+import { activeRanker } from '@ooples/token-optimizer-core/compress/ranking.js';
+import type { EmbeddingCache } from '@ooples/token-optimizer-core/compress/embedding.js';
 import {
   isAfter,
   lastCacheBreakpoint,

@@ -31,10 +31,14 @@
  * absence is a capability answer, not a crash: a baseline that cannot rehydrate
  * is reported as not having that arm, and every other arm still measures.
  */
-const decoder = await import('../../dist/compress/rehydrate.js').then(
-  (module) => module.rehydrateSequence,
-  () => null
-);
+// The decoder moved into packages/core; a baseline built before that keeps it
+// under dist/compress, so both locations are tried.
+const decoder = await import('../../packages/core/dist/compress/rehydrate.js')
+  .catch(() => import('../../dist/compress/rehydrate.js'))
+  .then(
+    (module) => module.rehydrateSequence,
+    () => null
+  );
 
 /** Does this engine ship a decoder at all? */
 export const CAN_REHYDRATE = decoder !== null;
@@ -49,13 +53,13 @@ export const CAN_REHYDRATE = decoder !== null;
 const rehydrateSequence = (...args) => {
   if (!decoder)
     throw new Error(
-      'no decoder in this build: dist/compress/rehydrate.js does not exist, so this engine has no rehydrate arm to measure'
+      'no decoder in this build: packages/core/dist/compress/rehydrate.js does not exist, so this engine has no rehydrate arm to measure'
     );
   return decoder(...args);
 };
-import { expandLongRepeats } from '../../dist/compress/runs.js';
-import { describeImage } from '../../dist/compress/images.js';
-import { PathAddressedError } from '../../dist/compress/annotate.js';
+import { expandLongRepeats } from '../../packages/core/dist/compress/runs.js';
+import { describeImage } from '../../packages/core/dist/compress/images.js';
+import { PathAddressedError } from '../../packages/core/dist/compress/annotate.js';
 
 /**
  * EVERYTHING THE PUBLISHED DECODER CAN PUT BACK, given only the output.
