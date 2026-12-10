@@ -299,7 +299,10 @@ const record = existsSync(FIXTURE)
 // A COUNT IS ONLY A COUNT FOR THE ENVELOPE IT WAS TAKEN WITH. If the measured
 // envelope has moved, every stored count was derived by subtracting a
 // different number and none of them is salvageable.
-if (record.envelope !== measured.envelope) record.counts = {};
+// AND ONLY FOR THE MODEL IT WAS TAKEN ON: a count from another tokenizer is a
+// different number for the same bytes, so a model change starts from empty.
+if (record.envelope !== measured.envelope || record.model !== MODEL)
+  record.counts = {};
 record.model = MODEL;
 record.envelope = measured.envelope;
 record.ladder = measured.ladder;

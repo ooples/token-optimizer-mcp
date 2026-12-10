@@ -69,7 +69,7 @@ export const FIXTURE = join(HERE, 'token-counts.json');
 export const RECORD_COMMAND = 'node bench/compression/record-token-counts.mjs';
 
 /** The model the counts are for. A different model is a different fixture. */
-export const MODEL = 'claude-sonnet-4-5-20250929';
+export const MODEL = 'claude-sonnet-5-5';
 
 export const digest = (text) =>
   createHash('sha256').update(text, 'utf8').digest('hex');
