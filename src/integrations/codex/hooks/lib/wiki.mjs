@@ -735,8 +735,11 @@ export function withBatchedWrites(dir, fn) {
     openBatch = null;
     // The writes inside the batch were told `queued`; this flush is where they
     // persist or are rejected, and a rejection is reported here.
-    if (batch.records.length) appendAll(dir, batch.records);
-    appendSnapshots(dir, batch.snapshots);
+    const written = batch.records.length ? appendAll(dir, batch.records) : persisted();
+    // As unbatched: a snapshot is written only for a node that was. A rejected
+    // flush must stay the store's reported rejection, not be replaced by the
+    // snapshot sidecar's own follow-on failure.
+    if (accepted(written)) appendSnapshots(dir, batch.snapshots);
   }
 }
 
