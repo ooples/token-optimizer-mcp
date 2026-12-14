@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.12.1](https://github.com/ooples/token-optimizer-mcp/compare/v7.12.0...v7.12.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **clients:** take over a record lock only from a holder that is gone ([47fd0b4](https://github.com/ooples/token-optimizer-mcp/commit/47fd0b4de6a425f5207b0564f172ba80ae8b48e0))
+* **clients:** take over a record lock only from a holder that is gone ([821e989](https://github.com/ooples/token-optimizer-mcp/commit/821e9897197d89bd1c4f76fc4fd25ff339448406))
+
+
+### CI/CD
+
+* **deps:** bump the github-actions group across 1 directory with 2 updates ([f69998d](https://github.com/ooples/token-optimizer-mcp/commit/f69998d4da1ad75e37253a6918d68605da24b408))
+* **deps:** bump the github-actions group across 1 directory with 2 updates ([586469e](https://github.com/ooples/token-optimizer-mcp/commit/586469ec4255c9e04a2b6c6f6ec0f28a728350cc))
+
 ## [7.12.0](https://github.com/ooples/token-optimizer-mcp/compare/v7.11.0...v7.12.0) (2026-12-04)
 
 
