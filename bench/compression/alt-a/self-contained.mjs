@@ -41,6 +41,8 @@ import { createRequire } from 'node:module';
 
 import { compressBlock } from '../../../dist/compress/router.js';
 import { imageSize } from '../../../dist/compress/images.js';
+import { stubbedCaptureRefusal } from '../capture-guard.mjs';
+import { degradationRefusal } from '../competitor-health.mjs';
 
 const dir = process.argv[2];
 if (!dir) {
@@ -118,6 +120,22 @@ function queryOf(text) {
 
 const payloads = JSON.parse(readFileSync(join(dir, 'payloads.json'), 'utf8'));
 const theirs = JSON.parse(readFileSync(join(dir, 'theirs.json'), 'utf8'));
+
+// NOT EVERY theirs.json IS A MEASUREMENT. run-theirs.py writes the file before
+// it exits for a degraded engine, and a known-answer capture swaps their arms
+// for arithmetic stubs. Both are refused here, before anything is scored, as
+// head-to-head.mjs refuses them -- otherwise a pass-through after a timeout, or
+// a stub, prints as an ordinary win. Checked by self-contained.check.mjs.
+const stubRefusal = stubbedCaptureRefusal(theirs, dir);
+if (stubRefusal) {
+  console.error(stubRefusal);
+  process.exit(2);
+}
+const degraded = degradationRefusal(theirs.__provenance__ ?? null);
+if (degraded) {
+  console.error(`refusing ${dir}: ${degraded}`);
+  process.exit(2);
+}
 
 const rows = [];
 for (const [name, text] of Object.entries(payloads)) {
