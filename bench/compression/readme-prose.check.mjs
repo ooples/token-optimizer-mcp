@@ -84,6 +84,12 @@ export const DECLARED = [
     from: 'what this row scored under the real currency, before the arm priced the spill path the proxy really writes',
   },
   {
+    figure: '54.7%',
+    anchor: 'hex name -- moved it to',
+    kind: Source.RETRACTED,
+    from: 'what this row scored on claude-sonnet-4-5-20250929, before the counts were re-recorded on claude-sonnet-5-5',
+  },
+  {
     figure: '61.3%',
     anchor: 'version of this table claimed',
     kind: Source.RETRACTED,

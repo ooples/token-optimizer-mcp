@@ -1282,7 +1282,7 @@ export async function runSmartPackageJson(
 export const SMART_PACKAGE_JSON_TOOL_DEFINITION = {
   name: 'smart_package_json',
   description:
-    'Analyze package.json with dependency resolution, version conflict detection, and security scanning. Measured token reduction vs reading the file: -2% to 91% first read, 8-92% repeated (bench/tools, 2 fixtures) -- the loss is on a minimal package.json, the saving on a real one.',
+    'Analyze package.json with dependency resolution, version conflict detection, and security scanning. Measured token reduction vs reading the file: -19% to 92% first read, -7% to 92% repeated (bench/tools, 2 fixtures) -- the loss is on a minimal package.json, the saving on a real one.',
   inputSchema: {
     type: 'object',
     properties: {

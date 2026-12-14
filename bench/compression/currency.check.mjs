@@ -72,7 +72,7 @@ test('the envelope is the one the ladder derives', () => {
 });
 
 test('a recorded string is answered from the recording', () => {
-  assert.equal(tokens(MARKER), 15);
+  assert.equal(tokens(MARKER), 18);
   assert.ok(digest(MARKER) in record.counts);
   // An empty block carries nothing, and the endpoint refuses to price one.
   assert.equal(tokens(''), 0);
