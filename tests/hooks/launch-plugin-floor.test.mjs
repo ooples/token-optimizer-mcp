@@ -30,7 +30,7 @@ let bin;
 let npmLog;
 
 const FAKE_NPM = `
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_NPM_LOG, JSON.stringify(args) + '\\n');
@@ -39,6 +39,12 @@ const prefix = args[args.indexOf('--prefix') + 1];
 const version = spec === 'latest' ? process.env.FAKE_NPM_LATEST : spec;
 const delay = Number(process.env.FAKE_NPM_DELAY_MS || 0);
 if (delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+// A gate holds the install until the test opens it, so a launch that must not wait for the install
+// is checked while the install is still pending, not whenever the scheduler happens to run it.
+const gate = process.env.FAKE_NPM_GATE;
+for (const until = Date.now() + 30000; gate && !existsSync(gate) && Date.now() < until;) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+}
 if (!version || !(process.env.FAKE_NPM_AVAILABLE || '').split(',').includes(version)) {
   process.stderr.write('npm error code ETARGET\\n');
   process.exit(1);
@@ -162,10 +168,12 @@ describe('#393 the plugin version is a floor for what is served', () => {
     seedVersion('6.0.2');
     setCurrent('6.0.2');
     const shim = pluginWith('7.0.1');
-    const env = { FAKE_NPM_AVAILABLE: '7.0.1', TOKEN_OPTIMIZER_PLUGIN_UPGRADE_WAIT_MS: '20000' };
+    const gate = join(root, 'install-gate');
+    const env = { FAKE_NPM_AVAILABLE: '7.0.1', TOKEN_OPTIMIZER_PLUGIN_UPGRADE_WAIT_MS: '20000', FAKE_NPM_GATE: gate };
     const first = run(shim, [], env);
     expect(first.served).toBe('6.0.2');
     expect(first.elapsed).toBeLessThan(10_000);
+    writeFileSync(gate, '');
     expect(await waitFor(() => readCurrent() === '7.0.1')).toBe(true);
     expect(npmCalls().some((args) => args.includes('@ooples/token-optimizer-mcp@7.0.1'))).toBe(true);
     expect(run(shim, [], env).served).toBe('7.0.1');
@@ -207,8 +215,10 @@ describe('#393 the plugin version is a floor for what is served', () => {
     expect(npmCalls()).toHaveLength(callsAfterFirst);
 
     // Once the backoff has passed, the next launch tries again and succeeds.
-    const retry = { TOKEN_OPTIMIZER_PLUGIN_RETRY_MS: '0', FAKE_NPM_AVAILABLE: '7.0.1' };
+    const retryGate = join(root, 'retry-gate');
+    const retry = { TOKEN_OPTIMIZER_PLUGIN_RETRY_MS: '0', FAKE_NPM_AVAILABLE: '7.0.1', FAKE_NPM_GATE: retryGate };
     expect(run(shim, [], retry).served).toBe('6.0.2');
+    writeFileSync(retryGate, '');
     expect(await waitFor(() => readCurrent() === '7.0.1')).toBe(true);
     expect(run(shim, [], retry).served).toBe('7.0.1');
   }, SPAWN_AND_WAIT_MS);
