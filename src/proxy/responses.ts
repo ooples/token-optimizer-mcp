@@ -14,9 +14,12 @@ import {
   replaceJsonText,
 } from './response-dedup.js';
 import { tokenBenefit } from './token-gate.js';
-import { classify } from '../compress/router.js';
-import type { Tuning } from '../compress/options.js';
-import type { SpillSink, Stamp } from '../compress/types.js';
+import { classify } from '@ooples/token-optimizer-core/compress/router.js';
+import type { Tuning } from '@ooples/token-optimizer-core/compress/options.js';
+import type {
+  SpillSink,
+  Stamp,
+} from '@ooples/token-optimizer-core/compress/types.js';
 import type { CompressionFacts } from './accounting.js';
 
 function object(value: unknown): value is Record<string, unknown> {

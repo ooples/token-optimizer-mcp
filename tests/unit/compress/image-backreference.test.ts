@@ -3,7 +3,7 @@ import {
   dedupImages,
   describeImage,
   MIN_DEDUP_IMAGE_CHARS,
-} from '../../../src/compress/images.js';
+} from '../../../packages/core/src/compress/images.js';
 
 /**
  * AN IMAGE BACK-REFERENCE MUST RESOLVE TO THE IMAGE IT REPLACED.

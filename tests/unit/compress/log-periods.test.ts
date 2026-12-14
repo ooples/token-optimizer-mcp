@@ -1,10 +1,10 @@
 import { describe, expect, it } from '@jest/globals';
-import { compressLogPeriods } from '../../../src/compress/log-periods.js';
+import { compressLogPeriods } from '../../../packages/core/src/compress/log-periods.js';
 // Independent reconstruction uses only the emitted text, never original input.
 // The shared decoder rather than a local copy: it knows this marker already, and
 // unlike a private expander it REFUSES an unrecognised one instead of passing it
 // through as a line of text.
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 const protectedLine = (line: string) => /ERROR|AssertionError/.test(line);
 

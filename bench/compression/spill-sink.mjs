@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import {
   canonicalSpillPath,
   spillName,
-} from '../../dist/compress/spill-path.js';
+} from '../../packages/core/dist/compress/spill-path.js';
 
 const SALT = createHash('sha256')
   .update('token-optimizer-bench-spill')

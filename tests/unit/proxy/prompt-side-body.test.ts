@@ -17,7 +17,7 @@
 import { describe, it, expect } from '@jest/globals';
 import { promptSideBody } from '../../../src/proxy/server.js';
 import { deferTools } from '../../../src/compress/tools.js';
-import type { ProviderRequest } from '../../../src/compress/types.js';
+import type { ProviderRequest } from '../../../packages/core/src/compress/types.js';
 
 /** A request with enough tools that deferral has something to defer. */
 function requestWithTools(count: number): Record<string, unknown> {

@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { heldoutFixture } from './heldout-cases.mjs';
-import { compressSearchResults } from '../../dist/compress/search.js';
+import { compressSearchResults } from '../../packages/core/dist/compress/search.js';
 
 const evidence = resolve(process.argv[2]);
 const read = async (name) =>
@@ -110,7 +110,7 @@ const result = {
   allocationCleanup: {
     byteIdenticalCapturedOutputs: byteIdentical,
     currentSearchSha256: createHash('sha256')
-      .update(await readFile('dist/compress/search.js'))
+      .update(await readFile('packages/core/dist/compress/search.js'))
       .digest('hex'),
   },
   limitations: [

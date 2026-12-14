@@ -1,10 +1,10 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
 import {
   compressJsonArray,
   compressJsonObjectMap,
-} from '../../../src/compress/json-fragments.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+} from '../../../packages/core/src/compress/json-fragments.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 
 /**
  * AN ENCODER THAT SILENTLY RETURNS ITS INPUT IS THE DEFECT THIS FILE EXISTS FOR.

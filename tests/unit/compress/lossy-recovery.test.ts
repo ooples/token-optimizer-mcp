@@ -1,14 +1,14 @@
 import { decodeSpill, reassemble } from './spill-reassembly.js';
 import { variedRows, variedRowsSource } from './varied-rows.js';
 import { describe, it, expect } from '@jest/globals';
-import { compressCode } from '../../../src/compress/code.js';
-import { compressProse } from '../../../src/compress/prose.js';
-import { compressJson } from '../../../src/compress/json.js';
-import { foldRepeatedSegments } from '../../../src/compress/segments.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
-import { expandLog } from '../../../src/compress/expand-log.js';
-import { PathAddressedError } from '../../../src/compress/annotate.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { compressCode } from '../../../packages/core/src/compress/code.js';
+import { compressProse } from '../../../packages/core/src/compress/prose.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
+import { foldRepeatedSegments } from '../../../packages/core/src/compress/segments.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
+import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
+import { PathAddressedError } from '../../../packages/core/src/compress/annotate.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * THE LOSSY PATH, held to the promise its marker makes.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { compressResponses } from '../../dist/proxy/responses.js';
-import { compressJsonFragments } from '../../dist/compress/json-fragments.js';
+import { compressJsonFragments } from '../../packages/core/dist/compress/json-fragments.js';
 
 const study = resolve(process.argv[2]);
 const destination = resolve(process.argv[3]);

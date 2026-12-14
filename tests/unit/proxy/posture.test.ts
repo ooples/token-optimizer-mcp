@@ -33,7 +33,7 @@ import {
   postureNotice,
   postureVariables,
 } from '../../../src/proxy/posture.js';
-import { presetFromEnv } from '../../../src/compress/options.js';
+import { presetFromEnv } from '../../../packages/core/src/compress/options.js';
 import {
   keepToolsFromEnv,
   smallToolCharsFromEnv,

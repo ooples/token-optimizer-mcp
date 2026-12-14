@@ -1,17 +1,17 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressLog } from '../../../src/compress/log.js';
-import { expandLog } from '../../../src/compress/expand-log.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
-import { compressProse } from '../../../src/compress/prose.js';
-import { compressSearchResults } from '../../../src/compress/search.js';
-import { compressCode } from '../../../src/compress/code.js';
+import { compressLog } from '../../../packages/core/src/compress/log.js';
+import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
+import { compressProse } from '../../../packages/core/src/compress/prose.js';
+import { compressSearchResults } from '../../../packages/core/src/compress/search.js';
+import { compressCode } from '../../../packages/core/src/compress/code.js';
 import { parse } from '@babel/parser';
-import { runBatch } from '../../../src/compress/onnx.js';
+import { runBatch } from '../../../packages/core/src/compress/onnx.js';
 import type {
   OnnxRuntime,
   OnnxSession,
   OnnxTensorLike,
-} from '../../../src/compress/onnx.js';
+} from '../../../packages/core/src/compress/onnx.js';
 
 /**
  * Defects found in review of the compression PR, each pinned by the case that

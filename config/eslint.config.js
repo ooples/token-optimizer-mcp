@@ -30,7 +30,8 @@ export default [
     ],
   },
   {
-    files: ['src/**/*.ts'],
+    // The core package is held to the same rules as the product source.
+    files: ['src/**/*.ts', 'packages/core/src/**/*.ts'],
     // Co-located test files are handled by the test block at the bottom of this
     // file. Excluded HERE rather than overridden there, because flat config
     // MERGES languageOptions and rules across every matching block: a later
@@ -42,7 +43,7 @@ export default [
       parserOptions: {
         ecmaVersion: 2022,
         sourceType: 'module',
-        project: './src/tsconfig.json',
+        project: ['./src/tsconfig.json', './packages/core/tsconfig.json'],
       },
       globals: {
         console: 'readonly',

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { compressJsonFragments } from '../../dist/compress/json-fragments.js';
+import { compressJsonFragments } from '../../packages/core/dist/compress/json-fragments.js';
 const raw = resolve(process.argv[2]),
   evidence = resolve(process.argv[3]);
 const read = async (path) => JSON.parse(await readFile(path, 'utf8'));
@@ -14,7 +14,7 @@ const costs = await read(join(raw, 'cost-scenario.json'));
 const replay = await read(join(evidence, 'outer-replay/replay.json'));
 assert.equal(
   createHash('sha256')
-    .update(await readFile('dist/compress/json-fragments.js'))
+    .update(await readFile('packages/core/dist/compress/json-fragments.js'))
     .digest('hex'),
   replay.compiledSha256
 );

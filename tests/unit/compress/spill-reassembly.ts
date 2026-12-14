@@ -1,5 +1,5 @@
-import { rehydrate } from '../../../src/compress/rehydrate.js';
-import type { Stamp } from '../../../src/compress/types.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
+import type { Stamp } from '../../../packages/core/src/compress/types.js';
 
 /**
  * Rebuild an elided JSON array from the two halves it was split into.

@@ -73,15 +73,15 @@ export const OUTPUT_EVIDENCE = {
 export type OutputEvidence =
   (typeof OUTPUT_EVIDENCE)[keyof typeof OUTPUT_EVIDENCE];
 
-/** Which side of the comparison a request is on. */
-export const OUTPUT_ARM = {
-  /** The request we compressed. */
-  Treatment: 'treatment',
-  /** The request we deliberately left alone, so it can be compared against. */
-  Control: 'control',
-} as const;
-
-export type OutputArm = (typeof OUTPUT_ARM)[keyof typeof OUTPUT_ARM];
+/** Which side of the comparison a request is on (defined beside the accounting record). */
+export {
+  OUTPUT_ARM,
+  type OutputArm,
+} from '@ooples/token-optimizer-core/accounting/accounting.js';
+import {
+  OUTPUT_ARM,
+  type OutputArm,
+} from '@ooples/token-optimizer-core/accounting/accounting.js';
 
 /**
  * Count, sum and sum of squares: everything a mean and a variance need.

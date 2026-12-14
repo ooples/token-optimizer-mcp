@@ -113,8 +113,8 @@ import {
   KNOWN_ANSWER_OURS,
   stubbedScorerRefusal,
 } from './ours-engine.mjs';
-import { resolveTuning } from '../../dist/compress/options.js';
-import { imageSize } from '../../dist/compress/images.js';
+import { resolveTuning } from '../../packages/core/dist/compress/options.js';
+import { imageSize } from '../../packages/core/dist/compress/images.js';
 import {
   DEFAULTS,
   breakEven,

@@ -1,9 +1,9 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 import { jsonLexemes } from '../../support/json-lexemes.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
-import { PathAddressedError } from '../../../src/compress/annotate.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
+import { PathAddressedError } from '../../../packages/core/src/compress/annotate.js';
 
 /**
  * THE JSON ENGINE HAS THE LARGEST MEASURED REDUCTION AND, UNTIL NOW, NO GATE.

@@ -13,7 +13,7 @@ import {
   taskIn,
   questionIn,
 } from '../../../src/compress/strategy.js';
-import { classify, compressBlock } from '../../../src/compress/router.js';
+import { classify, compressBlock } from '../../../packages/core/src/compress/router.js';
 import { anchorStore } from '../../../src/compress/anchor.js';
 
 /**

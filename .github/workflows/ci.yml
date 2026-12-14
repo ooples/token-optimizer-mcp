@@ -384,6 +384,11 @@ jobs:
           name: dist-${{ github.sha }}
           path: dist/
 
+      # The downloaded dist/ imports @ooples/token-optimizer-core, which npm ci
+      # links to packages/core; its build output is not in the artifact.
+      - name: Build core package
+        run: npm run build -w @ooples/token-optimizer-core
+
       # THIS GATE COULD NOT FAIL, AND IT RAN THE SUITE TWICE.
       #
       # The step was:
