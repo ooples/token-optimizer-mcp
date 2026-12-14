@@ -506,15 +506,23 @@ function byPositionPattern(stamp: Stamp): RegExp {
  * range is refused: the encoder never writes one, and reading it would mean
  * guessing. A position stated twice is refused by the caller.
  */
-function positionsOf(list: string): number[] {
+function positionsOf(list: string, maxRows: number): number[] {
   const out: number[] = [];
   for (const part of list.split(',')) {
     const m = /^(\d+)(?:-(\d+))?$/.exec(part);
     if (!m) throw new Error(`unreadable position ${JSON.stringify(part)}`);
     const from = Number(m[1]),
       to = m[2] === undefined ? from : Number(m[2]);
+    // Past 2^53, `p + 1 === p` and the loop below never ends.
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to))
+      throw new Error(`position out of range at ${part}`);
     if (to <= from && m[2] !== undefined)
       throw new Error(`position range out of order at ${part}`);
+    // EACH POSITION TAKES ONE ROW OF THE BODY. A range is checked against the
+    // rows that could follow it BEFORE it is expanded, so a forged
+    // `0-1000000000` over one row is refused instead of allocated.
+    if (out.length + (to - from + 1) > maxRows)
+      throw new Error(`more positions than rows at ${part}`);
     for (let p = from; p <= to; p += 1) out.push(p);
   }
   return out;
@@ -531,7 +539,9 @@ export function expandJsonRecordsByPosition(
     while (rest.length) {
       const rows = BY_POSITION_ROWS.exec(rest);
       if (rows) {
-        const at = positionsOf(rows[1]);
+        // Every row ends in a newline, so the characters left bound the rows
+        // left -- a bound from the input itself, not an arbitrary size limit.
+        const at = positionsOf(rows[1], rest.length - rows[0].length);
         const rules = new Map<
           number,
           { first: number; step: number; byPosition: boolean }

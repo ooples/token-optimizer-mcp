@@ -166,17 +166,61 @@ describe('by-position runs, ranges and bare string columns', () => {
     ).toThrow();
   });
 
-  it('refuses a damaged position rule rather than returning wrong ids', () => {
+  it('refuses a malformed position rule rather than reading it', () => {
+    // A changed but VALID constant is a different rule, not a malformed one;
+    // the exact round-trip tests above are what pin the arithmetic.
     const { text } = mixedLog(240);
     const out = compressJsonArray(text);
-    const damaged = out.text.replace(/(\d+)=500\+1p/, '$1=501+1p');
+    const damaged = out.text.replace(/(\d+)=500\+1p/, '$1=500+p');
     expect(damaged).not.toBe(out.text);
-    let decoded: string | null = null;
-    try {
-      decoded = expandJsonRecordsByPosition(damaged, out.stamp ?? null);
-    } catch {
-      decoded = null;
-    }
-    expect(decoded).not.toBe(text);
+    expect(() =>
+      expandJsonRecordsByPosition(damaged, out.stamp ?? null)
+    ).toThrow(/unreadable/);
+  });
+
+  // Both of these exhausted the heap before they were refused: the first never
+  // advanced past 2^53, the second allocated a billion positions before the
+  // short body was noticed. Each must now be refused before it allocates.
+  it('refuses a position past the safe-integer range', () => {
+    const { text } = mixedLog(240);
+    const out = compressJsonArray(text);
+    const damaged = out.text.replace(
+      /^(\[rows at )[^;\]]+/m,
+      '$19007199254740992'
+    );
+    expect(damaged).not.toBe(out.text);
+    expect(() =>
+      expandJsonRecordsByPosition(damaged, out.stamp ?? null)
+    ).toThrow(/position/);
+  });
+
+  it('refuses a range wider than the rows that follow it', () => {
+    const { text } = mixedLog(240);
+    const out = compressJsonArray(text);
+    const damaged = out.text.replace(/^(\[rows at )[^;\]]+/m, '$10-1000000000');
+    expect(damaged).not.toBe(out.text);
+    expect(() =>
+      expandJsonRecordsByPosition(damaged, out.stamp ?? null)
+    ).toThrow(/more positions than rows/);
+  });
+
+  it('keeps a numeric string column literal when its run is not exact in doubles', () => {
+    // Adjacent differences are equal, but first + step * 3 rounds: the decoder
+    // would write 6000000000000004 for 6000000000000003.
+    const ids = [
+      '-9000000000000000',
+      '-3999999999999999',
+      '1000000000000002',
+      '6000000000000003',
+    ];
+    const padding = 'p'.repeat(1000);
+    const text = JSON.stringify([
+      ...ids.map((id) => ({ id, padding })),
+      { tail: true },
+    ]);
+    const out = compressJsonArray(text, undefined, 4);
+    expect(out.text).not.toMatch(/5000000000000001/);
+    if (out.text !== text)
+      expect(rehydrate(out.text, out.stamp ?? null)).toBe(text);
   });
 });

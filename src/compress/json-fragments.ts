@@ -666,9 +666,15 @@ function templateOf(group: RecordParts[], positions?: number[]): Templated {
       nums.push(n);
     }
     const step = nums[1] - nums[0];
-    let byIndex = step !== 0;
-    for (let i = 2; byIndex && i < nums.length; i += 1)
-      if (nums[i] - nums[i - 1] !== step) byIndex = false;
+    // EQUAL ADJACENT DIFFERENCES ARE NOT AN EXACT RULE IN DOUBLES. The decoder
+    // writes `first + step * i`, and past 2^53 that product rounds: four ids
+    // spaced 5000000000000001 apart decoded their fourth as ...004 for ...003.
+    // So every cell is regenerated the way the decoder will, as the position
+    // branch below already does, and a run that does not survive is no run.
+    let byIndex = step !== 0 && Number.isSafeInteger(step);
+    for (let i = 1; byIndex && i < nums.length; i += 1)
+      if (!Number.isSafeInteger(step * i) || nums[0] + step * i !== nums[i])
+        byIndex = false;
     // A zero step is a constant column, which the template already hoists.
     if (byIndex) return { first: nums[0], step };
     // A CLASS SCATTERED THROUGH A RUN STILL CARRIES ITS POSITION. An `id`
