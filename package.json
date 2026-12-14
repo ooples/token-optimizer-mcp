@@ -77,7 +77,7 @@
     "build": "npm run build -w @ooples/token-optimizer-core && tsc -p src && npm run copy:assets",
     "copy:assets": "node src/scripts/copy-assets.mjs",
     "start": "node dist/server/index.js",
-    "dev": "npm run build -w @ooples/token-optimizer-core && tsc -p src --watch",
+    "dev": "tsc -b packages/core/tsconfig.json src/tsconfig.json --watch",
     "mutation:run": "stryker run config/stryker.config.json",
     "clean": "rm -rf dist packages/core/dist",
     "prepublishOnly": "npm run clean && npm run build",

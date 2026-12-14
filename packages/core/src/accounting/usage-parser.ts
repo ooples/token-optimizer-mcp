@@ -12,6 +12,10 @@ export class UsageParser {
   private prefix = '';
   private dataLine = false;
   private skipLine = false;
+  /** The current SSE line has a character: a line ending without one ends the event. */
+  private lineStarted = false;
+  /** The last character was a CR, so an LF straight after it ends no further line. */
+  private afterCR = false;
   private frames: Frame[] = [];
   private quoted = false;
   private escaped = false;
@@ -30,18 +34,46 @@ export class UsageParser {
         if (/\s/.test(char)) continue;
         this.mode = char === '{' || char === '[' ? 'json' : 'sse';
       }
-      if (this.mode === 'json') this.json(char);
-      else if (char === '\n') {
-        if (this.dataLine) this.json('\n');
-        this.prefix = '';
-        this.dataLine = this.skipLine = false;
-      } else if (this.dataLine) this.json(char);
+      if (this.mode === 'json') {
+        this.json(char);
+        continue;
+      }
+      // SSE ends a line with CR, LF or CRLF; a CRLF split across writes is one.
+      if (char === '\n' && this.afterCR) {
+        this.afterCR = false;
+        continue;
+      }
+      this.afterCR = char === '\r';
+      if (char === '\n' || char === '\r') {
+        this.endLine();
+        continue;
+      }
+      this.lineStarted = true;
+      if (this.dataLine) this.json(char);
       else if (!this.skipLine) {
         this.prefix += char;
         if (this.prefix === 'data:') this.dataLine = true;
         else if (!'data:'.startsWith(this.prefix)) this.skipLine = true;
       }
     }
+  }
+
+  private endLine(): void {
+    if (this.dataLine) this.json('\n');
+    // A blank line ends the event. Whatever its data left open or rejected --
+    // a malformed or too-deep payload -- is discarded with it, so the next
+    // event's usage is still read.
+    else if (!this.lineStarted) this.resetJson();
+    this.prefix = '';
+    this.dataLine = this.skipLine = this.lineStarted = false;
+  }
+
+  private resetJson(): void {
+    this.frames = [];
+    this.quoted = this.escaped = this.keyString = false;
+    this.keyText = '';
+    this.capture = undefined;
+    this.invalid = false;
   }
 
   private json(char: string): void {

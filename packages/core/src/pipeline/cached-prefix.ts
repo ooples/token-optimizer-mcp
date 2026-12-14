@@ -133,7 +133,10 @@ export function scanRequest(text: string): PrefixScan | null {
     const messages: Array<{ start: number; end: number }> = [];
     while (i < text.length) {
       while (i < text.length && /\s/.test(text[i])) i += 1;
-      if (text[i] === ']') return { keysBefore, messages, arrayEnd: i };
+      if (text[i] === ']')
+        return closesObject(text, i + 1)
+          ? { keysBefore, messages, arrayEnd: i }
+          : null;
       const start = i;
       const end = skipValue(text, i);
       if (end < 0) return null;
@@ -144,12 +147,48 @@ export function scanRequest(text: string): PrefixScan | null {
         i += 1;
         continue;
       }
-      if (text[i] === ']') return { keysBefore, messages, arrayEnd: i };
+      if (text[i] === ']')
+        return closesObject(text, i + 1)
+          ? { keysBefore, messages, arrayEnd: i }
+          : null;
       return null;
     }
     return null;
   }
   return null;
+}
+
+/**
+ * Do the members after `messages` close the top-level object, with nothing but
+ * whitespace after it? A scan that stopped at `]` would call `{"messages":[1]`
+ * a request.
+ */
+function closesObject(text: string, from: number): boolean {
+  let i = from;
+  const space = (): void => {
+    while (i < text.length && /\s/.test(text[i])) i += 1;
+  };
+  space();
+  while (text[i] === ',') {
+    i += 1;
+    space();
+    if (text[i] !== '"') return false;
+    const keyEnd = skipString(text, i);
+    if (keyEnd < 0) return false;
+    i = keyEnd;
+    space();
+    if (text[i] !== ':') return false;
+    i += 1;
+    space();
+    const end = skipValue(text, i);
+    if (end < 0 || end === i) return false;
+    i = end;
+    space();
+  }
+  if (text[i] !== '}') return false;
+  i += 1;
+  space();
+  return i === text.length;
 }
 
 /** Structural deep equality, order-sensitive for arrays and keys alike. */
@@ -227,10 +266,14 @@ export function serialiseKeepingPrefix(
   const head = original.slice(0, scan.messages[keep - 1].end);
   const tail = newMsgs.slice(keep);
   const seen = new Set(scan.keysBefore.map((k) => k.key));
-  const rest = Object.keys(next)
-    .filter((k) => k !== 'messages' && !seen.has(k))
-    .map((k) => `,${JSON.stringify(k)}:${JSON.stringify(next[k])}`)
-    .join('');
-  const tailText = tail.map((m) => JSON.stringify(m)).join(',');
+  // Serialised as JSON.stringify serialises the whole request: a key whose
+  // value is `undefined` is left out, and an `undefined` or missing element
+  // becomes `null`. Piece by piece, either would have spliced in invalid JSON.
+  const restObject: Record<string, unknown> = {};
+  for (const k of Object.keys(next))
+    if (k !== 'messages' && !seen.has(k)) restObject[k] = next[k];
+  const restText = JSON.stringify(restObject).slice(1, -1);
+  const rest = restText ? `,${restText}` : '';
+  const tailText = JSON.stringify(tail).slice(1, -1);
   return `${head}${tail.length ? `,${tailText}` : ''}]${rest}}`;
 }

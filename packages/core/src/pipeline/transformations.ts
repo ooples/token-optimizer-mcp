@@ -96,14 +96,17 @@ export function createTransformationLog(
     record: (entry: AccountingRecord): AttachTokens => {
       if (held === size) evicted++;
       const slot = head;
-      buffer[slot] = entry;
+      // A copy per insertion, so the handle is bound to THIS record even when
+      // a host passes the same entry object twice.
+      const stored: AccountingRecord = { ...entry };
+      buffer[slot] = stored;
       head = (head + 1) % size;
       if (held < size) held++;
       // IDENTITY, NOT INDEX. The slot is reused every `size` requests, so the
       // reference check is what stops a late count from being written onto a
       // completely different request that has since taken the same position.
       return (tokens: TokenAccountingFacts): void => {
-        if (buffer[slot] === entry) buffer[slot] = { ...entry, tokens };
+        if (buffer[slot] === stored) buffer[slot] = { ...stored, tokens };
       };
     },
     recent: (limit = size): readonly AccountingRecord[] => {

@@ -127,6 +127,20 @@ interface Entry {
 }
 
 /**
+ * The longest delay one Node timer can hold. A longer one is replaced with 1 ms
+ * (with a warning), which would spend the whole ping budget at once on a TTL a
+ * host is free to pick; such a wait is split into timers no longer than this.
+ */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** A usage count as reported, or 0 unless it is a nonnegative finite integer. */
+function count(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : 0;
+}
+
+/**
  * The longest cache lifetime any marker in the request asks for (default 5 minutes).
  *
  * The same match as `/"cache_control":\{[^}]*"ttl":"1h"/` -- a `"ttl":"1h"`
@@ -239,11 +253,21 @@ export class KeepWarm {
       maxPings?: number;
       marginMs?: number;
       minPrefixBytes?: number;
-      onPing?: (outcome: PingOutcome) => void;
+      onPing?: (outcome: PingOutcome) => void | Promise<void>;
       sender?: KeepWarmSender;
       now?: () => number;
     } = {}
-  ) {}
+  ) {
+    const max = opts.maxPings;
+    if (max !== undefined && !(Number.isSafeInteger(max) && max >= 0))
+      throw new RangeError(
+        `KeepWarm maxPings must be a nonnegative integer, got ${String(max)}`
+      );
+  }
+
+  private get maxPings(): number {
+    return this.opts.maxPings ?? DEFAULT_MAX_PINGS;
+  }
 
   /** A real turn of `key` was just answered; (re)arm its ping. */
   seen(key: string | null, target: WarmTarget): void {
@@ -254,7 +278,7 @@ export class KeepWarm {
     if (
       this.opts.sender === undefined ||
       target.body.length < (this.opts.minPrefixBytes ?? MIN_PREFIX_BYTES) ||
-      (this.opts.maxPings ?? DEFAULT_MAX_PINGS) === 0
+      this.maxPings === 0
     ) {
       this.entries.delete(key);
       return;
@@ -270,9 +294,32 @@ export class KeepWarm {
   }
 
   private arm(key: string, entry: Entry): void {
-    const delay = pingDelay(entry.target.ttlMs, this.opts.marginMs);
-    entry.timer = setTimeout(() => void this.fire(key, entry), delay);
-    entry.timer.unref?.();
+    // The wall clock, not `opts.now`: this measures a timer's own wait.
+    const now = Date.now;
+    const due = now() + pingDelay(entry.target.ttlMs, this.opts.marginMs);
+    const wait = (): void => {
+      const left = due - now();
+      entry.timer = setTimeout(
+        () => {
+          if (this.entries.get(key) !== entry) return;
+          if (due - now() > 0) wait();
+          else void this.fire(key, entry);
+        },
+        Math.max(0, Math.min(left, MAX_TIMER_MS))
+      );
+      entry.timer.unref?.();
+    };
+    wait();
+  }
+
+  /** Reports a ping to the host; whatever the observer does, the scheduler carries on. */
+  private report(outcome: PingOutcome): void {
+    try {
+      const result = this.opts.onPing?.(outcome);
+      if (result instanceof Promise) result.catch(() => undefined);
+    } catch {
+      // An observer that fails records nothing; it never stops the schedule.
+    }
   }
 
   private async fire(key: string, entry: Entry): Promise<void> {
@@ -285,17 +332,20 @@ export class KeepWarm {
       const sender = this.opts.sender;
       if (sender === undefined) return void this.entries.delete(key);
       const { status, json } = await sender(entry.target, body);
-      const u = ((json as { usage?: Record<string, number> } | null)?.usage ??
-        {}) as Record<string, number>;
+      const raw = (json as { usage?: unknown } | null)?.usage;
+      const u = (raw !== null && typeof raw === 'object' ? raw : {}) as Record<
+        string,
+        unknown
+      >;
       outcome = {
         key,
         ok: status === 200,
         status,
         ping: entry.pings,
-        cacheRead: u.cache_read_input_tokens ?? 0,
-        cacheWrite: u.cache_creation_input_tokens ?? 0,
-        input: u.input_tokens ?? 0,
-        output: u.output_tokens ?? 0,
+        cacheRead: count(u.cache_read_input_tokens),
+        cacheWrite: count(u.cache_creation_input_tokens),
+        input: count(u.input_tokens),
+        output: count(u.output_tokens),
       };
     } catch {
       outcome = {
@@ -309,17 +359,15 @@ export class KeepWarm {
         output: 0,
       };
     }
-    this.opts.onPing?.(outcome);
-    // A ping that read the prefix back renewed the entry's lifetime.
-    if (outcome.ok && outcome.cacheRead > 0)
-      this.touch(key, entry.target.ttlMs);
+    this.report(outcome);
+    // A completion for an entry a newer turn replaced, or `stop` removed, is
+    // reported but changes no scheduler state: the newer entry owns the lifetime.
     if (this.entries.get(key) !== entry) return;
+    const readBack = outcome.ok && outcome.cacheRead > 0;
+    // A ping that read the prefix back renewed the entry's lifetime.
+    if (readBack) this.touch(key, entry.target.ttlMs);
     // A failed ping, or one that read nothing back, means the entry is gone: stop paying.
-    if (
-      !outcome.ok ||
-      outcome.cacheRead === 0 ||
-      entry.pings >= (this.opts.maxPings ?? DEFAULT_MAX_PINGS)
-    ) {
+    if (!readBack || entry.pings >= this.maxPings) {
       this.entries.delete(key);
       return;
     }

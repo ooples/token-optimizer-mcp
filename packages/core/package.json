@@ -22,7 +22,6 @@
     "README.md",
     "LICENSE"
   ],
-  "sideEffects": false,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ooples/token-optimizer-mcp.git",

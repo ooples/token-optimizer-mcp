@@ -397,6 +397,8 @@ export function tapUsage(
   const utf8 = new StringDecoder('utf8');
   let settled = false;
   let settling = false;
+  // A decoder that has already failed never emits 'end', and errors no more.
+  let decoderFailed = false;
 
   // DECODED BEFORE IT IS SCANNED, or the scan reads compressed bytes as text
   // and finds nothing. The first live run recorded 23 requests with correct
@@ -440,8 +442,12 @@ export function tapUsage(
       }
     });
     // A truncated or mislabelled body must cost nothing: the response has
-    // already been delivered by the time this fails.
-    decoder.on('error', () => undefined);
+    // already been delivered by the time this fails. Remembered, because once
+    // it has failed it will neither end nor error again, so a settle that comes
+    // after must complete the record itself.
+    decoder.on('error', () => {
+      decoderFailed = true;
+    });
   }
 
   stream.on('data', (chunk: Buffer | string) => {
@@ -464,7 +470,7 @@ export function tapUsage(
   const settle = (): void => {
     if (settling) return;
     settling = true;
-    if (!decoder) {
+    if (!decoder || decoderFailed) {
       finish();
       return;
     }

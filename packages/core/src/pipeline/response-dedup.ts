@@ -12,6 +12,8 @@ export class ResponseDedup {
     if (prior)
       return `[Repeated observation: identical content to ${prior.at}.]`;
     const bytes = 2 * (text.length + at.length);
+    // One that could never fit is not retained, and evicts nothing trying.
+    if (bytes > 4 * 1024 * 1024) return text;
     while (this.seen.size >= 256 || this.bytes + bytes > 4 * 1024 * 1024) {
       const first = this.seen.keys().next().value!;
       this.bytes -= this.seen.get(first)!.bytes;
@@ -59,13 +61,7 @@ export function replaceJsonText(
   const envelope = key === 'output' ? shellEnvelopes.get(text) : undefined;
   let position = envelope?.field;
   if (position === undefined) {
-    const field = new RegExp(`"${key}"\\s*:\\s*("(?:\\\\.|[^"\\\\])*")`, 'g');
-    const match = field.exec(text);
-    position = null;
-    if (match && !field.exec(text)) {
-      const start = match.index + match[0].length - match[1].length;
-      position = { start, end: start + match[1].length };
-    }
+    position = locateField(text, key);
     if (envelope) envelope.field = position;
   }
   if (!position) return text;
@@ -74,6 +70,71 @@ export function replaceJsonText(
     JSON.stringify(value) +
     text.slice(position.end)
   );
+}
+
+/** Index just past the JSON string starting at `at`, or -1. */
+function stringEnd(text: string, at: number): number {
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === '\\') i += 1;
+    else if (text[i] === '"') return i + 1;
+  }
+  return -1;
+}
+
+/**
+ * Where the top-level string value of `key` is spelled, matching keys by their
+ * DECODED name (`"\u006futput"` is `output`) at every depth. Null unless
+ * exactly one key in the document decodes to `key` and it is a top-level
+ * string: a duplicate or nested namesake is ambiguous, so it is not patched.
+ */
+function locateField(
+  text: string,
+  key: string
+): { start: number; end: number } | null {
+  const objects: boolean[] = [];
+  let wantsKey = false;
+  let matches = 0;
+  let found: { start: number; end: number } | null = null;
+  for (let i = 0; i < text.length;) {
+    const ch = text[i];
+    if (ch === '"') {
+      const end = stringEnd(text, i);
+      if (end < 0) return null;
+      if (wantsKey && objects[objects.length - 1]) {
+        wantsKey = false;
+        let name: unknown;
+        try {
+          name = JSON.parse(text.slice(i, end));
+        } catch {
+          return null;
+        }
+        if (name === key) {
+          matches += 1;
+          let at = end;
+          while (/\s/.test(text[at] ?? '')) at += 1;
+          if (text[at] !== ':') return null;
+          at += 1;
+          while (/\s/.test(text[at] ?? '')) at += 1;
+          if (objects.length === 1 && text[at] === '"') {
+            const valueEnd = stringEnd(text, at);
+            if (valueEnd < 0) return null;
+            found = { start: at, end: valueEnd };
+          }
+        }
+      }
+      i = end;
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      objects.push(ch === '{');
+      wantsKey = ch === '{';
+    } else if (ch === '}' || ch === ']') {
+      objects.pop();
+      wantsKey = false;
+    } else if (ch === ',') wantsKey = objects[objects.length - 1] === true;
+    i += 1;
+  }
+  return matches === 1 ? found : null;
 }
 
 /** The actual functions.exec wire payload wraps shell output in JSON with a
