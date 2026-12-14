@@ -58,6 +58,7 @@ import { hasOutstandingContradiction } from './curate.mjs';
 import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports, languageOf } from './symbols.mjs';
 import { canonicalPath, resolvableCandidates, isFsSafePath } from './paths.mjs';
 import { safeRecord } from './safe-text.mjs';
+import { accepted } from './store-write.mjs';
 
 /** Reads a path in whichever spelling resolves, or throws if none do. */
 function readAnySpelling(path) {
@@ -128,7 +129,24 @@ export function indexFile(dir, rawPath, text, options = {}) {
   // scanning: a 300-function Python file took 11-48 s in the PreToolUse hook,
   // past the hook's own timeout. Batched it is a handful of writes. Order is
   // preserved, and a scope already open (seeding) is joined, not nested.
-  return withBatchedWrites(dir, () => indexFileUnbatched(dir, rawPath, text, options));
+  //
+  // Inside the batch every write is only queued, so the symbols this pass marks
+  // indexed are provisional until the flush. A rejected flush un-marks them and
+  // returns no file id, as an unbatched rejected write would: otherwise a
+  // rejected refresh reads as indexed and anchors to the old hash in the graph.
+  const pass = new Map();
+  let flushRejected = false;
+  const fileNode = withBatchedWrites(
+    dir,
+    () => indexFileUnbatched(dir, rawPath, text, { ...options, indexedSymbols: pass }),
+    (written) => {
+      if (accepted(written)) return;
+      flushRejected = true;
+      for (const name of pass.keys()) options.indexedSymbols?.set(name, false);
+    }
+  );
+  for (const [name, ok] of pass) options.indexedSymbols?.set(name, ok && !flushRejected);
+  return flushRejected ? null : fileNode;
 }
 
 function indexFileUnbatched(dir, rawPath, text, { snapshots = true, requestedSymbols = [], indexedSymbols = null, qualifiedIndex = null } = {}) {

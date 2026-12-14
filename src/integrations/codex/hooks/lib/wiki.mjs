@@ -722,12 +722,20 @@ let openBatch = null;
  * The flush is in a `finally`: a throw inside `fn` must not leave the batch
  * open, or every subsequent write in the process would buffer into a scope
  * nobody will ever flush.
+ *
+ * `onFlush`, when given, receives the flush's outcome. The writes inside were
+ * told `queued`, so a caller that reports what it wrote -- `indexFile` marking
+ * symbols indexed -- learns here whether they persisted. A nested scope's
+ * callback runs when the outer batch flushes, since that is when its writes do.
  */
-export function withBatchedWrites(dir, fn) {
+export function withBatchedWrites(dir, fn, onFlush) {
   // Nested scopes join the outer batch rather than opening a second one, which
   // would flush the inner half early and reorder it ahead of the outer's.
-  if (openBatch) return fn();
-  const batch = { dir, records: [], snapshots: [] };
+  if (openBatch) {
+    if (onFlush) openBatch.onFlush.push(onFlush);
+    return fn();
+  }
+  const batch = { dir, records: [], snapshots: [], onFlush: onFlush ? [onFlush] : [] };
   openBatch = batch;
   try {
     return fn();
@@ -740,6 +748,7 @@ export function withBatchedWrites(dir, fn) {
     // flush must stay the store's reported rejection, not be replaced by the
     // snapshot sidecar's own follow-on failure.
     if (accepted(written)) appendSnapshots(dir, batch.snapshots);
+    for (const callback of batch.onFlush) callback(written);
   }
 }
 
