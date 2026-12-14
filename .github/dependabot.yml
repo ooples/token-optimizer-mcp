@@ -59,10 +59,16 @@ updates:
 
     # Ignore specific dependencies (if needed)
     # An ignore list must hold at least one entry: an empty `ignore:` is null,
-    # which Dependabot rejects for the whole file. To hold a dependency back:
-    # ignore:
-    #   - dependency-name: "typescript"
-    #     update-types: ["version-update:semver-major"]
+    # which Dependabot rejects for the whole file.
+    ignore:
+      # TypeScript 7 is the native (Go) compiler. It ships no stable JS
+      # compiler API (only typescript/unstable/*), and the smart-* code
+      # analysis tools and several tests import 'typescript' at runtime.
+      # typescript-eslint 8.x peers typescript <6.1.0 and ts-jest peers <7,
+      # so npm cannot even resolve the tree (#644). Lift this hold once
+      # those tools support TS 7 and the compiler-API users are ported.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
     # No allow list: the defaults are what is wanted. Version updates cover
     # explicitly defined dependencies, and security updates cover every
