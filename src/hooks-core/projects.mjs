@@ -105,14 +105,16 @@ const registeredThisProcess = new Map();
  * Folds the append-only registry into one current entry per canonical project.
  * Malformed, stale-schema, and unsafe records are ignored rather than trusted.
  *
- * STILL A FULL SCAN, deliberately. Its callers -- the dashboard, the fleet
- * auditor, the discovery script -- want the complete folded view and run rarely.
- * The fix for the hot path is not to make this cheaper but to stop calling it
- * from `registerProject`, which never needed the fold.
+ * Unrooted Stop hooks also read this view. Each short-lived hook can append
+ * another observation of the same checkout. Resolve each distinct path once
+ * per scan, including missing roots, then reconsider it on the next scan.
  */
 export function registeredProjects() {
   const path = projectRegistryPath();
   const projects = new Map();
+  const roots = new Map();
+  const graphs = new Map();
+  const discovered = new Map();
   if (!existsSync(path)) return [];
 
   try {
@@ -124,31 +126,28 @@ export function registeredProjects() {
       } catch {
         continue;
       }
-      if (
-        record.v !== PROJECT_REGISTRY_VERSION ||
-        !isFsSafePath(record.root) ||
-        !isFsSafePath(record.graphDir)
-      ) {
-        continue;
+      if (record?.v !== PROJECT_REGISTRY_VERSION) continue;
+      if (!roots.has(record.root)) {
+        if (!isFsSafePath(record.root)) continue;
+        const root = canonicalPath(record.root);
+        // Deleted worktrees remain in the append-only history.
+        roots.set(record.root, existsSync(root) ? { root, id: projectIdFor(root) } : null);
       }
-      const root = canonicalPath(record.root);
-      const graphDir = canonicalPath(record.graphDir);
-      // Append-only history can outlive a deleted worktree (especially a
-      // short-lived test or CI checkout). A source that no longer exists
-      // cannot be captured, and presenting it as a current coverage gap makes
-      // the dashboard steadily less truthful over time.
-      if (!existsSync(root)) continue;
-      // A broad discovery root may contain hundreds of dormant worktrees. They
-      // are not capture coverage until a hook has observed them or a graph
-      // exists; listing all of them turns the selector into filesystem noise.
-      if (
-        record.client === 'discovery' &&
-        !existsSync(join(graphDir, 'graph.jsonl'))
-      ) {
-        continue;
+      const source = roots.get(record.root);
+      if (!source || record.id !== source.id) continue;
+      const { root, id } = source;
+      if (!graphs.has(record.graphDir)) {
+        if (!isFsSafePath(record.graphDir)) continue;
+        graphs.set(record.graphDir, canonicalPath(record.graphDir));
       }
-      const id = projectIdFor(root);
-      if (record.id !== id) continue;
+      const graphDir = graphs.get(record.graphDir);
+      // Only discovery requires a graph file. A real client observation of
+      // the same directory must still count before its first graph write.
+      if (record.client === 'discovery') {
+        if (!discovered.has(graphDir))
+          discovered.set(graphDir, existsSync(join(graphDir, 'graph.jsonl')));
+        if (!discovered.get(graphDir)) continue;
+      }
 
       const previous = projects.get(id);
       projects.set(id, {
