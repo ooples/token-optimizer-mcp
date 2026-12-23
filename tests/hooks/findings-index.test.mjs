@@ -144,7 +144,7 @@ describe('an index that cannot be trusted is ignored and replaced', () => {
     ['cut in half', () => truncateSync(index, Math.floor(statSync(index).size / 2))],
     ['zero-filled', () => writeFileSync(index, Buffer.alloc(statSync(index).size))],
     ['altered', () => writeFileSync(index, readFileSync(index, 'utf8').replace('first', 'worst'))],
-    ['of another format', () => writeFileSync(index, readFileSync(index, 'utf8').replace('"v":1', '"v":99'))],
+    ['of another format', () => writeFileSync(index, readFileSync(index, 'utf8').replace('"v":2', '"v":99'))],
     ['for other record versions', () => writeFileSync(index, readFileSync(index, 'utf8').replace('"versions":"1"', '"versions":"1,2"'))],
   ])('the index is %s', (_name, damage) => {
     loadFindings(dir);
@@ -152,6 +152,17 @@ describe('an index that cannot be trusted is ignored and replaced', () => {
     damage();
     expect(readFileSync(index).equals(good)).toBe(false);
     expect(claims()).toEqual(['first', 'second']);
+    replaced();
+  });
+
+  test('an interior edit followed by an append invalidates the old findings', () => {
+    const prefix = structure(600_000);
+    const suffix = structure(500_000);
+    writeFileSync(log, prefix + finding('a', 'first') + suffix);
+    expect(claims()).toEqual(['first']);
+    writeFileSync(log, prefix + finding('a', 'fixed') + suffix);
+    appendFileSync(log, finding('b', 'second'));
+    expect(claims()).toEqual(['fixed', 'second']);
     replaced();
   });
 
@@ -176,15 +187,19 @@ describe('an index that cannot be trusted is ignored and replaced', () => {
 });
 
 test('a writer killed before its rename leaves no harm, and its file is removed', () => {
-  const abandoned = `${index}.1-dead`;
+  const abandoned = `${index}.1-deadbeef`;
   writeFileSync(abandoned, '{"v":1,"cover');
   const old = new Date(Date.now() - 10 * 60_000);
   utimesSync(abandoned, old, old);
-  const live = `${index}.2-live`;
+  const backup = `${index}.backup`;
+  writeFileSync(backup, 'keep');
+  utimesSync(backup, old, old);
+  const live = `${index}.2-feedcafe`;
   writeFileSync(live, '{');
   expect(claims()).toEqual(['first', 'second']);
   expect(existsSync(abandoned)).toBe(false);
   expect(existsSync(live)).toBe(true);
+  expect(readFileSync(backup, 'utf8')).toBe('keep');
 });
 
 test('several processes reading and appending at once lose nothing', async () => {

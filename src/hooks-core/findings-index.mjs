@@ -24,7 +24,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { withWriteLease } from './maintenance.mjs';
 
-const INDEX_VERSION = 1;
+const INDEX_VERSION = 2;
 /** Not `.jsonl`: a store merge appends the records of those files. */
 export const INDEX_FILE = 'graph.findings.idx';
 /** Below this a full read is cheaper than keeping a second file. */
@@ -59,6 +59,21 @@ const probe = (fd, covered) =>
     ])
   );
 
+// An interior edit followed by an append can leave both probes intact.
+// Check the old prefix in bounded chunks on growth. Only the tail needs
+// decoding and parsing. Reuse the hash when extending the index.
+function hashPrefix(fd, covered) {
+  const hash = createHash('sha256');
+  const buffer = Buffer.allocUnsafe(Math.min(covered, INDEX_MAX_TAIL_BYTES));
+  for (let offset = 0; offset < covered;) {
+    const n = readSync(fd, buffer, 0, Math.min(buffer.length, covered - offset), offset);
+    if (!n) return null;
+    hash.update(buffer.subarray(0, n));
+    offset += n;
+  }
+  return hash;
+}
+
 /** The index if it describes this open log, else null. */
 function usable(dir, fd, stat, versions) {
   let text;
@@ -86,7 +101,9 @@ function usable(dir, fd, stat, versions) {
       head.probe !== probe(fd, head.covered)
     )
       return null;
-    return { covered: head.covered, findings: JSON.parse(body) };
+    const prefix = head.size === size ? null : hashPrefix(fd, head.covered);
+    if (head.size !== size && prefix?.copy().digest('hex') !== head.prefix) return null;
+    return { covered: head.covered, findings: JSON.parse(body), prefix };
   } catch {
     return null;
   }
@@ -96,6 +113,7 @@ function usable(dir, fd, stat, versions) {
 function sweep(dir) {
   for (const name of readdirSync(dir)) {
     if (!name.startsWith(`${INDEX_FILE}.`)) continue;
+    if (!/^\d+-[0-9a-f]{8}$/.test(name.slice(INDEX_FILE.length + 1))) continue;
     const path = join(dir, name);
     try {
       if (Date.now() - statSync(path).mtimeMs > ABANDONED_MS) unlinkSync(path);
@@ -164,6 +182,9 @@ export function indexedFindings(path, fold, versions) {
               mtime: String(stat.mtimeNs),
               covered,
               probe: probe(fd, covered),
+              prefix: (index?.prefix ?? createHash('sha256'))
+                .update(tail.subarray(0, whole))
+                .digest('hex'),
             },
             [...nodes.values()]
           )
