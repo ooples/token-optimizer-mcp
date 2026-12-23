@@ -65,8 +65,8 @@ describe('control: the check catches the drift it was written for', () => {
     // The exact defect the review found: the table says 97.2%, the sentence
     // restating it says something else.
     const drifted = README.replace(
-      'this section -- 97.5%, 97.8%',
-      'this section -- 97.4%, 97.8%'
+      'this section -- 97.2%, 97.5%',
+      'this section -- 97.4%, 97.5%'
     );
     // The forgery has to LAND. An anchor that no longer appears in the README
     // leaves `drifted` identical to it, and a control arm that forges nothing

@@ -14,9 +14,12 @@ import {
   replaceJsonText,
 } from './response-dedup.js';
 import { tokenBenefit } from './token-gate.js';
-import { classify } from '../compress/router.js';
-import type { Tuning } from '../compress/options.js';
-import type { SpillSink, Stamp } from '../compress/types.js';
+import { classify } from '@ooples/token-optimizer-core/compress/router.js';
+import type { Tuning } from '@ooples/token-optimizer-core/compress/options.js';
+import type {
+  SpillSink,
+  Stamp,
+} from '@ooples/token-optimizer-core/compress/types.js';
 import type { CompressionFacts } from './accounting.js';
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -99,12 +102,21 @@ export function compressResponses(
       ].includes(String(item.type))
     )
       return item;
+    const checkpoint = () => {
+      const savedElisions = elisions;
+      const savedReferences = dedupReferences;
+      const savedStamps = stamps.length;
+      return () => {
+        elisions = savedElisions;
+        dedupReferences = savedReferences;
+        stamps.length = savedStamps;
+      };
+    };
     const transform = (text: string, at: string, depth = 0): string => {
       if (text.length < 512) return text;
       const shellOutput = depth < 2 ? responseJsonEnvelope(text) : undefined;
       if (shellOutput !== undefined) {
-        const priorElisions = elisions;
-        const priorReferences = dedupReferences;
+        const rollback = checkpoint();
         const inner = transform(
           shellOutput,
           `${at} JSON field "output"`,
@@ -113,8 +125,7 @@ export function compressResponses(
         const candidate =
           inner === shellOutput ? text : replaceJsonText(text, 'output', inner);
         if (tokenBenefit(text, candidate)) return candidate;
-        elisions = priorElisions;
-        dedupReferences = priorReferences;
+        rollback();
         return text;
       }
       const { header, body: content } = responseEnvelope(text);
@@ -145,39 +156,35 @@ export function compressResponses(
       // Keep JSON local-shell envelopes valid. Their structured status and
       // output fields must not become an unparseable table or prose reference.
       if (item.type === 'local_shell_call_output') {
+        const rollback = checkpoint();
         try {
           const shell: unknown = JSON.parse(text);
           if (!object(shell)) return text;
-          let changed = false;
-          const priorElisions = elisions;
-          const priorReferences = dedupReferences;
           let nextShell = text;
           for (const key of ['stdout', 'stderr', 'output']) {
             const value = shell[key];
             if (typeof value !== 'string' || value.length < 512) continue;
+            const rollbackField = checkpoint();
             const candidate = transform(
               value,
               `${at} JSON field ${JSON.stringify(key)}`
             );
             if (candidate !== value) {
-              nextShell = replaceJsonText(
+              const replaced = replaceJsonText(
                 nextShell,
                 key as 'stdout' | 'stderr' | 'output',
                 candidate
               );
-              changed = true;
+              if (replaced === nextShell) rollbackField();
+              else nextShell = replaced;
             }
           }
-          const candidate = changed ? nextShell : text;
-          if (!tokenBenefit(text, candidate)) {
-            elisions = priorElisions;
-            dedupReferences = priorReferences;
-            return text;
-          }
-          return candidate;
+          if (tokenBenefit(text, nextShell)) return nextShell;
         } catch {
-          return text;
+          // Keep the original envelope and discard all tentative accounting.
         }
+        rollback();
+        return text;
       }
       return transform(text, at);
     };

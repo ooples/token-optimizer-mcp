@@ -11,11 +11,11 @@
  * that made it fire by accident would silently restate all of them.
  */
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
 import {
   DEFAULT_TUNING,
   resolveTuning,
-} from '../../../src/compress/options.js';
+} from '../../../packages/core/src/compress/options.js';
 
 /** Random-ish text no engine can fold: no shape, no repeats, over the floor. */
 function incompressible(): string {

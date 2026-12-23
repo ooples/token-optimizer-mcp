@@ -44,7 +44,7 @@
  *
  * The id still has to be hex, because prose ABOUT the format is not a marker.
  */
-const MARKER = /<<ccr:([0-9a-f]+)(?:,([^,>]*),([0-9.]+)(B|KB|MB|GB))?[^>]*>>/g;
+const MARKER = /<<ccr:([0-9a-f]+)(?=[,\s>])(?:,([^,>]*),([0-9.]+)(B|KB|MB|GB))?[^>]*>>/g;
 
 const SCALE = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 };
 

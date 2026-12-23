@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { blocks, markerTokens, steadyAllowance } from './proof.mjs';
-import { tokens } from './currency.mjs';
+import { censusMode, tokens } from './currency.mjs';
 import { fixtures } from './fixtures.mjs';
 
 test('nested tool text and images contribute at the parent cache position', () => {
@@ -80,11 +80,20 @@ test('marker tokens are counted in both envelopes, not just in ours', () => {
       },
     ],
   };
-  // COUNTED, NOT DIVIDED. 35 characters of prose is 15 tokens and 29 of hex is
-  // 14, so these two markers cost very nearly the same despite the width
-  // between them -- which is exactly what the chars/4 allowance got wrong.
-  assert.equal(markerTokens(ours, bp), 15);
-  assert.equal(markerTokens(theirs, bp), 14);
+  const oursTok = markerTokens(ours, bp);
+  const theirsTok = markerTokens(theirs, bp);
+  // A CENSUS RUN ONLY COLLECTS. The recorder runs this file to learn which
+  // strings it prices, and in that run every miss is answered with a
+  // provisional chars/4 figure, so these known answers cannot hold yet. The
+  // strings are already written down by the two calls above; the recorder's
+  // strict pass, and CI, run without a census and assert in full.
+  if (censusMode()) return;
+  // COUNTED, NOT DIVIDED. On claude-sonnet-5-5, 35 characters of prose and 29
+  // of hex are both 18 tokens (15 and 14 on claude-sonnet-4-5-20250929), so
+  // these two markers cost the same despite the width between them -- which
+  // is exactly what the chars/4 allowance got wrong.
+  assert.equal(oursTok, 18);
+  assert.equal(theirsTok, 18);
 });
 
 test('a marker in the cached prefix is weighted at a tenth of a fresh one', () => {
@@ -102,6 +111,7 @@ test('a marker in the cached prefix is weighted at a tenth of a fresh one', () =
   const cached = markerTokens(request, { message: 0, block: 0 });
   const fresh = markerTokens(request, null);
   const one = tokens(text);
+  if (censusMode()) return; // collecting only; see the census note above
   assert.equal(cached, one * 0.1 + one);
   assert.equal(fresh, one * 2);
   assert.ok(cached < fresh);

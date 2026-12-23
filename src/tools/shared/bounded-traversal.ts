@@ -98,6 +98,52 @@ export interface BoundedGlobOptions {
   accept?: (path: string) => boolean;
 }
 
+// glob 15 can wait for a pending directory read before observing abort.
+// Remove the listener per step so a long walk retains no settled reactions.
+async function withinDeadline<T>(
+  work: Promise<T>,
+  signal: AbortSignal
+): Promise<T> {
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+  });
+  try {
+    return await Promise.race([work, cancelled]);
+  } finally {
+    signal.removeEventListener('abort', abort);
+  }
+}
+
+async function* interruptible<T>(
+  source: AsyncIterable<T>,
+  signal: AbortSignal
+): AsyncGenerator<T> {
+  const iterator = source[Symbol.asyncIterator]();
+  let complete = false;
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const next = await withinDeadline(iterator.next(), signal);
+      if (next.done) {
+        complete = true;
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    // Async generators queue return() behind a pending next(). Avoid waiting
+    // for the same directory read again during cleanup.
+    if (!complete && iterator.return) {
+      const closing = iterator.return();
+      if (signal.aborted) void closing.catch(() => undefined);
+      else await withinDeadline(closing, signal);
+    }
+  }
+}
+
 /**
  * `glob`, bounded.
  *
@@ -125,34 +171,30 @@ export async function boundedGlob(
   timer.unref?.();
 
   try {
-    for await (const entry of globIterate(pattern, {
-      cwd: options.cwd,
-      ignore: options.ignore,
-      nodir: options.nodir,
-      dot: options.dot,
-      withFileTypes: true,
-      signal: controller.signal,
-    })) {
+    for await (const entry of interruptible(
+      globIterate(pattern, {
+        cwd: options.cwd,
+        ignore: options.ignore,
+        nodir: options.nodir,
+        dot: options.dot,
+        withFileTypes: true,
+        signal: controller.signal,
+      }),
+      controller.signal
+    )) {
       const fullPath = entry.fullpath();
       if (options.nodir && !entry.isFile()) {
         if (!entry.isSymbolicLink()) continue;
-        let onAbort: (() => void) | undefined;
         try {
           controller.signal.throwIfAborted();
-          const target = stat(fullPath);
-          const aborted = new Promise<never>((_, reject) => {
-            onAbort = () => reject(controller.signal.reason);
-            controller.signal.addEventListener('abort', onAbort, {
-              once: true,
-            });
-          });
-          // Promise.race observes a late target rejection even after the deadline wins.
-          if (!(await Promise.race([target, aborted])).isFile()) continue;
+          const target = await withinDeadline(
+            stat(fullPath),
+            controller.signal
+          );
+          if (!target.isFile()) continue;
         } catch {
           if (controller.signal.aborted) throw controller.signal.reason;
           continue;
-        } finally {
-          if (onAbort) controller.signal.removeEventListener('abort', onAbort);
         }
       }
       const path = options.absolute
@@ -211,14 +253,17 @@ export async function* boundedGlobStream(
   timer.unref?.();
 
   try {
-    for await (const entry of globIterate(pattern, {
-      cwd: options.cwd,
-      absolute: options.absolute,
-      ignore: options.ignore,
-      nodir: options.nodir,
-      dot: options.dot,
-      signal: controller.signal,
-    })) {
+    for await (const entry of interruptible(
+      globIterate(pattern, {
+        cwd: options.cwd,
+        absolute: options.absolute,
+        ignore: options.ignore,
+        nodir: options.nodir,
+        dot: options.dot,
+        signal: controller.signal,
+      }),
+      controller.signal
+    )) {
       const path = String(entry);
       if (options.accept && !options.accept(path)) continue;
       yield path;

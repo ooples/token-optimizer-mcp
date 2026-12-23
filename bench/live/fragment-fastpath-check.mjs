@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import ts from 'typescript';
-import { compressJsonFragments } from '../../dist/compress/json-fragments.js';
+import { compressJsonFragments } from '../../packages/core/dist/compress/json-fragments.js';
 const evidence = resolve(process.argv[2]);
 const read = async (path) => JSON.parse(await readFile(path, 'utf8'));
 const baselineRevision = '510d570a';
@@ -27,7 +27,9 @@ const compiled = ts
   })
   .outputText.replace(
     "'./types.js'",
-    JSON.stringify(pathToFileURL(resolve('dist/compress/types.js')).href)
+    JSON.stringify(
+      pathToFileURL(resolve('packages/core/dist/compress/types.js')).href
+    )
   );
 await writeFile(baselinePath, compiled);
 const baseline = (await import(pathToFileURL(baselinePath).href))
@@ -98,7 +100,7 @@ const report = {
   compressedStrings: compressed,
   allResultsByteIdentical: true,
   compiledSha256: createHash('sha256')
-    .update(await readFile('dist/compress/json-fragments.js'))
+    .update(await readFile('packages/core/dist/compress/json-fragments.js'))
     .digest('hex'),
 };
 const target = join(evidence, 'fastpath');

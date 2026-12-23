@@ -1,6 +1,6 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 
 /**
  * `lossless: true` must mean the NUMBER SOURCE TEXT survived, not just the value.

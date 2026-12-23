@@ -1,12 +1,12 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
-import { expandLog } from '../../../src/compress/expand-log.js';
-import { rehydrateSequence } from '../../../src/compress/rehydrate.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
+import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
+import { rehydrateSequence } from '../../../packages/core/src/compress/rehydrate.js';
 import {
   PathAddressedError,
   stampFor,
-} from '../../../src/compress/annotate.js';
+} from '../../../packages/core/src/compress/annotate.js';
 
 /**
  * A MARKER-SHAPED LINE THE CONTENT WROTE IS CONTENT.

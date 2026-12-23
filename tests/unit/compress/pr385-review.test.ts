@@ -1,9 +1,9 @@
 import { expect, test } from '@jest/globals';
-import { compressNestedStrings } from '../../../src/compress/nested.js';
-import { readNumbering } from '../../../src/compress/numbering.js';
-import { compressBlock } from '../../../src/compress/router.js';
-import { foldRepeatedSegments } from '../../../src/compress/segments.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { compressNestedStrings } from '../../../packages/core/src/compress/nested.js';
+import { readNumbering } from '../../../packages/core/src/compress/numbering.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { foldRepeatedSegments } from '../../../packages/core/src/compress/segments.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 test('nested compression preserves special own JSON keys', () => {
   const input = JSON.parse(

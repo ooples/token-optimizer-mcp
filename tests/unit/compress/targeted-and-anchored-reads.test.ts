@@ -19,8 +19,8 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { v1Frontier } from '../../../src/compress/strategy.js';
-import { fileLineNumbers } from '../../../src/compress/code.js';
-import { readNumbering } from '../../../src/compress/numbering.js';
+import { fileLineNumbers } from '../../../packages/core/src/compress/code.js';
+import { readNumbering } from '../../../packages/core/src/compress/numbering.js';
 import type { ProviderRequest } from '../../../src/compress/frontier.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');

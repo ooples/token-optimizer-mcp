@@ -2,14 +2,14 @@ import { test, expect } from '@jest/globals';
 import {
   compressJsonFragments,
   compressJsonArray,
-} from '../../../src/compress/json-fragments.js';
+} from '../../../packages/core/src/compress/json-fragments.js';
 import { compressResponses } from '../../../src/proxy/responses.js';
 
 import {
   expandJsonRecords,
   expandJsonRecordsByPosition,
-} from '../../../src/compress/rehydrate.js';
-import type { Stamp } from '../../../src/compress/types.js';
+} from '../../../packages/core/src/compress/rehydrate.js';
+import type { Stamp } from '../../../packages/core/src/compress/types.js';
 
 /**
  * THE SHIPPED DECODER, NOT A LOCAL COPY OF IT.
@@ -138,7 +138,9 @@ test.each(['\n', '\r\n', '\\n', '\\r\\n'])(
     expect(out.lossless).toBe(true);
     expect(out.text.length).toBeLessThan(input.length * 0.8);
     expect(out.text).toContain('…2000 tokens truncated…');
-    expect(out.text).toContain('missing records remain unknown');
+    // Either envelope may carry the run -- the one-shape marker or the
+    // by-position one -- and both must say the gap is unknown, not empty.
+    expect(out.text).toMatch(/missing records (?:remain|still) unknown/);
     expect(out.text).toContain('false');
     expect(expand(out.text, out.stamp ?? null)).toBe(input);
   }

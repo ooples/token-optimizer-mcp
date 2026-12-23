@@ -93,6 +93,20 @@ prepare() {
       process.stdout.write(a.join(' '));"); do
       [ -f "$path" ] || die "arm $arm starts its MCP server from $path, which the packaged build does not ship. That arm would run with no server."
     done
+    # Resolve the same absolute Node entry points as the hook runner before
+    # spending a turn. A missing PreToolUse hook silently disables enforcement.
+    node -e "
+      const fs = require('node:fs');
+      const m = require('$manifest');
+      for (const group of Object.values(m.settings?.hooks || {}).flat()) {
+        for (const hook of group.hooks || []) {
+          const command = hook.command || '';
+          if (!command.includes('$PKG/')) continue;
+          const file = command.split(String.fromCharCode(34))[1];
+          if (!file?.startsWith('$PKG/') || !fs.statSync(file).isFile())
+            throw new Error('Missing hook for $arm: ' + command);
+        }
+      }" || die "arm $arm declares an unavailable optimizer hook"
     [ -z "$pins" ] || echo "   $arm: version pin $pins is the seeded build"
 
     want="$(node -e "const m=require('$manifest');process.stdout.write(m.settings?.env?.TOKEN_OPTIMIZER_MODE||'')")"
@@ -543,6 +557,11 @@ case "$MODE" in
         const p = require('/opt/optimizer-provenance.json');
         const slug = String(process.env.THOL_CAMPAIGN).replace(/[^A-Za-z0-9.-]+/g, '_');
         const out = '/results/provenance-' + slug + '.json';
+        if (fs.existsSync(out)) {
+          const prior = JSON.parse(fs.readFileSync(out, 'utf8'));
+          if (prior.tree !== p.tree)
+            throw new Error('Cannot resume on a different tree. Use a fresh results volume.');
+        }
         fs.writeFileSync(out, JSON.stringify({ campaign: process.env.THOL_CAMPAIGN, ...p }, null, 2) + '\n');
         console.log('   provenance -> ' + out);
       "

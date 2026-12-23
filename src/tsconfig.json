@@ -3,6 +3,7 @@
     "target": "ES2022",
     "module": "ES2022",
     "lib": ["ES2022"],
+    "types": ["node"],
     "moduleResolution": "bundler",
     "outDir": "../dist",
     "rootDir": ".",
@@ -21,6 +22,7 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
+  "references": [{ "path": "../packages/core" }],
   "include": ["**/*"],
   "exclude": ["**/*.spec.ts", "**/*.test.ts", "evals/**"]
 }

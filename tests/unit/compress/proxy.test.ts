@@ -15,8 +15,8 @@ import {
 } from '../../../src/proxy/server.js';
 import { netSavingEnabled } from '../../../src/proxy/server.js';
 import { anchorStore } from '../../../src/compress/anchor.js';
-import { resolveTuning } from '../../../src/compress/options.js';
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { resolveTuning } from '../../../packages/core/src/compress/options.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

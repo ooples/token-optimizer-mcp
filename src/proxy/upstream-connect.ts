@@ -88,10 +88,17 @@ export function sendUpstream(
   let pending: { timer: NodeJS.Timeout; error: Error } | undefined;
 
   const attempt = (): void => {
+    if (destroyed) return;
     pending = undefined;
     attempts += 1;
     let established = false;
-    request = send(connectOptions, onResponse);
+    // A failed request can emit more than one error. Only its first error
+    // may schedule a retry, even if a later one arrives during a new attempt.
+    let failed = false;
+    request = send(connectOptions, (response) => {
+      established = true;
+      onResponse(response);
+    });
     request.once('socket', (socket) => {
       if (socket.connecting)
         socket.once('connect', () => {
@@ -100,6 +107,8 @@ export function sendUpstream(
       else established = true;
     });
     request.on('error', (error) => {
+      if (failed) return;
+      failed = true;
       const delay = CONNECT_RETRY_DELAYS_MS[attempts - 1];
       if (established || destroyed || delay === undefined) {
         onError(error, attempts);

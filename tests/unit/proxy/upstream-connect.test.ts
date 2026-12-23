@@ -1,7 +1,9 @@
+import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import {
   createServer,
   request as httpRequest,
+  type ClientRequest,
   type IncomingMessage,
   type Server,
   type ServerResponse,
@@ -16,6 +18,7 @@ import {
   CONNECT_TIMEOUT_MS,
   connectTimeoutFromEnv,
   transportReason,
+  sendUpstream,
 } from '../../../src/proxy/upstream-connect.js';
 
 const MAX_ATTEMPTS = CONNECT_RETRY_DELAYS_MS.length + 1;
@@ -222,4 +225,26 @@ test('the reason is the message when there is one, else the code or the name', (
     transportReason(Object.assign(new Error(''), { code: 'ECONNRESET' }))
   ).toBe('ECONNRESET');
   expect(transportReason(new TypeError(''))).toBe('TypeError');
+});
+
+test('a second error from the same attempt cannot enqueue another request', async () => {
+  const requests: EventEmitter[] = [];
+  const send = () => {
+    const req = Object.assign(new EventEmitter(), { end() {}, destroy() {} });
+    requests.push(req);
+    return req as unknown as ClientRequest;
+  };
+  const report = jest.fn();
+  const relay = sendUpstream(send, {}, Buffer.from('once'), jest.fn(), report);
+  requests[0].emit('error', everyAddressFailed());
+  requests[0].emit('error', new Error('late error'));
+  await until(() => requests.length >= 2);
+  requests[0].emit('error', new Error('stale error'));
+  requests[1].emit('socket', { connecting: false });
+  requests[1].emit('error', new Error('already connected'));
+  requests[1].emit('error', new Error('second terminal error'));
+  relay.destroy();
+  expect(requests).toHaveLength(2);
+  expect(report).toHaveBeenCalledTimes(1);
+  expect(report).toHaveBeenCalledWith(expect.any(Error), 2);
 });

@@ -56,6 +56,8 @@ const RUNS_ELSEWHERE = {
   // ERR_MODULE_NOT_FOUND on the install-free job, taking the whole roster down
   // with it before a single instrument had run.
   'bench/compression/adversarial.check.mjs': 'bench-proof',
+  // Spawns the self-contained scorer, which imports dist/.
+  'bench/compression/alt-a/self-contained.check.mjs': 'bench-proof',
 };
 
 /**

@@ -1,14 +1,14 @@
 import {
   compressSearchResults,
   looksLikeSearchResults,
-} from '../../../src/compress/search.js';
+} from '../../../packages/core/src/compress/search.js';
 
 // Independent reconstruction uses only the emitted text, never the original
 // input. The shared decoder rather than the local one this file used to carry:
 // that one returned any header without `[exact declaration rows:` unchanged,
 // so the plain path-prefix hunk -- everything the engine emits below 64
 // uniform lines -- was never reconstructed by it at all.
-import { rehydrate } from '../../../src/compress/rehydrate.js';
+import { rehydrate } from '../../../packages/core/src/compress/rehydrate.js';
 
 function fixture(
   path = 'src/settings.ts',

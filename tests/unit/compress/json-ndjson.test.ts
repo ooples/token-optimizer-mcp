@@ -14,7 +14,7 @@
  * was written to prevent.
  */
 import { test, expect } from '@jest/globals';
-import { compressJson } from '../../../src/compress/json.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
 
 /** A spill sink, so elision has somewhere to put what it removes. */
 function ctx() {

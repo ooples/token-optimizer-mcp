@@ -22,6 +22,9 @@
  * measuring it.
  */
 
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 /**
  * THE DECODER, IF THIS ENGINE HAS ONE.
  *
@@ -31,7 +34,21 @@
  * absence is a capability answer, not a crash: a baseline that cannot rehydrate
  * is reported as not having that arm, and every other arm still measures.
  */
-const decoder = await import('../../dist/compress/rehydrate.js').then(
+// The compressors moved into packages/core; a baseline built before that keeps
+// them under dist/compress. ONE BUILD SUPPLIES EVERY HELPER, chosen by where
+// the engine's own modules are, so the decoder and the error class its refusals
+// are matched against always come from the same engine.
+const CORE_BUILD = new URL(
+  '../../packages/core/dist/compress/',
+  import.meta.url
+);
+const LEGACY_BUILD = new URL('../../dist/compress/', import.meta.url);
+const BUILD = existsSync(new URL('runs.js', CORE_BUILD))
+  ? CORE_BUILD
+  : LEGACY_BUILD;
+const fromBuild = (file) => import(new URL(file, BUILD).href);
+
+const decoder = await fromBuild('rehydrate.js').then(
   (module) => module.rehydrateSequence,
   () => null
 );
@@ -49,13 +66,13 @@ export const CAN_REHYDRATE = decoder !== null;
 const rehydrateSequence = (...args) => {
   if (!decoder)
     throw new Error(
-      'no decoder in this build: dist/compress/rehydrate.js does not exist, so this engine has no rehydrate arm to measure'
+      `no decoder in this build: ${fileURLToPath(new URL('rehydrate.js', BUILD))} does not exist, so this engine has no rehydrate arm to measure`
     );
   return decoder(...args);
 };
-import { expandLongRepeats } from '../../dist/compress/runs.js';
-import { describeImage } from '../../dist/compress/images.js';
-import { PathAddressedError } from '../../dist/compress/annotate.js';
+const { expandLongRepeats } = await fromBuild('runs.js');
+const { describeImage } = await fromBuild('images.js');
+const { PathAddressedError } = await fromBuild('annotate.js');
 
 /**
  * EVERYTHING THE PUBLISHED DECODER CAN PUT BACK, given only the output.

@@ -262,11 +262,8 @@ jobs:
       - name: Run npm audit
         id: audit
         run: |
-          # Gating audit — prod deps only. Dev deps (e.g. @semantic-release/npm,
-          # which bundles its own node_modules/npm) can carry unfixable
-          # transitive vulnerabilities that never ship to end users, and
-          # failing CI on those is noise. The "Dependency Vulnerability Scan"
-          # step below still covers the full tree for visibility.
+          # Gate on dependencies shipped to users. The separate vulnerability
+          # scan also reports development dependencies.
           npm audit --omit=dev --json > audit-results.json || true
 
           # Informational audit — full tree, including dev deps. Always
@@ -786,6 +783,7 @@ jobs:
           status=0
           node bench/compression/pretoken-proxy.check.mjs 2>&1 | tee -a $GITHUB_STEP_SUMMARY || status=$?
           node bench/compression/adversarial.check.mjs 2>&1 | tee -a $GITHUB_STEP_SUMMARY || status=$?
+          node bench/compression/alt-a/self-contained.check.mjs 2>&1 | tee -a $GITHUB_STEP_SUMMARY || status=$?
           node bench/tools/reduction.check.mjs 2>&1 | tee -a $GITHUB_STEP_SUMMARY || status=$?
           echo '```' >> $GITHUB_STEP_SUMMARY
           exit $status

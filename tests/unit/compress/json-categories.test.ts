@@ -1,6 +1,6 @@
 import { test, expect } from '@jest/globals';
-import { rareStringGroups } from '../../../src/compress/json-facts.js';
-import { compressBlock } from '../../../src/compress/router.js';
+import { rareStringGroups } from '../../../packages/core/src/compress/json-facts.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
 
 test('complete rare groups retain all candidates needed for comparisons', () => {
   const rows = Array.from({ length: 240 }, (_, i) => ({

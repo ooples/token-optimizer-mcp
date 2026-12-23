@@ -71,10 +71,10 @@ async function main() {
   }
 
   const { onnxEncoder, hashingTokenizer } = await import(
-    '../../dist/compress/onnx.js'
+    '../../packages/core/dist/compress/onnx.js'
   );
   const { embeddingCache, warmEmbeddings, semanticRanker } = await import(
-    '../../dist/compress/embedding.js'
+    '../../packages/core/dist/compress/embedding.js'
   );
 
   const encoder = await onnxEncoder({

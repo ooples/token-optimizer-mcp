@@ -5,7 +5,7 @@ import {
   refusals,
 } from '../../bench/compression/recovery.mjs';
 import { compressBody } from '../../bench/compression/ours-engine.mjs';
-import { compressSearchResults } from '../../dist/compress/search.js';
+import { compressSearchResults } from '../../packages/core/dist/compress/search.js';
 
 /**
  * THE GATE ON THE INSTRUMENT BEHIND EVERY CONSERVATION COLUMN.
