@@ -122,6 +122,34 @@ describe('graph writes report their outcome', () => {
     expect(out).toMatchObject({ outcome: 'queued', reason: 'batched' });
     expect(err).toMatch(/graph-append rejected/);
   });
+
+  test('a rejected batch flush leaves indexFile with no file id and no indexed symbol', () => {
+    // The symbol writes inside indexFile's batch are only QUEUED; the flush is
+    // where they are refused. Reporting them as indexed let a rejected refresh
+    // anchor a claim to the stale hash an earlier pass left in the graph.
+    const dir = blockedStore();
+    const source = join(work, 'a.py');
+    writeFileSync(source, 'def foo():\n    return 1\n');
+    const { out, err } = run(`
+      const st = await import(${JSON.stringify(mod('staleness.mjs'))});
+      const indexedSymbols = new Map();
+      const id = st.indexFile(${JSON.stringify(dir)}, ${JSON.stringify(source)}, undefined, { requestedSymbols: ['foo'], indexedSymbols });
+      return { id, foo: indexedSymbols.get('foo') ?? null, seen: indexedSymbols.has('foo') };`);
+    expect(err).toMatch(/graph-append rejected/);
+    expect(out).toEqual({ id: null, foo: false, seen: true });
+  });
+
+  test('control: an accepted flush returns the file id and marks the symbol indexed', () => {
+    const dir = join(work, 'ok', 'wiki');
+    const source = join(work, 'b.py');
+    writeFileSync(source, 'def foo():\n    return 1\n');
+    const { out } = run(`
+      const st = await import(${JSON.stringify(mod('staleness.mjs'))});
+      const indexedSymbols = new Map();
+      const id = st.indexFile(${JSON.stringify(dir)}, ${JSON.stringify(source)}, undefined, { requestedSymbols: ['foo'], indexedSymbols });
+      return { id: typeof id, foo: indexedSymbols.get('foo') ?? null };`);
+    expect(out).toEqual({ id: 'string', foo: true });
+  });
 });
 
 describe('other store writers report a lost write', () => {
