@@ -278,6 +278,37 @@ describe.each([
   });
 });
 
+describe('the slowest step of deciding', () => {
+  const read = (phases) =>
+    recentToolHookLatency({
+      dir: logs({ runs: Array.from({ length: 30 }, () => ({ ms: 60_000, phases })) }),
+      now: NOW,
+    }).slowestStep;
+
+  test('each step lasts since the mark before it', () => {
+    const phases = {
+      begun: 100,
+      input: 1000,
+      'step:rules': 1500,
+      'step:command findings': 41_500,
+      'step:indexing files': 52_000,
+      output: 60_000,
+      completed: 60_100,
+    };
+    expect(read(phases)).toEqual({ name: 'command findings', ms: 40_000 });
+  });
+
+  test('time after the last mark is named, with or without an answer', () => {
+    const phases = { input: 1000, 'step:rules': 1500, completed: 60_000 };
+    expect(read(phases)).toEqual({ name: 'the rest', ms: 58_500 });
+    expect(read({ ...phases, output: 50_000 })).toEqual({ name: 'the rest', ms: 48_500 });
+  });
+
+  test('runs recorded before there were marks name no step', () => {
+    expect(read({ input: 1000, output: 60_000, completed: 60_100 })).toBeNull();
+  });
+});
+
 describe('a real hook records where its time went', () => {
   test('phase marks from the entry start reach hook.completed', () => {
     const dir = join(work, 'real');
@@ -322,5 +353,13 @@ describe('a real hook records where its time went', () => {
     expect(phases.resolved).toBeLessThanOrEqual(phases.begun);
     expect(phases.begun).toBeLessThanOrEqual(phases.input);
     expect(phases.input).toBeLessThanOrEqual(phases.completed);
+    const steps = Object.keys(phases).filter((name) => name.startsWith('step:'));
+    expect(steps).toEqual(
+      expect.arrayContaining(['step:session state', 'step:rules', 'step:command findings'])
+    );
+    for (const name of steps) {
+      expect(phases[name]).toBeGreaterThanOrEqual(phases.input);
+      expect(phases[name]).toBeLessThanOrEqual(phases.completed);
+    }
   });
 });

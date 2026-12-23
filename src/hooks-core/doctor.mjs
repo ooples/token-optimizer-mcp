@@ -1327,6 +1327,9 @@ export function checklist({ root, settingsPath, install }) {
       `p90 ${p90} over the last ${latency.runs} tool-call hooks; ${latency.killed} killed by the host's timeout` +
       (latency.slowestPhase
         ? `; slow runs spent most time ${latency.slowestPhase.name} (median ${latency.slowestPhase.ms} ms)`
+        : '') +
+      (latency.slowestStep
+        ? `; slowest step of deciding: ${latency.slowestStep.name} (median ${latency.slowestStep.ms} ms)`
         : '');
     const slow = (latency.p90Ms !== null && latency.p90Ms > SLOW_P90_MS) || latency.killed > 1;
     checks.push(

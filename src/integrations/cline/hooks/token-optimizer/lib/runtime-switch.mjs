@@ -90,6 +90,7 @@ export const STATE_SCHEMA = 1;
  *   expand.mjs | wiki dir: artifacts/<digest>.txt | full outputs behind a compacted result
  *   metrics.mjs | wiki dir: metrics.jsonl, balance.jsonl, evidence.jsonl | events, savings balance, evidence
  *   wiki.mjs | wiki dir: graph.jsonl, graph.compact.json, snapshots.jsonl | knowledge graph and file snapshots
+ *   findings-index.mjs | wiki dir: graph.findings.idx | findings of a large graph log; rebuilt when stale
  *   pending.mjs | wiki dir: pending queue | harvest work queued for a later turn
  *   harvest.mjs | wiki dir | harvest markers and prompt files
  *   transcript.mjs | wiki dir: transcripts/ | archived turns

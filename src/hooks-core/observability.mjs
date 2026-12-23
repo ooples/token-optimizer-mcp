@@ -322,6 +322,14 @@ export function markHookPhase(name, now = Date.now()) {
   (globalThis.__tokenOptimizerPhases ??= {})[name] = Math.max(0, now - origin);
 }
 
+/**
+ * Marks the end of one step between reading the payload and answering. The
+ * step lasted since the previous mark (hook-latency.mjs `slowestStep`).
+ */
+export function markHookStep(name) {
+  markHookPhase(`step:${name}`);
+}
+
 export function beginHookInvocation(client, event, options = {}) {
   const started = Date.now();
   // An entry without the runtime switch starts its clock here.

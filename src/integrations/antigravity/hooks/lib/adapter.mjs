@@ -122,7 +122,7 @@ import {
 } from './capabilities.mjs';
 import { episodeMeta, featuresForArm, usageFrom } from './experiment.mjs';
 import { evaluateUcrGuards } from './ucr-guard.mjs';
-import { beginHookInvocation, noteHookOutput } from './observability.mjs';
+import { beginHookInvocation, markHookStep, noteHookOutput } from './observability.mjs';
 import { registerProject, registeredProjects } from './projects.mjs';
 import { runStopHarvest } from './stop-harvest.mjs';
 import { applyMainTtl } from './main-cache-ttl.mjs';
@@ -1283,6 +1283,7 @@ function observeAndInject(payload, state, episode, features, authored = false) {
   for (const { path } of touched)
     registerRoot(projectRootFor(path, payload.cwd));
 
+  markHookStep('project registry');
   const bytes = readCostBytes(payload);
   if (bytes && payload.tool_input.file_path) {
     recordRead(dirFor(payload.tool_input.file_path), {
@@ -1304,6 +1305,7 @@ function observeAndInject(payload, state, episode, features, authored = false) {
     }
   }
 
+  markHookStep('read costs');
   const parts = [];
   state.injected = state.injected || [];
   const alreadyInjected = new Set(state.injected);
@@ -1319,6 +1321,8 @@ function observeAndInject(payload, state, episode, features, authored = false) {
       if (note) parts.push(note);
     }
 
+    markHookStep('file findings');
+
     const command = payload.tool_input?.command;
     if (command) {
       const root = commandProjectRoot(payload, payload.cwd);
@@ -1329,6 +1333,7 @@ function observeAndInject(payload, state, episode, features, authored = false) {
         episode,
       });
       if (local) parts.push(local);
+      markHookStep('command findings');
 
       const shared = forSharedCommand(dir, command, {
         sessionId: payload.session_id,
@@ -1348,6 +1353,7 @@ function observeAndInject(payload, state, episode, features, authored = false) {
     }
   }
   state.injected = [...alreadyInjected];
+  markHookStep('shared findings');
 
   // Structural capture is evidence about what was touched, not a semantic
   // conclusion. It is therefore safe to automate for every client and leaves
@@ -2277,6 +2283,7 @@ async function runHook(clientName, event, invocation) {
   gradeObservedTools(state, event, payload, raw);
   const toolEvidence = optimizerToolsForHook(raw, state);
   rememberOptimizerTools(state, toolEvidence);
+  markHookStep('session state');
   let recordingContext = null;
 
   // Count mutations AFTER Codex reports them, not in PreToolUse where a denied
@@ -2419,6 +2426,7 @@ async function runHook(clientName, event, invocation) {
     }
   }
 
+  markHookStep('tool outcome');
   const ucrGuardVerdict =
     event === 'pre-tool'
       ? evaluateUcrGuards(
@@ -2560,6 +2568,7 @@ async function runHook(clientName, event, invocation) {
   // a post-tool verdict must not skip measurement merely because the same call
   // would have been denied at pre-tool time -- that was why Gemini's large reads
   // produced advice but zero metrics.
+  markHookStep('rules');
   remember(payload, state);
   let graphContext = null;
   try {
@@ -2586,6 +2595,7 @@ async function runHook(clientName, event, invocation) {
   // Claude Code only: its PostToolUse `updatedToolOutput` replaces the result,
   // and no other client's post-tool event can. The full output stays one Read
   // away in the artifact store.
+  markHookStep('indexing files');
   let updatedToolOutput = null;
   if (
     event === 'post-tool' &&
@@ -2700,6 +2710,7 @@ async function runHook(clientName, event, invocation) {
   // size output compaction starts at: below it nothing about the output is
   // worth saving. (On Claude Code a larger result is compacted, which the
   // `!updatedToolOutput` above already treats as paid for.)
+  markHookStep('output compaction');
   const shellSearchAfterTheFact =
     event === 'post-tool' &&
     mode() !== MODE_ENFORCE &&
@@ -2782,6 +2793,7 @@ async function runHook(clientName, event, invocation) {
   // costs (injection-holdout.mjs). recordingContext is not a class: it is the
   // reply to the model's own wiki_write, and withholding it would be withholding
   // a tool result.
+  markHookStep('advice');
   let holdoutDir = null;
   if (clientName === 'claude-code') {
     try {
