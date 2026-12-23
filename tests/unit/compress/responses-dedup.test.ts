@@ -1,7 +1,7 @@
 import { expect, test } from '@jest/globals';
 import { compressResponses } from '../../../src/proxy/responses.js';
 import { tokenBenefit } from '../../../src/proxy/token-gate.js';
-import { compressJsonArray } from '../../../src/compress/json-fragments.js';
+import { compressJsonArray } from '../../../packages/core/src/compress/json-fragments.js';
 import {
   responseJsonEnvelope,
   replaceJsonText,
@@ -48,6 +48,29 @@ function run(input: unknown[]) {
     ).body.toString()
   ).input;
 }
+
+test('a refused shell splice contributes no stamp alongside accepted rewrites', () => {
+  const ambiguous = JSON.stringify({
+    chunk_id: 'a',
+    wall_time_seconds: 0.1,
+    exit_code: 0,
+    output: text,
+    nested: { output: 'other' },
+  });
+  const request = {
+    input: [
+      output(ambiguous, 1),
+      output(text.replaceAll('healthy', 'running'), 2),
+    ],
+  };
+  const result = compressResponses(
+    Buffer.from(JSON.stringify(request)),
+    request,
+    spill
+  );
+  expect(JSON.parse(result.body.toString()).input[0].output).toBe(ambiguous);
+  expect(result.stamps).toHaveLength(1);
+});
 
 test('repeated results keep a single compressed copy and never rewrite earlier items', () => {
   const input = [output(text, 1), output(text, 2), output(text, 3)];

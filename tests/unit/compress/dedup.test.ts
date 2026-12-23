@@ -1,9 +1,12 @@
 import { describe, it, expect } from '@jest/globals';
-import { dedupBlocks, MIN_DEDUP_BYTES } from '../../../src/compress/dedup.js';
-import type { DedupBlock } from '../../../src/compress/dedup.js';
+import {
+  dedupBlocks,
+  MIN_DEDUP_BYTES,
+} from '../../../packages/core/src/compress/dedup.js';
+import type { DedupBlock } from '../../../packages/core/src/compress/dedup.js';
 import { v1Frontier, v3History } from '../../../src/compress/strategy.js';
 import type { ProviderRequest } from '../../../src/compress/frontier.js';
-import { rehydrateSequence } from '../../../src/compress/rehydrate.js';
+import { rehydrateSequence } from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * Cross-block dedup: the same bytes, sent twice, charged twice.

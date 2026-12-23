@@ -37,8 +37,8 @@
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compressBlock } from '../../dist/compress/router.js';
-import { rehydrate } from '../../dist/compress/rehydrate.js';
+import { compressBlock } from '../../packages/core/dist/compress/router.js';
+import { rehydrate } from '../../packages/core/dist/compress/rehydrate.js';
 import { scanIdentifiers } from './identifiers.mjs';
 import { benchSpillPath } from './spill-sink.mjs';
 

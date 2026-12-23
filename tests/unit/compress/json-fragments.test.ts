@@ -2,14 +2,14 @@ import { test, expect } from '@jest/globals';
 import {
   compressJsonFragments,
   compressJsonArray,
-} from '../../../src/compress/json-fragments.js';
+} from '../../../packages/core/src/compress/json-fragments.js';
 import { compressResponses } from '../../../src/proxy/responses.js';
 
 import {
   expandJsonRecords,
   expandJsonRecordsByPosition,
-} from '../../../src/compress/rehydrate.js';
-import type { Stamp } from '../../../src/compress/types.js';
+} from '../../../packages/core/src/compress/rehydrate.js';
+import type { Stamp } from '../../../packages/core/src/compress/types.js';
 
 /**
  * THE SHIPPED DECODER, NOT A LOCAL COPY OF IT.

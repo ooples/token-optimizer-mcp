@@ -2,8 +2,8 @@ import { test, expect } from '@jest/globals';
 import {
   booleanFacts,
   rareBooleanRows,
-} from '../../../src/compress/json-facts.js';
-import { compressBlock } from '../../../src/compress/router.js';
+} from '../../../packages/core/src/compress/json-facts.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
 
 function counts(rows: unknown[]) {
   const text = booleanFacts(rows);

@@ -4,7 +4,7 @@ import {
   dedupImages,
   imageSize,
   isImageBlock,
-} from '../../../src/compress/images.js';
+} from '../../../packages/core/src/compress/images.js';
 import { v1Frontier } from '../../../src/compress/strategy.js';
 import type { ProviderRequest } from '../../../src/compress/frontier.js';
 

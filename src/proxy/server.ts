@@ -110,7 +110,10 @@ import { injectKnowledge } from '../compress/knowledge.js';
 import { digestOf, reinstatedIn } from './reinstated.js';
 import { record, libraryVersion } from '../telemetry/recorder.js';
 import { noteRequest, flushRollup } from '../telemetry/rollup.js';
-import type { SpillSink, Stamp } from '../compress/types.js';
+import type {
+  SpillSink,
+  Stamp,
+} from '@ooples/token-optimizer-core/compress/types.js';
 import {
   deadSpillRoots,
   processAlive,
@@ -118,7 +121,7 @@ import {
   spillBase,
   spillName,
   spillRootFor,
-} from '../compress/spill-path.js';
+} from '@ooples/token-optimizer-core/compress/spill-path.js';
 import { captureDir, captureRequest } from './capture.js';
 import { compressResponses } from './responses.js';
 import { compressChatCompletions } from './chat-completions.js';
@@ -161,7 +164,7 @@ import {
   type CompressionOptions,
   type PresetName,
   type Tuning,
-} from '../compress/options.js';
+} from '@ooples/token-optimizer-core/compress/options.js';
 import type { ProviderRequest } from '../compress/frontier.js';
 import { FeatureName, featureEnabled } from '../rollout/resolve.js';
 import {

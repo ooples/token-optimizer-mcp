@@ -2,8 +2,11 @@ import { compressResponses } from './responses.js';
 import { withResponsesKnowledge } from './responses-knowledge.js';
 import type { AnchorStore } from '../compress/anchor.js';
 import type { Finding } from '../compress/knowledge.js';
-import type { Tuning } from '../compress/options.js';
-import type { SpillSink, Stamp } from '../compress/types.js';
+import type { Tuning } from '@ooples/token-optimizer-core/compress/options.js';
+import type {
+  SpillSink,
+  Stamp,
+} from '@ooples/token-optimizer-core/compress/types.js';
 import type { CompressionFacts } from './accounting.js';
 
 const object = (value: unknown): value is Record<string, unknown> =>

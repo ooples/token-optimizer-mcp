@@ -24,8 +24,8 @@
  */
 
 import type { ProviderRequest } from './frontier.js';
-import { activeRanker } from './ranking.js';
-import type { EmbeddingCache } from './embedding.js';
+import { activeRanker } from '@ooples/token-optimizer-core/compress/ranking.js';
+import type { EmbeddingCache } from '@ooples/token-optimizer-core/compress/embedding.js';
 
 /** The regex search tool Anthropic ships for this. */
 export const TOOL_SEARCH_TYPE = 'tool_search_tool_regex_20251119';

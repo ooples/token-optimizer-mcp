@@ -22,6 +22,7 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
+  "references": [{ "path": "../packages/core" }],
   "include": ["**/*"],
   "exclude": ["**/*.spec.ts", "**/*.test.ts", "evals/**"]
 }

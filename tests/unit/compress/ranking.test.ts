@@ -4,10 +4,10 @@ import {
   rankerIsCustom,
   registerRanker,
   resetRanker,
-} from '../../../src/compress/ranking.js';
-import { ranker as lexicalRanker } from '../../../src/compress/relevance.js';
-import { compressJson } from '../../../src/compress/json.js';
-import type { Ranker } from '../../../src/compress/relevance.js';
+} from '../../../packages/core/src/compress/ranking.js';
+import { ranker as lexicalRanker } from '../../../packages/core/src/compress/relevance.js';
+import { compressJson } from '../../../packages/core/src/compress/json.js';
+import type { Ranker } from '../../../packages/core/src/compress/relevance.js';
 
 /**
  * Bringing your own relevance model.

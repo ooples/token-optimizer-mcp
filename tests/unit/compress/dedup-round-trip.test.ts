@@ -17,8 +17,8 @@ import {
   MIN_DEDUP_BYTES,
   type DedupBlock,
   type DedupResult,
-} from '../../../src/compress/dedup.js';
-import type { Stamp } from '../../../src/compress/types.js';
+} from '../../../packages/core/src/compress/dedup.js';
+import type { Stamp } from '../../../packages/core/src/compress/types.js';
 
 /**
  * A READER'S RULE, DELIBERATELY NOT THE EMITTER'S.

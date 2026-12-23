@@ -1,8 +1,8 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
-import { expandLog } from '../../../src/compress/expand-log.js';
-import { expandJsonRecords } from '../../../src/compress/rehydrate.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
+import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
+import { expandJsonRecords } from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * THE LAST TWO ENGINES CLAIMING `lossless` WITH NOTHING RECONSTRUCTING IT.

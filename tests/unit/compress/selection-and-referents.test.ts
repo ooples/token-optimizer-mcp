@@ -1,8 +1,8 @@
 import { describe, it, expect } from '@jest/globals';
-import { compressBlock } from '../../../src/compress/router.js';
-import { dedupBlocks } from '../../../src/compress/dedup.js';
-import type { DedupBlock } from '../../../src/compress/dedup.js';
-import { DEFAULT_TUNING } from '../../../src/compress/options.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
+import { dedupBlocks } from '../../../packages/core/src/compress/dedup.js';
+import type { DedupBlock } from '../../../packages/core/src/compress/dedup.js';
+import { DEFAULT_TUNING } from '../../../packages/core/src/compress/options.js';
 
 /**
  * THE ENCODER IS TESTED; THE CHOICE OF ENCODER IS NOT.

@@ -2,12 +2,12 @@ import { describe, it, expect } from '@jest/globals';
 import {
   compressJsonArray,
   positionList,
-} from '../../../src/compress/json-fragments.js';
-import { compressBlock } from '../../../src/compress/router.js';
+} from '../../../packages/core/src/compress/json-fragments.js';
+import { compressBlock } from '../../../packages/core/src/compress/router.js';
 import {
   expandJsonRecordsByPosition,
   rehydrate,
-} from '../../../src/compress/rehydrate.js';
+} from '../../../packages/core/src/compress/rehydrate.js';
 
 /**
  * THREE EXACT REWRITES OF THE BY-POSITION ENCODING, EACH CHECKED ON FACTS.

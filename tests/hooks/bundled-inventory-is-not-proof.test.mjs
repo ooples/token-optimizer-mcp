@@ -65,6 +65,7 @@ function baseEnv() {
   return {
     ...env,
     TOKEN_OPTIMIZER_NUDGE_AFTER: '1',
+    TOKEN_OPTIMIZER_UNROOTED_DIR: join(workspace, '.unrooted'),
     TOKEN_OPTIMIZER_STATE_DIR: join(workspace, '.state'),
     TOKEN_OPTIMIZER_WIKI_DIR: join(workspace, '.wiki'),
     TOKEN_OPTIMIZER_SHARED_DIR: join(workspace, '.shared'),

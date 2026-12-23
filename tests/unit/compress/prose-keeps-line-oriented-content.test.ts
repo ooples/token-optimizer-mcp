@@ -12,7 +12,10 @@
  */
 
 import { describe, expect, it } from '@jest/globals';
-import { compressProse, looksLikeProse } from '../../../src/compress/prose.js';
+import {
+  compressProse,
+  looksLikeProse,
+} from '../../../packages/core/src/compress/prose.js';
 
 const PARAGRAPHS = [
   'The release waiter polls the registry until the published version resolves or the budget runs out.',

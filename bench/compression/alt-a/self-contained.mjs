@@ -39,8 +39,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-import { compressBlock } from '../../../dist/compress/router.js';
-import { imageSize } from '../../../dist/compress/images.js';
+import { compressBlock } from '../../../packages/core/dist/compress/router.js';
+import { imageSize } from '../../../packages/core/dist/compress/images.js';
 import { stubbedCaptureRefusal } from '../capture-guard.mjs';
 import { offloadMarkers } from '../offload.mjs';
 import { degradationRefusal } from '../competitor-health.mjs';

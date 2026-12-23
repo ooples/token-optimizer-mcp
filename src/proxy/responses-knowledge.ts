@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { AnchorStore } from '../compress/anchor.js';
 import { knowledgeBlock, type Finding } from '../compress/knowledge.js';
-import type { Tuning } from '../compress/options.js';
+import type { Tuning } from '@ooples/token-optimizer-core/compress/options.js';
 import type { CompressionFacts } from './accounting.js';
 
 // Owned by a proxy instance, never shared between project roots. Remember null
