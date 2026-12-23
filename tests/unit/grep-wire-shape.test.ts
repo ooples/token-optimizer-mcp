@@ -339,6 +339,126 @@ describe('smart_grep wire shape', () => {
     expect(sent.constructor).toEqual([[2, 'b']]);
   });
 
+  it('shares context only inside the returned page and keeps all requested lines', async () => {
+    const previous = process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+    process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = '1';
+    const result = await search('settings', {
+      includeContext: true,
+      contextBefore: 2,
+      contextAfter: 2,
+      includeColumn: true,
+      offset: 3,
+      limit: 20,
+    }).finally(() => {
+      if (previous === undefined)
+        delete process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+      else process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = previous;
+    });
+    const { matches = [], ...envelope } = result;
+    expect(matches).toHaveLength(20);
+    expect(result.metadata.contextNote).toMatch(/shared/);
+    const hits = compactGrepMatches(matches, true);
+    const page = hits[matches[0].file];
+    const visible = new Map<number, string>();
+    for (const [line, text, extra] of page) {
+      const before = extra?.before ?? [];
+      before.forEach((v, i) => visible.set(line - before.length + i, v));
+      visible.set(line, text);
+      extra?.after?.forEach((v, i) => visible.set(line + 1 + i, v));
+    }
+    expect(visible.size).toBe(24);
+    for (const [i, match] of matches.entries()) {
+      expect(match.before).toHaveLength(2);
+      expect(match.after).toHaveLength(2);
+      expect(page[i][2]?.columns).toEqual(match.columns ?? [match.column]);
+      const expected = [...match.before!, match.line, ...match.after!];
+      expected.forEach((value, j) =>
+        expect(visible.get(match.lineNumber - 2 + j)).toBe(value)
+      );
+    }
+
+    // Rendering one hit at a time reproduces the old repeated context.
+    const repeated = {
+      [matches[0].file]: matches.map((m) => compactGrepMatches([m])[m.file][0]),
+    };
+    const original = tokenCounter.count(
+      JSON.stringify({
+        ...envelope,
+        metadata: { ...envelope.metadata, contextNote: undefined },
+        hits: repeated,
+      })
+    ).tokens;
+    const sent = tokenCounter.count(
+      JSON.stringify({ ...envelope, hits })
+    ).tokens;
+    expect(sent).toBeLessThan(original / 2);
+    expect(result.metadata.tokenCount).toBe(
+      tokenCounter.count(JSON.stringify({ hits })).tokens
+    );
+  });
+
+  it('keeps context when a nearby hit has different displayed text or belongs to another file', () => {
+    const hits = compactGrepMatches(
+      [
+        {
+          file: 'a.ts',
+          lineNumber: 1,
+          line: 'prefix...',
+          after: ['first 2000 chars'],
+        },
+        {
+          file: 'a.ts',
+          lineNumber: 2,
+          line: '...match...',
+          before: ['prefix in full'],
+          after: ['x'],
+        },
+        { file: 'b.ts', lineNumber: 3, line: 'x', before: ['...match...'] },
+      ],
+      true
+    );
+    expect(hits['a.ts'][0][2]?.after).toEqual(['first 2000 chars']);
+    expect(hits['a.ts'][1][2]).toEqual({
+      before: ['prefix in full'],
+      after: ['x'],
+    });
+    expect(hits['b.ts'][0][2]?.before).toEqual(['...match...']);
+  });
+
+  it('leaves a short context overlap intact when the note would cost more', () => {
+    const hits = compactGrepMatches(
+      [
+        { file: 'a.ts', lineNumber: 1, line: 'a', after: ['b'] },
+        { file: 'a.ts', lineNumber: 2, line: 'b', before: ['a'] },
+      ],
+      true
+    );
+    expect(hits['a.ts']).toEqual([
+      [1, 'a', { after: ['b'] }],
+      [2, 'b', { before: ['a'] }],
+    ]);
+  });
+
+  it('leaves a shared gap anchored to the previous hit', () => {
+    const shared = 'a long shared line of context '.repeat(5);
+    const hits = compactGrepMatches(
+      [
+        { file: 'a.ts', lineNumber: 2, line: 'hit A', after: ['left', shared] },
+        {
+          file: 'a.ts',
+          lineNumber: 6,
+          line: 'hit B',
+          before: [shared, 'right'],
+        },
+      ],
+      true
+    );
+    expect(hits['a.ts']).toEqual([
+      [2, 'hit A', { after: ['left', shared] }],
+      [6, 'hit B', { before: ['right'] }],
+    ]);
+  });
+
   it('keeps requested columns and context', () => {
     const hits = compactGrepMatches([
       {

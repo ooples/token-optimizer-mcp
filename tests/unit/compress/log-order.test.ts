@@ -1,8 +1,89 @@
 import { describe, it, expect } from '@jest/globals';
+import { resolveTuning } from '../../../packages/core/src/compress/options.js';
 import { compressLog } from '../../../packages/core/src/compress/log.js';
 import { expandLog } from '../../../packages/core/src/compress/expand-log.js';
 
 describe('lossless log order and whitespace', () => {
+  it('checks every UTC tick across midnight and rejects a damaged cadence', () => {
+    const lines = Array.from(
+      { length: 140 },
+      (_, i) =>
+        new Date(Date.UTC(2026, 11, 31, 23, 58, 2 * i))
+          .toISOString()
+          .replace('.000Z', 'Z') +
+        ' INFO scheduler heartbeat acknowledged by peer'
+    );
+    const input = lines.join('\n');
+    const tuning = resolveTuning({ compactLogTimestamps: true });
+    const out = compressLog(input, { tuning });
+    expect(out.text).toContain('repeat 139×2s=278s');
+    expect(compressLog(input).text).not.toContain('[... repeat ');
+    expect(expandLog(out.text, out.stamp)).toBe(input);
+    for (const change of [0, 1, 3, 1.5]) {
+      expect(() =>
+        expandLog(out.text.replace('×2s', '×' + change + 's'), out.stamp)
+      ).toThrow();
+    }
+    lines[110] = lines[109];
+    const missed = compressLog(lines.join('\n'), { tuning });
+    expect(missed.text).not.toContain('[... repeat ');
+    expect(expandLog(missed.text, missed.stamp)).toBe(lines.join('\n'));
+  });
+
+  it('shares timestamp edges without inferring the order or cadence of polls', () => {
+    const lines = Array.from({ length: 180 }, (_, i) => {
+      const seconds = (i * 47) % 120;
+      const stamp = new Date(
+        Date.UTC(2026, 11, 23, 12, 15, seconds)
+      ).toISOString();
+      return `[${stamp}]  INFO health check passed`;
+    });
+    const input = lines.join('\r\n') + '\r\n';
+    const out = compressLog(input, {
+      tuning: resolveTuning({ compactLogTimestamps: true }),
+    });
+    expect(compressLog(input).text).not.toContain('"middles"');
+    expect(out.lossless).toBe(true);
+    expect(out.text.length).toBeLessThan(input.length / 4);
+    expect(out.text).toContain('"lead":"[2026-12-23T12:1"');
+    expect(out.text).toContain('"tail":".000Z]  "');
+    expect(expandLog(out.text, out.stamp)).toBe(input);
+    const damaged = out.text.replace(/"middles":\["[^"]*",/, '"middles":[');
+    expect(() => expandLog(damaged, out.stamp)).toThrow();
+  });
+
+  it('does not overlap shared edges on the shortest timestamp', () => {
+    const body = 'INFO queued and waiting for a free slot in the worker pool';
+    const input = [
+      body,
+      '2026-12-23T12:00:00.0Z ' + body,
+      ...Array.from(
+        { length: 60 },
+        (_, i) => `2026-12-23T12:00:00.0${i}Z ${body}`
+      ),
+    ].join('\n');
+    const out = compressLog(input, {
+      tuning: resolveTuning({ compactLogTimestamps: true }),
+    });
+    expect(out.text).toContain('"middles":["","0","1"');
+    expect(expandLog(out.text, out.stamp)).toBe(input);
+  });
+
+  it('still expands the original full timestamp list', () => {
+    const input = ['10:01:00 ', '10:01:01 ', '10:01:02 ']
+      .map((prefix) => prefix + 'INFO ' + 'ready '.repeat(40))
+      .join('\n');
+    const out = compressLog(input);
+    const list = '"copies":["10:01:01 ","10:01:02 "]';
+    expect(out.text).toContain(list);
+    for (const malformed of ['"copies":"ab"', '"copies":[1,2]']) {
+      expect(() =>
+        expandLog(out.text.replace(list, malformed), out.stamp)
+      ).toThrow();
+    }
+    expect(expandLog(out.text, out.stamp)).toBe(input);
+  });
+
   it('does not wrap input that already resembles its template encoding', () => {
     const input =
       'INFO ready with a long repeated status\n'.repeat(20) +

@@ -124,6 +124,7 @@ import {
 } from '@ooples/token-optimizer-core/compress/spill-path.js';
 import { captureDir, captureRequest } from './capture.js';
 import { compressResponses } from './responses.js';
+import { compactGeminiClocks } from './gemini-clocks.js';
 import { compressChatCompletions } from './chat-completions.js';
 import {
   shapeOutput,
@@ -574,7 +575,7 @@ function compressBodyOnce(
   tuning?: Tuning,
   /** True when `findings` came from a graph shared across projects. */
   sharedGraph?: boolean,
-  wireFormat?: 'chat-completions',
+  wireFormat?: 'chat-completions' | 'gemini',
   suppressKnowledge?: boolean
 ): CompressedBody {
   // READ ONCE, FROM THE BUFFER THE HANDLER KEYED: shaping below may replace
@@ -750,6 +751,12 @@ function compressBodyOnce(
   const asRecord = parsed as unknown as Record<string, unknown>;
   if (typeof asRecord.model === 'string' && asRecord.model !== '')
     model = asRecord.model;
+  if (wireFormat === 'gemini' && tuning?.compactLogTimestamps) {
+    const result = compactGeminiClocks(body, asRecord, tuning);
+    return result
+      ? withModel(result)
+      : unchanged('no eligible Gemini shell log');
+  }
   const shapeFormat: WireFormat =
     wireFormat === 'chat-completions'
       ? 'chat-completions'
@@ -1296,7 +1303,7 @@ export function compressBody(
   findings?: readonly Finding[],
   tuning: Tuning = PROXY_TUNING,
   sharedGraph?: boolean,
-  wireFormat?: 'chat-completions'
+  wireFormat?: 'chat-completions' | 'gemini'
 ): CompressedBody {
   const first = compressBodyOnce(
     body,
@@ -2231,6 +2238,8 @@ export async function startProxy(options: ProxyOptions = {}): Promise<{
   const knowledgeChars = knowledgeCharsFromEnv(process.env);
   const tuning = resolveProxyTuning(
     {
+      compactLogTimestamps:
+        process.env.TOKEN_OPTIMIZER_COMPACT_LOG_TIMESTAMPS === '1',
       ...(knowledgeChars === undefined
         ? {}
         : { knowledgeBudgetChars: knowledgeChars }),
@@ -2508,6 +2517,7 @@ export async function startProxy(options: ProxyOptions = {}): Promise<{
 
       const transformStarted = performance.now();
       const spilledBefore = spilledBlocks;
+      const endpoint = (requestPath(req.url) ?? '').split('?')[0];
       const { body: next, summary } = compressBody(
         body,
         spill,
@@ -2515,11 +2525,13 @@ export async function startProxy(options: ProxyOptions = {}): Promise<{
         findings,
         tuning,
         sharedGraphFlag,
-        /\/chat\/completions\/?$/.test(
-          (requestPath(req.url) ?? '').split('?')[0]
-        )
+        /\/chat\/completions\/?$/.test(endpoint)
           ? 'chat-completions'
-          : undefined
+          : /\/models\/[^/]+:(?:streamGenerateContent|generateContent)$/.test(
+                endpoint
+              )
+            ? 'gemini'
+            : undefined
       );
       refreshFindings();
       // WITHHELD UNITS BELONG HERE TOO, and their absence read as a product

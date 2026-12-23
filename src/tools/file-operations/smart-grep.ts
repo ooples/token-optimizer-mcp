@@ -78,19 +78,75 @@ type HitExtra = {
  * and the distinct summary carries every matched text.
  */
 export function compactGrepMatches(
-  matches: GrepMatch[]
+  matches: GrepMatch[],
+  share = false
 ): Record<string, CompactHit[]> {
+  return packGrepPage(matches, share).hits;
+}
+
+const CONTEXT_NOTE =
+  'Overlapping context is shared by line number within each file on this page.';
+
+/** Match exact displayed bytes. A long hit's window may differ from its context prefix. */
+function displayedAt(hit: GrepMatch, line: number): string | undefined {
+  const offset = line - hit.lineNumber;
+  if (offset === 0) return hit.line;
+  return offset < 0 ? hit.before?.at(offset) : hit.after?.[offset - 1];
+}
+
+function packGrepPage(
+  matches: GrepMatch[],
+  share: boolean
+): {
+  hits: Record<string, CompactHit[]>;
+  shared: boolean;
+} {
+  let savedChars = 0;
   // A Map, not an object literal: a file named `__proto__` assigned onto `{}`
   // sets the object's prototype instead of adding a key, and its hits vanish
   // from the JSON. Object.fromEntries defines every key as an own property.
   const byFile = new Map<string, CompactHit[]>();
-  for (const m of matches) {
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
     const extra: HitExtra = {};
     const columns =
       m.columns ?? (m.column !== undefined ? [m.column] : undefined);
     if (columns) extra.columns = columns;
-    if (m.before?.length) extra.before = m.before;
-    if (m.after?.length) extra.after = m.after;
+    // Trim only the far ends so remaining arrays stay adjacent to their hit.
+    // Before lines may be supplied by the previous hit and its context. After
+    // lines are shared only from the next hit onward, never from its before
+    // array. This gives every line between two hits a non-circular owner.
+    if (m.before?.length) {
+      const prev = matches[i - 1];
+      let start = 0;
+      if (share && prev?.file === m.file && prev.lineNumber < m.lineNumber) {
+        const first = m.lineNumber - m.before.length;
+        while (
+          start < m.before.length &&
+          displayedAt(prev, first + start) === m.before[start]
+        ) {
+          savedChars += m.before[start].length + 3;
+          start++;
+        }
+      }
+      if (start < m.before.length)
+        extra.before = start ? m.before.slice(start) : m.before;
+    }
+    if (m.after?.length) {
+      const next = matches[i + 1];
+      let end = m.after.length;
+      if (share && next?.file === m.file && next.lineNumber > m.lineNumber) {
+        while (
+          m.lineNumber + end >= next.lineNumber &&
+          displayedAt(next, m.lineNumber + end) === m.after[end - 1]
+        ) {
+          savedChars += m.after[end - 1].length + 3;
+          end--;
+        }
+      }
+      if (end)
+        extra.after = end === m.after.length ? m.after : m.after.slice(0, end);
+    }
     if (m.contextOmitted) extra.contextOmitted = m.contextOmitted;
     const hit: CompactHit = Object.keys(extra).length
       ? [m.lineNumber, m.line, extra]
@@ -99,7 +155,11 @@ export function compactGrepMatches(
     if (list) list.push(hit);
     else byFile.set(m.file, [hit]);
   }
-  return Object.fromEntries(byFile);
+  // Sharing one short line can cost more than repeating it once the page
+  // explains the overlap. Keep the original layout for these small cases.
+  if (savedChars && savedChars <= CONTEXT_NOTE.length + 20)
+    return packGrepPage(matches, false);
+  return { hits: Object.fromEntries(byFile), shared: savedChars > 0 };
 }
 
 /**
@@ -683,6 +743,7 @@ export interface SmartGrepResult {
     searchTruncatedBy?: TruncationReason;
     /** What to do about it, in the caller's terms. */
     searchNote?: string;
+    contextNote?: string;
     filesWithMatches: number;
     returnedMatches: number;
     truncated: boolean;
@@ -857,8 +918,11 @@ export class SmartGrepTool {
       }
 
       // Check cache first
+      const shareContext =
+        process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT === '1';
       const cacheKey = generateCacheKey('grep', {
-        measurementContract: 3,
+        measurementContract: 4,
+        shareContext,
         pattern,
         options: opts,
         // Any write through this server invalidates every cached search.
@@ -1262,15 +1326,23 @@ export class SmartGrepTool {
         originalTokenCount: Number.MAX_SAFE_INTEGER,
         duration: Number.MAX_SAFE_INTEGER,
       };
-      const pageSize = (matches: GrepMatch[], alongside: object = {}) =>
+      // Fit without sharing, preserving the raw API and cached page budget.
+      const wireSize = (
+        page: ReturnType<typeof packGrepPage>,
+        alongside: object
+      ) =>
         this.tokenCounter.count(
           JSON.stringify({
             ...result,
-            metadata: metadataBound,
+            metadata: page.shared
+              ? { ...metadataBound, contextNote: CONTEXT_NOTE }
+              : metadataBound,
             ...alongside,
-            hits: compactGrepMatches(matches),
+            hits: page.hits,
           })
         ).tokens;
+      const pageSize = (matches: GrepMatch[], alongside: object = {}) =>
+        wireSize(packGrepPage(matches, false), alongside);
 
       if (pageSize([]) > MAX_RESPONSE_TOKENS) {
         // The full pattern still drives the search; only its echo and optional hint need to fit.
@@ -1382,13 +1454,19 @@ export class SmartGrepTool {
         result.files = Array.from(filesWithMatches);
         payload = { files: result.files };
       } else {
+        const alongside = distinct ? { distinct } : {};
+        let page = packGrepPage(paginatedMatches, shareContext);
+        if (page.shared) {
+          // Repeated whitespace can be cheaper than the overlap note.
+          const original = packGrepPage(paginatedMatches, false);
+          if (wireSize(page, alongside) < wireSize(original, alongside))
+            result.metadata.contextNote = CONTEXT_NOTE;
+          else page = original;
+        }
         result.matches = paginatedMatches;
         if (distinct) result.distinct = distinct;
         result.metadata.returnedMatches = paginatedMatches.length;
-        payload = {
-          hits: compactGrepMatches(paginatedMatches),
-          ...(distinct ? { distinct } : {}),
-        };
+        payload = { hits: page.hits, ...alongside };
       }
       result.metadata.truncated = truncated;
       const resultTokens = this.tokenCounter.count(

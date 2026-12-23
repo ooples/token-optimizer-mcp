@@ -45,6 +45,8 @@ export interface CompressionOptions {
   readonly maxLiveShare?: number;
   /** Repeated lines needed before a log run folds. Default 3. */
   readonly minRun?: number;
+  /** Share repeated clock fragments. Requires a decoder supporting the new format. */
+  readonly compactLogTimestamps?: boolean;
   /** Smallest repeated block worth a back-reference, in bytes. Default 600. */
   readonly minDedupBytes?: number;
   /**
@@ -199,6 +201,7 @@ export const DEFAULT_TUNING: Tuning = Object.freeze({
   minBodyLines: 2,
   maxLiveShare: 0.5,
   minRun: 3,
+  compactLogTimestamps: false,
   minDedupBytes: 600,
   coldMessageLimit: 4,
   knowledgeBudgetChars: 2000,
@@ -323,6 +326,7 @@ export function resolveTuning(
     minBodyLines: pick('minBodyLines'),
     maxLiveShare: pick('maxLiveShare'),
     minRun: pick('minRun'),
+    compactLogTimestamps: pick('compactLogTimestamps'),
     minDedupBytes: pick('minDedupBytes'),
     coldMessageLimit: pick('coldMessageLimit'),
     knowledgeBudgetChars: pick('knowledgeBudgetChars'),

@@ -36,6 +36,7 @@ function decodeValue(value: string): string {
 function patterns(stamp: Stamp): {
   readonly scattered: RegExp;
   readonly period: RegExp;
+  readonly cadence: RegExp;
   readonly adjacent: RegExp;
 } {
   const tag = stampPattern(stamp);
@@ -49,6 +50,9 @@ function patterns(stamp: Stamp): {
       '^\\[\\.\\.\\. previous (\\d+) log lines repeat (\\d+) more times, verbatim and in order' +
         tag +
         '\\]$'
+    ),
+    cadence: new RegExp(
+      '^\\[\\.\\.\\. repeat (\\d+)×(\\d+)s=(\\d+)s' + tag + '\\]$'
     ),
     adjacent: new RegExp(
       '^\\[\\.\\.\\. the same line, (\\d+) more times?(?: with prefix replacements (\\{.*\\}))?' +
@@ -130,26 +134,62 @@ export function expandLog(text: string, stamp: Stamp = null): string {
   const lines = restoreIndexed(restoreIndexed(text.split('\n'), true), false);
   const result: string[] = [];
   for (const line of lines) {
+    const cadence = marker.cadence.exec(line);
     const period = marker.period.exec(line);
     const adjacent = marker.adjacent.exec(line);
     if (period) {
       const block = result.slice(-Number(period[1]));
       for (let n = 0; n < Number(period[2]); n++) result.push(...block);
+    } else if (cadence) {
+      const [, count, step, elapsed] = cadence;
+      const first = result.at(-1)!;
+      const n = Number(count);
+      const seconds = Number(step);
+      assert(n > 0 && n <= 100_000 && n * first.length <= 16_777_216);
+      assert(seconds > 0 && Number.isSafeInteger(seconds * n));
+      assert.equal(seconds * n, Number(elapsed));
+      // The writer only accepts canonical seconds-precision UTC plus one space.
+      const start = Date.parse(first.slice(0, 20));
+      const prefix = (i: number) =>
+        new Date(start + i * seconds * 1000)
+          .toISOString()
+          .replace('.000Z', 'Z ');
+      assert.equal(prefix(0), first.slice(0, 21));
+      assert.equal(prefix(n).length, 21);
+      for (let i = 1; i <= n; i++) result.push(prefix(i) + first.slice(21));
     } else if (adjacent) {
       const first = result.at(-1)!;
       if (!adjacent[2])
         for (let n = 0; n < Number(adjacent[1]); n++) result.push(first);
       else {
-        const data: { firstPrefix: string; copies: string[] } = JSON.parse(
-          adjacent[2]
-        );
+        const data:
+          | { firstPrefix: string; copies: string[] }
+          | {
+              firstPrefix: string;
+              lead: string;
+              middles: string[];
+              tail: string;
+            } = JSON.parse(adjacent[2]);
+        assert.equal(typeof data.firstPrefix, 'string');
         assert(first.startsWith(data.firstPrefix));
-        assert.equal(data.copies.length, Number(adjacent[1]));
-        result.push(
-          ...data.copies.map(
-            (prefix) => prefix + first.slice(data.firstPrefix.length)
-          )
-        );
+        const body = first.slice(data.firstPrefix.length);
+        if ('middles' in data) {
+          assert.equal(typeof data.lead, 'string');
+          assert.equal(typeof data.tail, 'string');
+          assert(Array.isArray(data.middles));
+          assert.equal(data.middles.length, Number(adjacent[1]));
+          for (const middle of data.middles) {
+            assert.equal(typeof middle, 'string');
+            result.push(data.lead + middle + data.tail + body);
+          }
+        } else {
+          assert(Array.isArray(data.copies));
+          assert.equal(data.copies.length, Number(adjacent[1]));
+          for (const prefix of data.copies) {
+            assert.equal(typeof prefix, 'string');
+            result.push(prefix + body);
+          }
+        }
       }
     } else if (isStamped(line, stamp)) {
       // ASKED OF THE STAMP, NOT OF THE SHAPE. This branch used to read

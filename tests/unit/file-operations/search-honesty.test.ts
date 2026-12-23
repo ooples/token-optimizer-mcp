@@ -72,26 +72,61 @@ describe('search tools bound their output', () => {
     return { dir, counter: new TokenCounter(), cache };
   }
 
-  it('never returns a response larger than a context window', async () => {
+  it('repeats whitespace when the sharing note costs more tokens', async () => {
     const { dir, counter, cache } = bigRepo();
+    const path = join(dir, 'whitespace.txt');
+    writeFileSync(path, 'needle\n' + ' '.repeat(300) + '\nneedle');
     const grep = new SmartGrepTool(cache, counter, new MetricsCollector());
-
-    const r = await grep.grep('export function', {
-      cwd: dir,
-      files: ['src/**/*.ts'],
-      includeContext: true,
-      contextBefore: 3,
-      contextAfter: 2,
-      useCache: false,
-    });
-
-    const paid = counter.count(JSON.stringify(r)).tokens;
-    expect(paid).toBeLessThan(12_000);
-    // 4,800 matches exist; the response must say it did not return them all.
-    expect(r.metadata.totalMatches).toBeGreaterThan(1000);
-    expect(r.matches!.length).toBeLessThan(r.metadata.totalMatches);
-    expect(r.metadata.truncated).toBe(true);
+    const previous = process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+    process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = '1';
+    try {
+      const r = await grep.grep('needle', {
+        path,
+        includeContext: true,
+        contextBefore: 1,
+        contextAfter: 1,
+      });
+      expect(r.matches).toHaveLength(2);
+      expect(r.metadata.contextNote).toBeUndefined();
+    } finally {
+      if (previous === undefined)
+        delete process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+      else process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = previous;
+    }
   });
+
+  it.each(['0', '1'])(
+    'bounds the raw response with context sharing set to %s',
+    async (share) => {
+      const previous = process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+      process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = share;
+      const { dir, counter, cache } = bigRepo();
+      const grep = new SmartGrepTool(cache, counter, new MetricsCollector());
+
+      const r = await grep
+        .grep('export function', {
+          cwd: dir,
+          files: ['src/**/*.ts'],
+          includeContext: true,
+          contextBefore: 3,
+          contextAfter: 2,
+          useCache: false,
+        })
+        .finally(() => {
+          if (previous === undefined)
+            delete process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+          else process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = previous;
+        });
+      expect(Boolean(r.metadata.contextNote)).toBe(share === '1');
+
+      const paid = counter.count(JSON.stringify(r)).tokens;
+      expect(paid).toBeLessThan(12_000);
+      // 4,800 matches exist; the response must say it did not return them all.
+      expect(r.metadata.totalMatches).toBeGreaterThan(1000);
+      expect(r.matches!.length).toBeLessThan(r.metadata.totalMatches);
+      expect(r.metadata.truncated).toBe(true);
+    }
+  );
 
   it('does not price corpus bytes as avoided grep context', async () => {
     const { dir, counter, cache } = bigRepo();
