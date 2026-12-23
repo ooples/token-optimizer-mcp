@@ -10,12 +10,19 @@
  */
 
 import type { ClientRequest, IncomingMessage, RequestOptions } from 'node:http';
+import { isIP, type Socket } from 'node:net';
 
-/** How long one address may take to connect before the next one is tried. */
+/** How long one address may take to connect before it is given up. */
 export const CONNECT_TIMEOUT_MS = 5_000;
 
 /** The wait before each further connection attempt; its length is the bound. */
 export const CONNECT_RETRY_DELAYS_MS: readonly number[] = [250, 1_000];
+
+/**
+ * Node times out every address except the last. Ours runs this much later, so
+ * that where both apply Node's fires first and moves on to the next address.
+ */
+const CONNECT_TIMEOUT_GRACE_MS = 50;
 
 /** The longest delay a Node timer accepts. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -54,6 +61,65 @@ export function transportReason(error: Error): string {
   return code || causes || error.name || 'unknown error';
 }
 
+const connectTimedOut = (address: string, port: unknown): Error =>
+  Object.assign(new Error(`connect ETIMEDOUT ${address}:${port}`), {
+    code: 'ETIMEDOUT',
+  });
+
+/**
+ * Applies the limit to the last or only address, which Node leaves to the
+ * operating system. The limit starts again with each address, and name lookup
+ * is not counted.
+ */
+function limitConnect(
+  socket: Socket,
+  options: RequestOptions,
+  limitMs: number,
+  giveUp: (error: Error) => void
+): void {
+  const errors: Error[] = [];
+  let timer: NodeJS.Timeout | undefined;
+  let check: NodeJS.Immediate | undefined;
+  const stop = (): void => {
+    clearTimeout(timer);
+    clearImmediate(check);
+  };
+  const start = (address: string, port: unknown): void => {
+    stop();
+    timer = setTimeout(
+      () => {
+        // One more pass of the event loop: on a busy machine the connect may
+        // have completed while the loop was blocked, with its event still due.
+        check = setImmediate(() => {
+          if (!socket.connecting) return;
+          errors.push(connectTimedOut(address, port));
+          giveUp(
+            errors.length === 1
+              ? errors[0]
+              : Object.assign(new AggregateError(errors), { code: 'ETIMEDOUT' })
+          );
+        });
+      },
+      Math.min(limitMs + CONNECT_TIMEOUT_GRACE_MS, MAX_TIMER_MS)
+    );
+  };
+  socket.on('connectionAttempt', start);
+  socket.on('connectionAttemptTimeout', (address: string, port: number) =>
+    errors.push(connectTimedOut(address, port))
+  );
+  socket.on(
+    'connectionAttemptFailed',
+    (_address: string, _port: number, _family: number, error: Error) =>
+      errors.push(error)
+  );
+  socket.once('connect', stop);
+  socket.once('close', stop);
+  // A literal address needs no lookup, so its attempt began before the request
+  // handed us the socket.
+  const host = String(options.hostname ?? '');
+  if (isIP(host)) start(host, options.port);
+}
+
 type Send = (
   options: RequestOptions,
   onResponse: (response: IncomingMessage) => void
@@ -78,10 +144,11 @@ export function sendUpstream(
   onResponse: (response: IncomingMessage) => void,
   onError: (error: Error, attempts: number) => void
 ): { destroy(): void } {
+  const limitMs = connectTimeoutFromEnv();
   // Read by net.connect; not every version of Node's types lists it here.
   const connectOptions: RequestOptions & {
     autoSelectFamilyAttemptTimeout: number;
-  } = { ...options, autoSelectFamilyAttemptTimeout: connectTimeoutFromEnv() };
+  } = { ...options, autoSelectFamilyAttemptTimeout: limitMs };
   let attempts = 0;
   let destroyed = false;
   let request: ClientRequest;
@@ -100,11 +167,14 @@ export function sendUpstream(
       onResponse(response);
     });
     request.once('socket', (socket) => {
-      if (socket.connecting)
-        socket.once('connect', () => {
-          established = true;
-        });
-      else established = true;
+      if (!socket.connecting) {
+        established = true;
+        return;
+      }
+      socket.once('connect', () => {
+        established = true;
+      });
+      limitConnect(socket, options, limitMs, (error) => request.destroy(error));
     });
     request.on('error', (error) => {
       if (failed) return;

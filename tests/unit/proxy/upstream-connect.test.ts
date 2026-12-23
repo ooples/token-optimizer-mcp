@@ -55,6 +55,8 @@ let proxy: Awaited<ReturnType<typeof startProxy>>;
 let connects: Record<string, unknown>[];
 /** How many of the next connections to the upstream fail before connecting. */
 let failures: number;
+/** How many of the next connections to the upstream never complete. */
+let stalls: number;
 
 const close = (server: Server) =>
   new Promise<void>((resolve) => {
@@ -86,6 +88,7 @@ beforeEach(async () => {
 
   connects = [];
   failures = 0;
+  stalls = 0;
   const connect = Socket.prototype.connect as (...args: unknown[]) => Socket;
   jest.spyOn(Socket.prototype, 'connect').mockImplementation(function (
     this: Socket,
@@ -95,6 +98,11 @@ beforeEach(async () => {
     if (Number(options?.port) !== upstreamPort)
       return connect.apply(this, args);
     connects.push(options);
+    if (stalls > 0) {
+      stalls -= 1;
+      this.connecting = true;
+      return this;
+    }
     if (failures === 0) return connect.apply(this, args);
     failures -= 1;
     this.connecting = true;
@@ -243,8 +251,73 @@ test('a second error from the same attempt cannot enqueue another request', asyn
   requests[1].emit('socket', { connecting: false });
   requests[1].emit('error', new Error('already connected'));
   requests[1].emit('error', new Error('second terminal error'));
-  relay.destroy();
+  // Longer than every retry delay: a third request would have been made by now.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
   expect(requests).toHaveLength(2);
   expect(report).toHaveBeenCalledTimes(1);
   expect(report).toHaveBeenCalledWith(expect.any(Error), 2);
+  relay.destroy();
+});
+
+test('the only address is given up at the limit, and the request is retried', async () => {
+  process.env.TOKEN_OPTIMIZER_PROXY_CONNECT_TIMEOUT_MS = '100';
+  stalls = 1;
+  const response = await post();
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(connects).toHaveLength(2);
+  expect(received).toEqual(['{"once":true}']);
+});
+
+test('an only address that never connects is named in the 502', async () => {
+  process.env.TOKEN_OPTIMIZER_PROXY_CONNECT_TIMEOUT_MS = '100';
+  stalls = Infinity;
+  const response = await post();
+  expect(response.status).toBe(502);
+  expect(await response.text()).toContain(
+    `connect ETIMEDOUT 127.0.0.1:${upstreamPort} (after ${MAX_ATTEMPTS} connection attempts)`
+  );
+  expect(received).toEqual([]);
+});
+
+test('the limit does not end a request whose connection was made in time', async () => {
+  process.env.TOKEN_OPTIMIZER_PROXY_CONNECT_TIMEOUT_MS = '100';
+  handle = (_req, res) => setTimeout(() => res.end('{}'), 400);
+  const response = await post();
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(connects).toHaveLength(1);
+});
+
+test('the last of several addresses gets the whole limit, and every error is kept', async () => {
+  process.env.TOKEN_OPTIMIZER_PROXY_CONNECT_TIMEOUT_MS = '200';
+  const socket = Object.assign(new EventEmitter(), { connecting: true });
+  const request = Object.assign(new EventEmitter(), {
+    end() {},
+    destroy: jest.fn<(error?: Error) => void>(),
+  });
+  const relay = sendUpstream(
+    () => request as unknown as ClientRequest,
+    { hostname: 'upstream.test', port: 443 },
+    Buffer.from(''),
+    jest.fn(),
+    jest.fn()
+  );
+  request.emit('socket', socket);
+  // Name lookup is not limited.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(request.destroy).not.toHaveBeenCalled();
+
+  socket.emit('connectionAttempt', '192.0.2.1', 443, 4);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  socket.emit('connectionAttemptTimeout', '192.0.2.1', 443, 4);
+  const restarted = performance.now();
+  socket.emit('connectionAttempt', '2001:db8::1', 443, 6);
+  await until(() => request.destroy.mock.calls.length > 0);
+  expect(performance.now() - restarted).toBeGreaterThanOrEqual(195);
+  expect(transportReason(request.destroy.mock.calls[0][0] as Error)).toBe(
+    'ETIMEDOUT (connect ETIMEDOUT 192.0.2.1:443; ' +
+      'connect ETIMEDOUT 2001:db8::1:443)'
+  );
+  relay.destroy();
 });
