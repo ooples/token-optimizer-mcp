@@ -85,6 +85,7 @@ export function sendUpstream(
   let attempts = 0;
   let destroyed = false;
   let request: ClientRequest;
+  let cancelDeadline = (): void => {};
   let pending: { timer: NodeJS.Timeout; error: Error } | undefined;
 
   const attempt = (): void => {
@@ -95,20 +96,58 @@ export function sendUpstream(
     // A failed request can emit more than one error. Only its first error
     // may schedule a retry, even if a later one arrives during a new attempt.
     let failed = false;
-    request = send(connectOptions, (response) => {
+    const connected = () => {
       established = true;
+      cancelDeadline();
+    };
+    request = send(connectOptions, (response) => {
+      if (failed || destroyed) {
+        response.destroy();
+        return;
+      }
+      connected();
       onResponse(response);
     });
-    request.once('socket', (socket) => {
-      if (socket.connecting)
-        socket.once('connect', () => {
-          established = true;
-        });
-      else established = true;
+    const current = request;
+    current.once('socket', (socket) => {
+      if (failed || destroyed || established) return;
+      if (!socket.connecting) {
+        connected();
+        return;
+      }
+      // Node's family selection timer ends at the last address. Give each
+      // new address its full interval and let Node's earlier timer advance
+      // to the next address first, including its 10 ms minimum.
+      const ms = Math.min(
+        MAX_TIMER_MS,
+        Math.max(10, connectOptions.autoSelectFamilyAttemptTimeout) + 1
+      );
+      let deadline: NodeJS.Timeout;
+      const arm = () => {
+        clearTimeout(deadline);
+        deadline = setTimeout(() => {
+          if (!failed && !destroyed && !established && socket.connecting) {
+            current.destroy(
+              Object.assign(new Error('upstream connect ETIMEDOUT'), {
+                code: 'ETIMEDOUT',
+              })
+            );
+          }
+        }, ms);
+      };
+      cancelDeadline = () => {
+        clearTimeout(deadline);
+        socket.off('connectionAttempt', arm);
+        socket.off('connect', connected);
+      };
+      socket.on('connectionAttempt', arm);
+      socket.once('connect', connected);
+      arm();
     });
-    request.on('error', (error) => {
+    current.on('error', (error) => {
       if (failed) return;
       failed = true;
+      cancelDeadline();
       const delay = CONNECT_RETRY_DELAYS_MS[attempts - 1];
       if (established || destroyed || delay === undefined) {
         onError(error, attempts);
@@ -123,6 +162,7 @@ export function sendUpstream(
   return {
     destroy() {
       destroyed = true;
+      cancelDeadline();
       request.destroy();
       if (!pending) return;
       clearTimeout(pending.timer);

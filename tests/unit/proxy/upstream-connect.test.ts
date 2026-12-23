@@ -55,6 +55,7 @@ let proxy: Awaited<ReturnType<typeof startProxy>>;
 let connects: Record<string, unknown>[];
 /** How many of the next connections to the upstream fail before connecting. */
 let failures: number;
+let hang: boolean;
 
 const close = (server: Server) =>
   new Promise<void>((resolve) => {
@@ -86,6 +87,7 @@ beforeEach(async () => {
 
   connects = [];
   failures = 0;
+  hang = false;
   const connect = Socket.prototype.connect as (...args: unknown[]) => Socket;
   jest.spyOn(Socket.prototype, 'connect').mockImplementation(function (
     this: Socket,
@@ -98,7 +100,7 @@ beforeEach(async () => {
     if (failures === 0) return connect.apply(this, args);
     failures -= 1;
     this.connecting = true;
-    setTimeout(() => this.destroy(everyAddressFailed()), 5);
+    if (!hang) setTimeout(() => this.destroy(everyAddressFailed()), 5);
     return this;
   } as never);
 
@@ -187,6 +189,46 @@ test('retries are bounded, and the reason reaches the client and the ledger', as
   });
 });
 
+test('the final address times out even when the socket never emits an error', async () => {
+  process.env.TOKEN_OPTIMIZER_PROXY_CONNECT_TIMEOUT_MS = '30';
+  failures = Infinity;
+  hang = true;
+  const response = await post();
+  expect(response.status).toBe(502);
+  expect(await response.text()).toContain('upstream connect ETIMEDOUT');
+  expect(connects).toHaveLength(MAX_ATTEMPTS);
+  expect(received).toEqual([]);
+  expect(await ledgerRows()).toMatchObject([{ transportError: 'ETIMEDOUT' }]);
+});
+
+test('each address gets its own deadline and TCP connect clears the timer', () => {
+  jest.useFakeTimers();
+  try {
+    const socket = Object.assign(new EventEmitter(), { connecting: true });
+    const destroy = jest.fn();
+    const request = Object.assign(new EventEmitter(), { destroy, end() {} });
+    const relay = sendUpstream(
+      () => request as unknown as ClientRequest,
+      {},
+      Buffer.from('once'),
+      jest.fn(),
+      jest.fn()
+    );
+    request.emit('socket', socket);
+    jest.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);
+    socket.emit('connectionAttempt');
+    jest.advanceTimersByTime(CONNECT_TIMEOUT_MS - 1);
+    expect(destroy).not.toHaveBeenCalled();
+    socket.emit('connect');
+    jest.advanceTimersByTime(CONNECT_TIMEOUT_MS + 100);
+    expect(destroy).not.toHaveBeenCalled();
+    expect(socket.listenerCount('connectionAttempt')).toBe(0);
+    relay.destroy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 test('a request that went out is never sent again', async () => {
   handle = (req) => req.socket.destroy();
   const response = await post();
@@ -243,8 +285,14 @@ test('a second error from the same attempt cannot enqueue another request', asyn
   requests[1].emit('socket', { connecting: false });
   requests[1].emit('error', new Error('already connected'));
   requests[1].emit('error', new Error('second terminal error'));
-  relay.destroy();
-  expect(requests).toHaveLength(2);
-  expect(report).toHaveBeenCalledTimes(1);
-  expect(report).toHaveBeenCalledWith(expect.any(Error), 2);
+  try {
+    await new Promise((resolve) =>
+      setTimeout(resolve, CONNECT_RETRY_DELAYS_MS[1] + 100)
+    );
+    expect(requests).toHaveLength(2);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledWith(expect.any(Error), 2);
+  } finally {
+    relay.destroy();
+  }
 });
