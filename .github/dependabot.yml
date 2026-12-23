@@ -61,12 +61,9 @@ updates:
     # An ignore list must hold at least one entry: an empty `ignore:` is null,
     # which Dependabot rejects for the whole file.
     ignore:
-      # TypeScript 7 is the native (Go) compiler. It ships no stable JS
-      # compiler API (only typescript/unstable/*), and the smart-* code
-      # analysis tools and several tests import 'typescript' at runtime.
-      # typescript-eslint 8.x peers typescript <6.1.0 and ts-jest peers <7,
-      # so npm cannot even resolve the tree (#644). Lift this hold once
-      # those tools support TS 7 and the compiler-API users are ported.
+      # The build uses TypeScript 7 via typescript-native. The JS compiler
+      # API used by smart_typescript stays at 5.9 for automatic @types
+      # discovery and compatibility with ts-jest and typescript-eslint.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
