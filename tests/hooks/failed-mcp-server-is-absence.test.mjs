@@ -141,6 +141,7 @@ describe('the hooks stop advertising a server that never connected', () => {
       // The plugin install declares its tools; that declaration is what the
       // hooks advertised from while the server was down.
       TOKEN_OPTIMIZER_MCP_CAPABILITIES_BUNDLED: HOOK_MCP_TOOLS.join(','),
+      TOKEN_OPTIMIZER_UNROOTED_DIR: join(workspace, '.unrooted'),
       TOKEN_OPTIMIZER_STATE_DIR: join(workspace, '.state'),
       TOKEN_OPTIMIZER_WIKI_DIR: join(workspace, '.wiki'),
       TOKEN_OPTIMIZER_SHARED_DIR: join(workspace, '.shared'),

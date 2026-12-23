@@ -18,6 +18,7 @@ import {
   selfClaimsInPart,
   contentLinesOf,
 } from './reduction.mjs';
+import { censusMode } from '../compression/currency.mjs';
 
 let failures = 0;
 const ok = (name, detail = '') =>
@@ -41,14 +42,14 @@ const close = (name, got, want) =>
 // it was counted with tiktoken `cl100k_base` until that was fixed, and the two
 // encodings split code and punctuation differently, so a ratio between them is
 // not preserved. The long run is the reading that moved: 25 under tiktoken, 68
-// here, because the model's tokenizer does not merge a repeated character
-// nearly as far.
+// on claude-sonnet-4-5-20250929 and 200 on claude-sonnet-5-5, whose tokenizer
+// does not merge a repeated character at all. `{"a":1}` went from 5 to 6.
 eq(
-  'a 200-character run is 68 tokens, not 50',
+  'a 200-character run is 200 tokens, not 50',
   countTokens('a'.repeat(200)),
-  68
+  200
 );
-eq('JSON punctuation costs more than chars/4', countTokens('{"a":1}'), 5);
+eq('JSON punctuation costs more than chars/4', countTokens('{"a":1}'), 6);
 eq('one word is one token', countTokens('token'), 1);
 
 // --- the ratio ---------------------------------------------------------------
@@ -207,4 +208,12 @@ console.log(
     ? 'all reduction-oracle cases behaved as specified'
     : `${failures} case(s) did not behave as specified`
 );
-process.exit(failures === 0 ? 0 : 1);
+// A CENSUS RUN ONLY COLLECTS. The token-count recorder runs this file to learn
+// which strings it prices, and there every unrecorded string is answered with a
+// provisional chars/4 figure, so the tokenizer readings above cannot hold yet.
+// Its strict pass, and CI, run without a census, where every failure counts.
+if (censusMode() && failures > 0)
+  console.log(
+    'census run: counts are provisional, so these verdicts are not enforced'
+  );
+process.exit(failures === 0 || censusMode() ? 0 : 1);

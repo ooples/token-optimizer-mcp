@@ -15,7 +15,7 @@
  * which is the part that makes the failure actionable rather than mysterious.
  */
 import { describe, it, expect } from '@jest/globals';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
 import { canonicalKey, nodeId, contentHash, load, findingsFor } from '../../src/hooks-core/wiki.mjs';
 import { extractSymbols, extractImports, symbolKey, languageOf } from '../../src/hooks-core/symbols.mjs';

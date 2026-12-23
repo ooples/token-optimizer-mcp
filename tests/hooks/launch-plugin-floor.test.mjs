@@ -30,7 +30,7 @@ let bin;
 let npmLog;
 
 const FAKE_NPM = `
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const args = process.argv.slice(2);
 appendFileSync(process.env.FAKE_NPM_LOG, JSON.stringify(args) + '\\n');
@@ -39,6 +39,12 @@ const prefix = args[args.indexOf('--prefix') + 1];
 const version = spec === 'latest' ? process.env.FAKE_NPM_LATEST : spec;
 const delay = Number(process.env.FAKE_NPM_DELAY_MS || 0);
 if (delay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay);
+// A gate holds the install until the test opens it, so a launch that must not wait for the install
+// is checked while the install is still pending, not whenever the scheduler happens to run it.
+const gate = process.env.FAKE_NPM_GATE;
+for (const until = Date.now() + 30000; gate && !existsSync(gate) && Date.now() < until;) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+}
 if (!version || !(process.env.FAKE_NPM_AVAILABLE || '').split(',').includes(version)) {
   process.stderr.write('npm error code ETARGET\\n');
   process.exit(1);
@@ -156,13 +162,27 @@ afterEach(async () => {
 });
 
 describe('#393 the plugin version is a floor for what is served', () => {
-  test('a plugin newer than the runtime is installed and served on the same launch', () => {
+  // THE HANDSHAKE DOES NOT WAIT ON NPM. Waiting here for the install (up to 15s, then a server cold
+  // start beside a running npm install) is what produced CONNECT_TIMEOUT after a plugin update.
+  test('a plugin newer than the runtime serves the runtime at once and itself from the next launch', async () => {
     seedVersion('6.0.2');
     setCurrent('6.0.2');
+    const shim = pluginWith('7.0.1');
+    const gate = join(root, 'install-gate');
+    const env = { FAKE_NPM_AVAILABLE: '7.0.1', TOKEN_OPTIMIZER_PLUGIN_UPGRADE_WAIT_MS: '20000', FAKE_NPM_GATE: gate };
+    const first = run(shim, [], env);
+    expect(first.served).toBe('6.0.2');
+    expect(first.elapsed).toBeLessThan(10_000);
+    writeFileSync(gate, '');
+    expect(await waitFor(() => readCurrent() === '7.0.1')).toBe(true);
+    expect(npmCalls().some((args) => args.includes('@ooples/token-optimizer-mcp@7.0.1'))).toBe(true);
+    expect(run(shim, [], env).served).toBe('7.0.1');
+  }, SPAWN_AND_WAIT_MS);
+
+  test('with no runtime to serve, a launch waits for the plugin version and serves it', () => {
     const r = run(pluginWith('7.0.1'), [], { FAKE_NPM_AVAILABLE: '7.0.1' });
     expect(r.served).toBe('7.0.1');
     expect(readCurrent()).toBe('7.0.1');
-    expect(npmCalls().some((args) => args.includes('@ooples/token-optimizer-mcp@7.0.1'))).toBe(true);
   });
 
   test('an already-installed plugin version is adopted without npm', () => {
@@ -181,7 +201,9 @@ describe('#393 the plugin version is a floor for what is served', () => {
     const shim = pluginWith('7.0.1');
     const first = run(shim, [], { TOKEN_OPTIMIZER_PLUGIN_UPGRADE_WAIT_MS: '20000' });
     expect(first.served).toBe('6.0.2');
-    expect(first.elapsed).toBeLessThan(15_000);
+    expect(first.elapsed).toBeLessThan(10_000);
+    // The install runs detached; the backoff starts once it has recorded its failure.
+    expect(await waitFor(() => existsSync(join(runtime, '.plugin-version-failed')))).toBe(true);
     expect(readCurrent()).toBe('6.0.2');
     const callsAfterFirst = npmCalls().length;
     expect(callsAfterFirst).toBe(1);
@@ -193,8 +215,12 @@ describe('#393 the plugin version is a floor for what is served', () => {
     expect(npmCalls()).toHaveLength(callsAfterFirst);
 
     // Once the backoff has passed, the next launch tries again and succeeds.
-    const third = run(shim, [], { TOKEN_OPTIMIZER_PLUGIN_RETRY_MS: '0', FAKE_NPM_AVAILABLE: '7.0.1' });
-    expect(third.served).toBe('7.0.1');
+    const retryGate = join(root, 'retry-gate');
+    const retry = { TOKEN_OPTIMIZER_PLUGIN_RETRY_MS: '0', FAKE_NPM_AVAILABLE: '7.0.1', FAKE_NPM_GATE: retryGate };
+    expect(run(shim, [], retry).served).toBe('6.0.2');
+    writeFileSync(retryGate, '');
+    expect(await waitFor(() => readCurrent() === '7.0.1')).toBe(true);
+    expect(run(shim, [], retry).served).toBe('7.0.1');
   }, SPAWN_AND_WAIT_MS);
 
   test('a slow install serves the old runtime now and the new one on the next launch', async () => {

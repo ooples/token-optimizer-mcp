@@ -3,7 +3,7 @@
  * regex. It must agree with the regex it replaced on every input, and stay
  * fast on the input that made the regex quadratic.
  */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { ttlOf } from '../../../src/proxy/keep-warm.js';
 
 const HOUR = 60 * 60 * 1000;

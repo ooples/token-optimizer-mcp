@@ -1,0 +1,20 @@
+{
+  "arms": [
+    "control",
+    "token-optimizer-enforce"
+  ],
+  "orders": [
+    [
+      "control",
+      "token-optimizer-enforce"
+    ],
+    [
+      "token-optimizer-enforce",
+      "control"
+    ],
+    [
+      "token-optimizer-enforce",
+      "control"
+    ]
+  ]
+}
