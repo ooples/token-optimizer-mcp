@@ -135,6 +135,7 @@ import { withResponsesKnowledge } from './responses-knowledge.js';
 import type { Finding } from '../compress/knowledge.js';
 import { loadFindings, loadFindingsFrom } from './findings.js';
 import { Prefetcher, prefetchEnabled } from './prefetch.js';
+import { sendUpstream, transportReason } from './upstream-connect.js';
 import {
   addCompaction,
   addToolClearing,
@@ -1813,7 +1814,8 @@ function forward(
   const upstreamStarted = performance.now();
   let upstreamHeadersMs: number | undefined;
   let receivedResponse = false;
-  const upstreamReq = send(
+  const upstreamReq = sendUpstream(
+    send,
     {
       protocol: target.protocol,
       hostname: target.hostname,
@@ -1822,6 +1824,7 @@ function forward(
       method: req.method,
       headers,
     },
+    body,
     (upstreamRes) => {
       receivedResponse = true;
       upstreamHeadersMs = performance.now() - upstreamStarted;
@@ -1952,6 +1955,35 @@ function forward(
       // Piped, not buffered: an SSE stream must arrive as it is produced, or
       // the agent sits waiting for a response that has already started.
       upstreamRes.pipe(res);
+    },
+    (error, attempts) => {
+      answer();
+      const reason =
+        transportReason(error) +
+        (attempts > 1 ? ` (after ${attempts} connection attempts)` : '');
+      // A connection failure has no response stream for tapUsage to observe.
+      // Keep the attempted request in the ledger with unknown usage, never zero.
+      if (!receivedResponse && facts && observe) {
+        receivedResponse = true;
+        observe({
+          ts: new Date().toISOString(),
+          path: requestPath(req.url) ?? '/',
+          status: 0,
+          ...facts,
+          timing: {
+            transformMs,
+            upstreamHeadersMs,
+            upstreamMs: performance.now() - upstreamStarted,
+          },
+          transportError:
+            (error as NodeJS.ErrnoException).code ?? 'UPSTREAM_ERROR',
+          transportReason: reason,
+          usage: {},
+        });
+      }
+      if (!res.headersSent)
+        res.writeHead(502, { 'content-type': 'text/plain' });
+      res.end(`token-optimizer proxy: upstream request failed: ${reason}`);
     }
   );
 
@@ -1959,32 +1991,6 @@ function forward(
     answer();
     upstreamReq.destroy();
   });
-  upstreamReq.on('error', (error) => {
-    answer();
-    // A connection failure has no response stream for tapUsage to observe.
-    // Keep the attempted request in the ledger with unknown usage, never zero.
-    if (!receivedResponse && facts && observe) {
-      receivedResponse = true;
-      observe({
-        ts: new Date().toISOString(),
-        path: requestPath(req.url) ?? '/',
-        status: 0,
-        ...facts,
-        timing: {
-          transformMs,
-          upstreamHeadersMs,
-          upstreamMs: performance.now() - upstreamStarted,
-        },
-        transportError:
-          (error as NodeJS.ErrnoException).code ?? 'UPSTREAM_ERROR',
-        usage: {},
-      });
-    }
-    if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' });
-    res.end(`token-optimizer proxy: upstream request failed: ${error.message}`);
-  });
-
-  upstreamReq.end(body);
 }
 
 /**

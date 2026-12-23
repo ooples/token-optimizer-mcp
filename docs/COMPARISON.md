@@ -730,6 +730,7 @@ all.
 | `TOKEN_OPTIMIZER_PROXY_HOIST_CONTEXT`  | on         | opening-context paragraphs an earlier session already sent move into the shared cached prefix; a new session's first request wrote 4,301 tokens to cache, now 508 (same project); across 5 projects, about 6,800 to 3,000 once the ledger has seen 2-3 sessions |
 | `TOKEN_OPTIMIZER_PROXY_COLD_GATE`      | on         | a sibling's first request waits (up to 12 s) to read the first one's cache   |
 | `TOKEN_OPTIMIZER_PROXY_KEEPWARM`       | on         | a capped read-back ping keeps a large conversation's cache warm when idle   |
+| `TOKEN_OPTIMIZER_PROXY_CONNECT_TIMEOUT_MS` | `5000` | how long one provider address may take to connect before the next is tried |
 | `TOKEN_OPTIMIZER_OUTPUT_COMPACT`       | on         | Bash and Grep results over 6 KB compacted, Grep grouped by file; full text kept |
 | `TOKEN_OPTIMIZER_QUIET_ENV`            | on         | quiet defaults (pagers, progress bars, telemetry banners) for agents' shells |
 | `TOKEN_OPTIMIZER_COMPACT_WINDOW`       | `400000`   | `autoCompactWindow` written to Claude Code settings when absent; `off` removes ours |
