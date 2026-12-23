@@ -86,6 +86,9 @@ import time
 # `benchmarks`, their fixture generators. A run that carries its own payloads
 # therefore needs no clone, and refusing to start without one would mean their
 # binary could never be measured on anybody else's workload.
+# Optional token-only replay. Keep the full arm and budget sweep, omit
+# all speed samples so this capture cannot substantiate a timing claim.
+SIZE_ONLY = "--size-only" in sys.argv
 CLONE = sys.argv[1]
 OUT = sys.argv[2]
 EXTRA = sys.argv[sys.argv.index("--extra") + 1] if "--extra" in sys.argv else None
@@ -982,7 +985,7 @@ def run(name, native, text):
     # winner; this adds 30 more readings per arm per pass. The expensive part of
     # the harness is their model load, which happens once, before any of this.
     arm_samples = {}
-    for label, _out in attempts:
+    for label, _out in ([] if SIZE_ONLY else attempts):
         fn_args = callables.get(label)
         if fn_args is None:
             continue
@@ -1430,6 +1433,7 @@ provenance = {
         "script": os.path.relpath(WITNESS, os.path.dirname(os.path.dirname(WITNESS))),
     },
     "python": sys.version.split()[0],
+    "sizeOnly": SIZE_ONLY,
     # WHICH SERIALISATION BUILT THESE BYTES. Two captures that differ only in
     # this are not the same measurement, and merging them would average two
     # corpora into one column, so `merge-chunks.mjs` refuses a mismatch.

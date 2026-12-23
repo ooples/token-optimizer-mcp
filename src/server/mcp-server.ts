@@ -1874,7 +1874,15 @@ async function handleToolCall(request: {
         // and paths (see compactGrepMatches).
         const { matches, ...rest } = result;
         return textResult(
-          matches ? { ...rest, hits: compactGrepMatches(matches) } : rest,
+          matches
+            ? {
+                ...rest,
+                hits: compactGrepMatches(
+                  matches,
+                  Boolean(rest.metadata.contextNote)
+                ),
+              }
+            : rest,
           args,
           name
         );

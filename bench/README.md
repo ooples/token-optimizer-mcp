@@ -210,3 +210,94 @@ client that writes no transcript lands on the meter and never on this disk; in a
 delta a steady unobserved baseline cancels, in a level fit it biases every
 weight. `--levels` runs the level fit as a cross-check — agreement is evidence,
 disagreement localises the problem to coverage.
+
+## Opt-in savings replay
+
+The three switches in [the README](../README.md#optional-token-savings)
+are independent. Run the local checks after `npm ci` and `npm run build`.
+The loopback server, generated adapters and MCP stdio tests use synthetic
+requests. No provider credentials are needed.
+
+```sh
+npm run verify:clients
+node bench/compression/clock-proxy.mjs
+mkdir -p run/logs run/events
+BENCH_PAIRS="$PWD/run/grep.json" node bench/tools/grep-context-stdio.mjs
+BENCH_PAIRS="$PWD/run/hooks.json" node bench/hooks/short-guidance.mjs
+node bench/compression/clock-replay.mjs run/logs --export
+node bench/compression/clock-replay.mjs run/events --pairs-only run/grep.json run/hooks.json --export
+```
+
+For the same-byte Headroom comparison, use a separate Python environment
+with Headroom installed. The sample below used headroom-ai 0.45.0 on Linux
+with the ONNX model warmed from cache. Allow the model time to finish on CPU.
+Run each capture with an empty competitor store. Keep the model cache.
+The size-only run omits the speed samples. Use the full harness for timings.
+
+```sh
+export ALT_A_MODULE=headroom ALT_A_DIST=headroom-ai ALT_A_ENV_PREFIX=HEADROOM_
+export HEADROOM_KOMPRESS_ONNX_INTRA_THREADS=2 HEADROOM_KOMPRESS_ONNX_INTER_THREADS=1
+export HEADROOM_ML_STAGE_DEADLINE_SECONDS=600 HEADROOM_COMPRESSION_TIMEOUT_SECONDS=1200
+for dir in run/logs run/events; do
+  python bench/compression/alt-a/run-theirs.py - "$dir/out" --extra "$dir/inputs.json" --size-only || exit 1
+done
+node bench/compression/clock-replay.mjs run/logs
+node bench/compression/clock-replay.mjs run/events --pairs-only run/grep.json run/hooks.json
+```
+
+The scorer checks the exported input bytes, rejects missing model readiness,
+degraded runs, failed competitor paths and stubs, and counts all output text
+with `o200k_base`. Only paths that took the same bytes qualify. We take the
+smallest eligible Headroom output per row. Its pipeline adds a message envelope
+to plain text, so those paths have different input bytes. Its two crusher
+paths returned the original bytes on all six log inputs. The router compressed
+five by leaving a retrieval marker. The inline column excludes retrieval
+markers. It does not verify fidelity of Headroom's output. Each optimizer
+log output decoded to the exact input without retrieval.
+
+| Development input | Raw | Switch off | Switch on | Headroom first response | Headroom inline |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Regular heartbeat | 2799 | 2005 | 36 | 37 | 2799 |
+| One failure among heartbeats | 4801 | 3458 | 94 | 180 | 4801 |
+| Clock rollover | 3599 | 2565 | 36 | 38 | 3599 |
+| Irregular timestamps | 2799 | 2005 | 633 | 33 | 2799 |
+| Three lines | 59 | 59 | 59 | 59 | 59 |
+| Build log | 5737 | 3044 | 3044 | 5543 | 5737 |
+
+These are development inputs used to improve the encoder. The irregular
+case loses on first response. Tiny differences can change with marker IDs.
+A live comparison must include any read-back turns and task scores.
+The loopback proxy check sends the heartbeat through Messages, Responses,
+Chat Completions and Gemini generateContent and verifies exact reconstruction
+of each request after the rewrite.
+
+The event comparison feeds the exact original MCP responses and original
+Claude Code hook text to Headroom's text compressors. These are our product's
+inputs. Headroom does not have to emit our guidance or call our search tool
+in a live session. Its router left ten of the eleven samples unchanged and
+returned a retrieval marker in the enforce sample. This checks payloads only.
+It cannot decide which installed product costs less for a task.
+
+| Development input | Switch off | Switch on | Headroom first response |
+| --- | ---: | ---: | ---: |
+| Imports with context | 3192 | 1048 | 3192 |
+| Metadata with context | 1486 | 1206 | 1486 |
+| Constants with context | 2721 | 2270 | 2721 |
+| No context | 779 | 779 | 779 |
+| Assist startup | 143 | 143 | 143 |
+| Advise startup | 249 | 225 | 249 |
+| Enforce startup | 264 | 237 | 262 |
+| Empty inventory | 176 | 163 | 176 |
+| Recording reminder | 49 | 39 | 49 |
+| Subagent briefing | 166 | 102 | 166 |
+| Batching reminder | 49 | 35 | 49 |
+
+Grep counts here normalize duration to zero. The separate stdio report uses
+`cl100k_base` and real elapsed times. It checks all 103 hits and their
+context against source. The adapter replay covers 13 paths with context and
+a silent Windsurf callback. Rules-only integrations have no hook to shorten.
+An adapter replay does not launch the corresponding host CLI. To promote
+these switches, use fresh tasks on the target clients, pair the same model,
+tools, settings and initial cache state, and compare verified outcomes and
+total session cost against Headroom. Keep the separate enforcement campaign
+for #357.

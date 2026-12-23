@@ -78,9 +78,10 @@ type HitExtra = {
  * and the distinct summary carries every matched text.
  */
 export function compactGrepMatches(
-  matches: GrepMatch[]
+  matches: GrepMatch[],
+  share = false
 ): Record<string, CompactHit[]> {
-  return packGrepPage(matches).hits;
+  return packGrepPage(matches, share).hits;
 }
 
 const CONTEXT_NOTE =
@@ -95,7 +96,7 @@ function displayedAt(hit: GrepMatch, line: number): string | undefined {
 
 function packGrepPage(
   matches: GrepMatch[],
-  share = true
+  share: boolean
 ): {
   hits: Record<string, CompactHit[]>;
   shared: boolean;
@@ -917,8 +918,11 @@ export class SmartGrepTool {
       }
 
       // Check cache first
+      const shareContext =
+        process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT === '1';
       const cacheKey = generateCacheKey('grep', {
-        measurementContract: 3,
+        measurementContract: 4,
+        shareContext,
         pattern,
         options: opts,
         // Any write through this server invalidates every cached search.
@@ -1322,9 +1326,12 @@ export class SmartGrepTool {
         originalTokenCount: Number.MAX_SAFE_INTEGER,
         duration: Number.MAX_SAFE_INTEGER,
       };
-      const pageSize = (matches: GrepMatch[], alongside: object = {}) => {
-        const page = packGrepPage(matches);
-        return this.tokenCounter.count(
+      // Fit without sharing, preserving the raw API and cached page budget.
+      const wireSize = (
+        page: ReturnType<typeof packGrepPage>,
+        alongside: object
+      ) =>
+        this.tokenCounter.count(
           JSON.stringify({
             ...result,
             metadata: page.shared
@@ -1334,7 +1341,8 @@ export class SmartGrepTool {
             hits: page.hits,
           })
         ).tokens;
-      };
+      const pageSize = (matches: GrepMatch[], alongside: object = {}) =>
+        wireSize(packGrepPage(matches, false), alongside);
 
       if (pageSize([]) > MAX_RESPONSE_TOKENS) {
         // The full pattern still drives the search; only its echo and optional hint need to fit.
@@ -1446,15 +1454,19 @@ export class SmartGrepTool {
         result.files = Array.from(filesWithMatches);
         payload = { files: result.files };
       } else {
+        const alongside = distinct ? { distinct } : {};
+        let page = packGrepPage(paginatedMatches, shareContext);
+        if (page.shared) {
+          // Repeated whitespace can be cheaper than the overlap note.
+          const original = packGrepPage(paginatedMatches, false);
+          if (wireSize(page, alongside) < wireSize(original, alongside))
+            result.metadata.contextNote = CONTEXT_NOTE;
+          else page = original;
+        }
         result.matches = paginatedMatches;
         if (distinct) result.distinct = distinct;
         result.metadata.returnedMatches = paginatedMatches.length;
-        const page = packGrepPage(paginatedMatches);
-        if (page.shared) result.metadata.contextNote = CONTEXT_NOTE;
-        payload = {
-          hits: page.hits,
-          ...(distinct ? { distinct } : {}),
-        };
+        payload = { hits: page.hits, ...alongside };
       }
       result.metadata.truncated = truncated;
       const resultTokens = this.tokenCounter.count(

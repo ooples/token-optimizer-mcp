@@ -340,6 +340,8 @@ describe('smart_grep wire shape', () => {
   });
 
   it('shares context only inside the returned page and keeps all requested lines', async () => {
+    const previous = process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+    process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = '1';
     const result = await search('settings', {
       includeContext: true,
       contextBefore: 2,
@@ -347,11 +349,15 @@ describe('smart_grep wire shape', () => {
       includeColumn: true,
       offset: 3,
       limit: 20,
+    }).finally(() => {
+      if (previous === undefined)
+        delete process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT;
+      else process.env.TOKEN_OPTIMIZER_SHARE_GREP_CONTEXT = previous;
     });
     const { matches = [], ...envelope } = result;
     expect(matches).toHaveLength(20);
     expect(result.metadata.contextNote).toMatch(/shared/);
-    const hits = compactGrepMatches(matches);
+    const hits = compactGrepMatches(matches, true);
     const page = hits[matches[0].file];
     const visible = new Map<number, string>();
     for (const [line, text, extra] of page) {
@@ -392,22 +398,25 @@ describe('smart_grep wire shape', () => {
   });
 
   it('keeps context when a nearby hit has different displayed text or belongs to another file', () => {
-    const hits = compactGrepMatches([
-      {
-        file: 'a.ts',
-        lineNumber: 1,
-        line: 'prefix...',
-        after: ['first 2000 chars'],
-      },
-      {
-        file: 'a.ts',
-        lineNumber: 2,
-        line: '...match...',
-        before: ['prefix in full'],
-        after: ['x'],
-      },
-      { file: 'b.ts', lineNumber: 3, line: 'x', before: ['...match...'] },
-    ]);
+    const hits = compactGrepMatches(
+      [
+        {
+          file: 'a.ts',
+          lineNumber: 1,
+          line: 'prefix...',
+          after: ['first 2000 chars'],
+        },
+        {
+          file: 'a.ts',
+          lineNumber: 2,
+          line: '...match...',
+          before: ['prefix in full'],
+          after: ['x'],
+        },
+        { file: 'b.ts', lineNumber: 3, line: 'x', before: ['...match...'] },
+      ],
+      true
+    );
     expect(hits['a.ts'][0][2]?.after).toEqual(['first 2000 chars']);
     expect(hits['a.ts'][1][2]).toEqual({
       before: ['prefix in full'],
@@ -417,10 +426,13 @@ describe('smart_grep wire shape', () => {
   });
 
   it('leaves a short context overlap intact when the note would cost more', () => {
-    const hits = compactGrepMatches([
-      { file: 'a.ts', lineNumber: 1, line: 'a', after: ['b'] },
-      { file: 'a.ts', lineNumber: 2, line: 'b', before: ['a'] },
-    ]);
+    const hits = compactGrepMatches(
+      [
+        { file: 'a.ts', lineNumber: 1, line: 'a', after: ['b'] },
+        { file: 'a.ts', lineNumber: 2, line: 'b', before: ['a'] },
+      ],
+      true
+    );
     expect(hits['a.ts']).toEqual([
       [1, 'a', { after: ['b'] }],
       [2, 'b', { before: ['a'] }],
@@ -429,15 +441,18 @@ describe('smart_grep wire shape', () => {
 
   it('leaves a shared gap anchored to the previous hit', () => {
     const shared = 'a long shared line of context '.repeat(5);
-    const hits = compactGrepMatches([
-      { file: 'a.ts', lineNumber: 2, line: 'hit A', after: ['left', shared] },
-      {
-        file: 'a.ts',
-        lineNumber: 6,
-        line: 'hit B',
-        before: [shared, 'right'],
-      },
-    ]);
+    const hits = compactGrepMatches(
+      [
+        { file: 'a.ts', lineNumber: 2, line: 'hit A', after: ['left', shared] },
+        {
+          file: 'a.ts',
+          lineNumber: 6,
+          line: 'hit B',
+          before: [shared, 'right'],
+        },
+      ],
+      true
+    );
     expect(hits['a.ts']).toEqual([
       [2, 'hit A', { after: ['left', shared] }],
       [6, 'hit B', { before: ['right'] }],

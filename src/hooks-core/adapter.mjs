@@ -27,6 +27,7 @@ import {
   MODE_ASSIST,
   MODE_ENFORCE,
   refusalsEnabled,
+  shortGuidance,
   largeFileBytes,
   readPayloadResult,
   withEscape,
@@ -1031,6 +1032,13 @@ export const GUIDANCE_AFTER_CALLS = 10;
  * the person's configuration, and doctor's harvest check says it to them.
  */
 export function recordingGuidance() {
+  if (!shortGuidance()) {
+    return (
+      '## Record what you work out\n\nA durable finding -- a decision and the rejected alternative, ' +
+      "a failure's real cause, the command that worked -- goes to wiki_write with a real file anchor, " +
+      'before your answer, never as your last message.'
+    );
+  }
   return (
     '## Record what you work out\n\nUse wiki_write with a real file anchor for durable decisions and rejected alternatives, ' +
     'root causes or working commands. Do this before answering, never as your last message.'
@@ -1051,17 +1059,38 @@ export function policyText(
     availableTools === undefined
       ? new Set(HOOK_MCP_TOOLS)
       : new Set(availableTools);
+  const brief = shortGuidance();
   const routes = [];
   if (tools.has('smart_read'))
-    routes.push(`- smart_read for rereads or reading/printing files over ~${kb} KB`);
+    routes.push(
+      brief
+        ? `- smart_read for rereads or reading/printing files over ~${kb} KB`
+        : `- Reading a file larger than ~${kb} KB, re-reading a file, or printing a large file -> smart_read`
+    );
   if (tools.has('smart_grep'))
-    routes.push('- smart_grep for content or recursive shell searches');
+    routes.push(
+      brief
+        ? '- smart_grep for content or recursive shell searches'
+        : '- Searching file contents or running a recursive shell search -> smart_grep'
+    );
   if (tools.has('smart_glob'))
-    routes.push('- smart_glob for unbounded file patterns');
+    routes.push(
+      brief
+        ? '- smart_glob for unbounded file patterns'
+        : '- Finding files with an unbounded pattern -> smart_glob'
+    );
   if (tools.has('smart_edit'))
-    routes.push(`- smart_edit to edit files over ~${kb} KB`);
+    routes.push(
+      brief
+        ? `- smart_edit to edit files over ~${kb} KB`
+        : `- Editing a file larger than ~${kb} KB -> smart_edit`
+    );
   if (tools.has('smart_write'))
-    routes.push(`- smart_write to write files over ~${kb} KB`);
+    routes.push(
+      brief
+        ? `- smart_write to write files over ~${kb} KB`
+        : `- Writing a file larger than ~${kb} KB -> smart_write`
+    );
 
   // THE EVIDENCE GRADE IS NOT NARRATED (#469, 2026-11-07). It stays exact in
   // `toolEvidence`; the prose that reported it at every session start -- "the
@@ -1085,17 +1114,27 @@ export function policyText(
   const routing = !advertiseRouting
     ? ''
     : routes.length
-      ? `\n\nPrefer only the registered tools below for bounded, cached or diff output.\n${routes.join('\n')}`
-      : "\n\nKeep native tools available and bound their output. Use or suggest optimizer MCP tools only for visible schemas.";
+      ? brief
+        ? `\n\nPrefer only the registered tools below for bounded, cached or diff output.\n${routes.join('\n')}`
+        : `\n\nPrefer only the registered replacements listed below; they cache, diff, or bound output:\n\n${routes.join('\n')}`
+      : brief
+        ? '\n\nKeep native tools available and bound their output. Use or suggest optimizer MCP tools only for visible schemas.'
+        : "\n\nKeep the CLI's native tools available and bound their output. Do not redirect to or call an optimizer MCP tool unless its schema is visible in the current tool inventory.";
   const enforcement =
     advertiseRouting && routes.length
       ? canDeny && refusalsEnabled()
-        ? '\n\nBuilt-ins are denied only when registration of the exact replacement is confirmed. You can retry the same target.'
-        : '\n\nThese are recommendations. Built-ins remain available.'
+        ? brief
+          ? '\n\nBuilt-ins are denied only when registration of the exact replacement is confirmed. You can retry the same target.'
+          : '\n\nA built-in call is denied only when its exact replacement has positive registration evidence. A second attempt at the same target remains available.'
+        : brief
+          ? '\n\nThese are recommendations. Built-ins remain available.'
+          : '\n\nThese are recommendations; the built-in tools remain available.'
       : '';
   const unconfirmed =
     advertiseRouting && routes.length && !registrationProven
-      ? '\n\nIf it reports no such tool, use the built-in tool without retrying the missing one.'
+      ? brief
+        ? '\n\nIf it reports no such tool, use the built-in tool without retrying the missing one.'
+        : '\n\nIf one of these reports no such tool, use the built-in tool and do not call it again.'
       : '';
   // NO UTILITY LINE. optimize_session is named in the MCP server instructions
   // every client receives at initialization, so repeating it here was paid
