@@ -91,7 +91,7 @@ import {
   rememberOptimizerTools,
 } from '../lib/capabilities.mjs';
 import { evaluateUcrGuards } from '../lib/ucr-guard.mjs';
-import { beginHookInvocation } from '../lib/observability.mjs';
+import { beginHookInvocation, markHookStep } from '../lib/observability.mjs';
 import { inheritParentTask, toolCallObserved } from '../lib/task-session.mjs';
 
 // The Claude plugin bundles this hook and the MCP declaration as one install.
@@ -205,6 +205,7 @@ try {
   } catch {
     // Unclassified: the session keeps its current settings.
   }
+  markHookStep('session state');
   // A subagent never sees SessionStart, so its first tool call carries the
   // guidance instead, on whichever exit this call takes.
   const briefing = subagentBriefing(raw, state);
@@ -248,6 +249,7 @@ try {
     );
     saveState(payload.session_id, state, agentScope);
   }
+  markHookStep('agent briefing');
   const ucrGuardVerdict = evaluateUcrGuards(
     payload,
     touchedFiles(payload).map((item) => item.path)
@@ -255,6 +257,8 @@ try {
   const verdict =
     ucrGuardVerdict ||
     (features.routing ? decide(payload, state, toolEvidence.names) : null);
+
+  markHookStep('rules');
 
   if (!verdict) {
     // Allowed calls are what BUILD the re-read index -- this is the only place
@@ -341,6 +345,7 @@ try {
     // relevant. A claim about running something ("use npm test, not npx jest")
     // is anchored to a file nobody opens at the moment they run the command,
     // so file-touch injection alone could never deliver it -- and did not.
+    markHookStep('read costs');
     let context = null;
     if (features.retrieval)
       try {
@@ -363,6 +368,8 @@ try {
           if (note) parts.push(note);
         }
 
+        markHookStep('file findings');
+
         const command = payload.tool_input?.command;
         if (command) {
           // The project the COMMAND runs in, not the one the session sits in. A
@@ -377,6 +384,7 @@ try {
             episode,
           });
           if (note) parts.push(note);
+          markHookStep('command findings');
 
           // AND WHAT OTHER PROJECTS ON THIS MACHINE ALREADY LEARNED.
           //
@@ -430,6 +438,8 @@ try {
         // their tool call, so a failure falls through to a plain allow.
       }
 
+    markHookStep('shared findings');
+
     // PRESSURE TO RECORD, once, after real work, on a project that has learned nothing.
     //
     // The read side of this product is enforced by REFUSAL -- this same hook denies Read, Grep and
@@ -479,6 +489,8 @@ ${nudge}`
       // Bookkeeping must never cost a tool call.
     }
 
+    markHookStep('recording nudge');
+
     // THE FORECAST, AND THE ONLY PLACE IT CAN REACH A USER.
     //
     // This is the mid-session hook -- SessionStart is too early for a runway to mean anything and
@@ -501,6 +513,8 @@ ${nudge}`
     } catch {
       // Same rule as above: a forecast is a courtesy and must never cost a tool call.
     }
+
+    markHookStep('forecast');
 
     // THE MEMORY HALF. `harvest` records that this file was touched, at this
     // content hash, by this task -- and nothing had been calling it, anywhere.
@@ -565,6 +579,8 @@ ${nudge}`
           /* never let bookkeeping break an allowed call */
         }
       }
+
+    markHookStep('indexing files');
 
     // BOUND AN OUTPUT-HEAVY COMMAND EVEN THOUGH NOTHING WAS GOING TO REFUSE IT.
     //

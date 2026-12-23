@@ -24,6 +24,7 @@ import { createHash } from 'node:crypto';
 import { canonicalPath, isFsSafePath } from './paths.mjs';
 import { flagOn } from './flags.mjs';
 import { ignoreSelf } from './ignore-self.mjs';
+import { indexedFindings } from './findings-index.mjs';
 import { accepted, persisted, queued, rejected, withRids } from './store-write.mjs';
 import { projectStore, spool, storeRelative, withWriteLease } from './maintenance.mjs';
 
@@ -1091,12 +1092,18 @@ export function wikiDisabled() {
  * for a few calls in a hundred rather than for every one.
  */
 export function loadFindings(dir) {
-  const nodes = new Map();
-  const graph = { nodes, edges: [], partial: true };
-  if (wikiDisabled()) return graph;
   const path = logPath(dir);
-  if (!existsSync(path)) return graph;
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
+  // A large log is not read whole: see findings-index.mjs.
+  const nodes =
+    wikiDisabled() || !existsSync(path)
+      ? new Map()
+      : indexedFindings(path, foldFindings, SUPPORTED_VERSIONS);
+  return { nodes, edges: [], partial: true };
+}
+
+/** Adds the finding nodes among these log lines to `nodes`; the last one wins. */
+function foldFindings(text, nodes) {
+  for (const line of text.split('\n')) {
     if (!line.includes('"kind":"finding"')) continue;
     let record;
     try {
@@ -1108,7 +1115,6 @@ export function loadFindings(dir) {
     record = upcast(record);
     if (record.t === 'n' && record.kind === 'finding') nodes.set(record.id, record);
   }
-  return graph;
 }
 
 /**

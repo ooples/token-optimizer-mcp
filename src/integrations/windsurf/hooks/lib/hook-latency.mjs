@@ -111,9 +111,45 @@ function slowestPhase(runs) {
   return best;
 }
 
+const STEP = 'step:';
+
+/**
+ * The step of deciding (observability.mjs markHookStep) that took longest in
+ * the median slow run that reached it, or null without marks.
+ *
+ * What follows the last mark is `the rest`.
+ */
+function slowestStep(runs) {
+  const spans = new Map();
+  for (const { phasesMs: phases } of runs) {
+    if (!Number.isFinite(phases?.input)) continue;
+    const steps = Object.entries(phases)
+      .filter(([name, at]) => name.startsWith(STEP) && Number.isFinite(at))
+      // Marks can share a millisecond; the sort is stable, so they keep the
+      // order they were made in.
+      .sort((a, b) => a[1] - b[1]);
+    if (!steps.length) continue;
+    steps.push([`${STEP}the rest`, phases.output ?? phases.completed]);
+    let from = phases.input;
+    for (const [name, at] of steps) {
+      if (!Number.isFinite(at)) continue;
+      const step = name.slice(STEP.length);
+      if (!spans.has(step)) spans.set(step, []);
+      spans.get(step).push(at - from);
+      from = at;
+    }
+  }
+  let best = null;
+  for (const [name, values] of spans) {
+    const ms = median(values);
+    if (best === null || ms > best.ms) best = { name, ms };
+  }
+  return best;
+}
+
 /**
  * Latency of the recent tool-call hooks: p90 of the last runs, how many the
- * host killed, and the phase slow runs spent most in.
+ * host killed, and the phase and step slow runs spent most in.
  */
 export function recentToolHookLatency({
   dir = hookLogDirectory(),
@@ -157,7 +193,13 @@ export function recentToolHookLatency({
   const slow = runs.filter(
     (run) => run.durationMs >= Math.max(SLOW_P90_MS, p90Ms ?? Infinity)
   );
-  return { runs: runs.length, p90Ms, killed, slowestPhase: slowestPhase(slow) };
+  return {
+    runs: runs.length,
+    p90Ms,
+    killed,
+    slowestPhase: slowestPhase(slow),
+    slowestStep: slowestStep(slow),
+  };
 }
 
 /** The session-start notice, or null while the hooks are fast. */
