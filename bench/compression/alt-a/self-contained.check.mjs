@@ -60,7 +60,7 @@ function score(provenance, row) {
 
 {
   const r = score(healthy, {
-    armTexts: { wrapped: '', missing: '', prose: 'See <<ccr:hash,type,size>> for syntax. '.repeat(5), real: '<<ccr:abcdef123456>>' },
+    armTexts: { wrapped: '', missing: '', prose: 'See <<ccr:hash,type,size>> and <<ccr:example>> for syntax. '.repeat(5), real: '<<ccr:abcdef123456>>' },
     armBeforeTexts: { wrapped: '[{"content":"x"}]', prose: 'x', real: 'x' },
   });
   check(r.row?.theirsArm === 'real' && r.row?.theirsReadBack && r.row?.theirsInlineArm === 'prose',
