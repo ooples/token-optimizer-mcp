@@ -1019,7 +1019,16 @@ try {
       );
     }
     const src = originals.get(m.file);
-    const hits = src.split(m.from).length - 1;
+    // ANCHORS ARE WRITTEN WITH LF, AND A WINDOWS CHECKOUT IS CRLF. `* text=auto`
+    // checks the instruments out with native line endings, so on Windows every
+    // multi-line anchor matched 0 times and its mutant scored STALE while CI, on
+    // LF, tested it. The anchor and its replacement take the file's own line
+    // ending, so a local score is the score CI computes.
+    const eol = (text) =>
+      src.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text;
+    const from = eol(m.from);
+    const to = eol(m.to);
+    const hits = src.split(from).length - 1;
     if (hits !== 1) {
       stale++;
       console.log(`  STALE   ${m.name}`);
@@ -1028,7 +1037,7 @@ try {
       );
       continue;
     }
-    writeFileSync(m.file, src.replace(m.from, m.to), 'utf8');
+    writeFileSync(m.file, src.replace(from, to), 'utf8');
     const run = spawnSync('node', [m.check], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
