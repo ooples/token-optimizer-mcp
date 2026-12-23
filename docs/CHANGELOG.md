@@ -5,6 +5,50 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [7.13.0](https://github.com/ooples/token-optimizer-mcp/compare/v7.12.0...v7.13.0) (2026-12-23)
+
+
+### Features
+
+* **compress:** describe mixed-shape json arrays without read-back ([#641](https://github.com/ooples/token-optimizer-mcp/issues/641)) ([423ea03](https://github.com/ooples/token-optimizer-mcp/commit/423ea038c8cf140a368b4b6b20867380125cd5de))
+
+
+### Bug Fixes
+
+* **bench:** restore hook paths and score the full enforcement campaign ([#653](https://github.com/ooples/token-optimizer-mcp/issues/653)) ([dea5d66](https://github.com/ooples/token-optimizer-mcp/commit/dea5d66ccb350bc7fe0019023d2d423c3db803c4))
+* **clients:** take over a record lock only from a holder that is gone ([47fd0b4](https://github.com/ooples/token-optimizer-mcp/commit/47fd0b4de6a425f5207b0564f172ba80ae8b48e0))
+* **clients:** take over a record lock only from a holder that is gone ([821e989](https://github.com/ooples/token-optimizer-mcp/commit/821e9897197d89bd1c4f76fc4fd25ff339448406))
+* **hooks:** reuse project path checks within each registry scan ([#646](https://github.com/ooples/token-optimizer-mcp/issues/646)) ([33b6bf2](https://github.com/ooples/token-optimizer-mcp/commit/33b6bf24584f480ad74b69a2bd7d6975c72e4d51))
+* **hooks:** serve installed runtimes during upgrades and batch graph writes ([#652](https://github.com/ooples/token-optimizer-mcp/issues/652)) ([5d76690](https://github.com/ooples/token-optimizer-mcp/commit/5d766904fd05e5a5c5494f2f45946ae68b5e402b))
+* **packaging:** ship the parser needed by global proxy installs ([#660](https://github.com/ooples/token-optimizer-mcp/issues/660)) ([822dfd9](https://github.com/ooples/token-optimizer-mcp/commit/822dfd9371beb5bdbad769fe5489ace3c595d966))
+* **proxy:** bound connection time and retry before TCP connects ([#654](https://github.com/ooples/token-optimizer-mcp/issues/654)) ([cb56854](https://github.com/ooples/token-optimizer-mcp/commit/cb56854674a9a68459ac23b48a7153f43b758151))
+
+
+### Performance
+
+* add opt-in savings for search, logs and hook guidance ([#655](https://github.com/ooples/token-optimizer-mcp/issues/655)) ([f4973f3](https://github.com/ooples/token-optimizer-mcp/commit/f4973f3cdcc46ba0ade3d90affcd46b20a08160d))
+* **hooks:** read findings from an index instead of the whole graph log ([#657](https://github.com/ooples/token-optimizer-mcp/issues/657)) ([0b21f4e](https://github.com/ooples/token-optimizer-mcp/commit/0b21f4e927d4c54916cc7269492ea2ad3e0c38f4))
+
+
+### Refactoring
+
+* **core:** bundle the shared pipeline and compression package ([#639](https://github.com/ooples/token-optimizer-mcp/issues/639)) ([64da91c](https://github.com/ooples/token-optimizer-mcp/commit/64da91c4f8d497821982c0eaf5728d8b802ca4f6))
+
+
+### Build System
+
+* **deps:** add the lockfile entry npm ci needs after [#645](https://github.com/ooples/token-optimizer-mcp/issues/645) ([a877431](https://github.com/ooples/token-optimizer-mcp/commit/a87743153b664083dd1f596774529a77fed9408a))
+* **deps:** add the lockfile entry npm ci needs after [#645](https://github.com/ooples/token-optimizer-mcp/issues/645) ([61075db](https://github.com/ooples/token-optimizer-mcp/commit/61075dbddcf0a7b509be11d2f40aaf4d56a3f61f))
+* **deps:** use the native compiler and preserve glob deadlines ([#647](https://github.com/ooples/token-optimizer-mcp/issues/647)) ([a069d04](https://github.com/ooples/token-optimizer-mcp/commit/a069d04682afe08a3265f7fb1fefdfec98770d59))
+
+
+### CI/CD
+
+* **deps:** bump openai/codex-action ([#659](https://github.com/ooples/token-optimizer-mcp/issues/659)) ([fb389b6](https://github.com/ooples/token-optimizer-mcp/commit/fb389b6c2308a241a5bd15b90f3a50fc9a17f96b))
+* **deps:** bump the github-actions group across 1 directory with 2 updates ([f69998d](https://github.com/ooples/token-optimizer-mcp/commit/f69998d4da1ad75e37253a6918d68605da24b408))
+* **deps:** bump the github-actions group across 1 directory with 2 updates ([586469e](https://github.com/ooples/token-optimizer-mcp/commit/586469ec4255c9e04a2b6c6f6ec0f28a728350cc))
+* **deps:** update the plugin scanner to 1.2.829 ([#651](https://github.com/ooples/token-optimizer-mcp/issues/651)) ([3759332](https://github.com/ooples/token-optimizer-mcp/commit/3759332cb9a85ef0bb54165db33fb25030c6150c))
+
 ## [7.12.0](https://github.com/ooples/token-optimizer-mcp/compare/v7.11.0...v7.12.0) (2026-12-04)
 
 
