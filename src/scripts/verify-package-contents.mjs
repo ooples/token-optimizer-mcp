@@ -42,6 +42,12 @@ const required = [
   'dist/proxy/chat-completions.js',
   'dist/proxy/token-bounds.js',
   'node_modules/@ooples/token-optimizer-core/dist/compress/log-periods.js',
+  // npm 10 global installs can leave an empty directory for a bundled
+  // workspace's peer. Verify the actual parser and its runtime dependencies.
+  'node_modules/@babel/parser/lib/index.js',
+  'node_modules/@babel/parser/node_modules/@babel/types/lib/index.js',
+  'node_modules/@babel/parser/node_modules/@babel/helper-string-parser/lib/index.js',
+  'node_modules/@babel/parser/node_modules/@babel/helper-validator-identifier/lib/index.js',
   'dist/tools/code-analysis/analysis-tool-definitions.js',
   'dist/tools/code-analysis/lazy-tools.js',
   ...Object.values(pkg.bin).map((path) => path.replace(/^\.\//, '')),

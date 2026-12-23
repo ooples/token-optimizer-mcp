@@ -280,7 +280,8 @@
     "zod": "^4.6.7"
   },
   "bundleDependencies": [
-    "@ooples/token-optimizer-core"
+    "@ooples/token-optimizer-core",
+    "@babel/parser"
   ],
   "overrides": {
     "brace-expansion": "5.0.12",

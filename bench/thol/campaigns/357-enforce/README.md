@@ -18,6 +18,11 @@ setting alone cannot prove that enforcement ran.
 
 ## Running the campaign
 
+The local enforcement manifest is deliberately marked unverified upstream.
+The command opts into that manifest after the registration and refusal checks
+above. It keeps the MCP health check enabled and stops on the first client
+error so an exhausted subscription cannot consume the rest of the plan.
+
 These commands incur model usage. Run from the repository root with an
 approved budget and a new volume name for each candidate.
 
@@ -25,7 +30,8 @@ approved budget and a new volume name for each candidate.
 npm run bench:build
 ARMS=control,token-optimizer-enforce REPS=3 SEGMENTS_MAX=4 \
   ARM_ORDER_FILE=bench/thol/campaigns/357-enforce/arm-order.json \
-  RESULTS_VOLUME=thol-357-$(git rev-parse --short HEAD) bash bench/thol/run-campaign.sh
+  RESULTS_VOLUME=thol-357-$(git rev-parse --short HEAD) bash bench/thol/run-campaign.sh \
+  --allow-unverified --max-consecutive-errors 1
 ```
 
 ## Offline scoring
