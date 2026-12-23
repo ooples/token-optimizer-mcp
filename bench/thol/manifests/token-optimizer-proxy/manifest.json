@@ -25,7 +25,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/plugin/hooks/session-start.mjs\""
+              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/src/plugin/hooks/session-start.mjs\""
             }
           ]
         }
@@ -36,7 +36,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/plugin/hooks/pretooluse-router.mjs\""
+              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/src/plugin/hooks/pretooluse-router.mjs\""
             }
           ]
         }
@@ -46,7 +46,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/plugin/hooks/precompact-optimize.mjs\""
+              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/src/plugin/hooks/precompact-optimize.mjs\""
             }
           ]
         }
@@ -57,7 +57,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/plugin/hooks/post-tool.mjs\""
+              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/src/plugin/hooks/post-tool.mjs\""
             }
           ]
         }
@@ -67,7 +67,7 @@
           "hooks": [
             {
               "type": "command",
-              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/plugin/hooks/stop.mjs\""
+              "command": "node \"/usr/local/lib/node_modules/@ooples/token-optimizer-mcp/src/plugin/hooks/stop.mjs\""
             }
           ]
         }
