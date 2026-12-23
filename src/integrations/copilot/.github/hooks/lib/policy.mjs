@@ -1195,14 +1195,14 @@ export function subagentBriefing(raw, state) {
   // re-reads the whole context. Measured on the exploration benchmark (n=5 per
   // arm): 70.2% of control's cost with this line against 77.2% with the old two.
   return [
-    'Token Optimizer (shown once to this agent). Everything you read stays in context and is paid for again on every later turn, so:',
-    '- Bound what you read and search: a line range rather than a whole file, a narrowed search with a result limit rather than an unbounded one. Several searches belong in ONE call (one Bash command, or several tool calls in one turn), not one per turn.',
-    '- Do not load optimizer tools (smart_read, smart_grep, smart_glob, wiki_*) with ToolSearch: each load re-writes your cached context and the built-in tools already cover them.',
-    '- Each turn re-reads your whole context, so batch independent commands into one call rather than running them one per turn.',
+    'Token Optimizer (shown once to this agent). Every turn pays to reread all context.',
+    '- Read line ranges. Narrow searches and limit results.',
+    '- Run independent searches in ONE turn (one Bash command or parallel calls) and batch independent commands into one call.',
+    '- Do not load optimizer tools (smart_read, smart_grep, smart_glob, wiki_*) with ToolSearch. Each load rewrites cached context. Use built-ins.',
     ...(repoAskEnabled()
-      ? ['- To find where a name is defined, what calls it, or what an issue or PR says, run `repo_ask "<question>"` in Bash: a few lines instead of reading files.']
+      ? ['- For definitions, callers, issues or PRs, get a short answer with `repo_ask "<question>"` in Bash.']
       : []),
-    '- Keep your final report short: it is the only part your caller reads.',
+    '- Keep the final report short. Your caller sees only that.',
   ].join('\n');
 }
 
@@ -1249,8 +1249,8 @@ export function batchingNudge(payload, state) {
   if (state.batchNudged || state.singleRun < BATCH_NUDGE_AFTER) return null;
   state.batchNudged = true;
   return (
-    `That is ${state.singleRun} single shell commands in a row, one per turn. Every turn re-reads ` +
-    'this whole conversation, so batch independent commands into one call (`a && b`, `a; b`) ' +
+    `${state.singleRun} single shell commands in a row. To avoid rereading context each turn, ` +
+    'batch independent commands in one call (`a; b`) ' +
     'and run dependent ones in one script.'
   );
 }

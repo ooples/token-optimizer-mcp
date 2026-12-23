@@ -1032,9 +1032,8 @@ export const GUIDANCE_AFTER_CALLS = 10;
  */
 export function recordingGuidance() {
   return (
-    '## Record what you work out\n\nA durable finding -- a decision and the rejected alternative, ' +
-    "a failure's real cause, the command that worked -- goes to wiki_write with a real file anchor, " +
-    'before your answer, never as your last message.'
+    '## Record what you work out\n\nUse wiki_write with a real file anchor for durable decisions and rejected alternatives, ' +
+    'root causes or working commands. Do this before answering, never as your last message.'
   );
 }
 
@@ -1053,21 +1052,16 @@ export function policyText(
       ? new Set(HOOK_MCP_TOOLS)
       : new Set(availableTools);
   const routes = [];
-  if (tools.has('smart_read')) {
-    routes.push(
-      `- Reading a file larger than ~${kb} KB, re-reading a file, or printing a large file -> smart_read`
-    );
-  }
+  if (tools.has('smart_read'))
+    routes.push(`- smart_read for rereads or reading/printing files over ~${kb} KB`);
   if (tools.has('smart_grep'))
-    routes.push(
-      '- Searching file contents or running a recursive shell search -> smart_grep'
-    );
+    routes.push('- smart_grep for content or recursive shell searches');
   if (tools.has('smart_glob'))
-    routes.push('- Finding files with an unbounded pattern -> smart_glob');
+    routes.push('- smart_glob for unbounded file patterns');
   if (tools.has('smart_edit'))
-    routes.push(`- Editing a file larger than ~${kb} KB -> smart_edit`);
+    routes.push(`- smart_edit to edit files over ~${kb} KB`);
   if (tools.has('smart_write'))
-    routes.push(`- Writing a file larger than ~${kb} KB -> smart_write`);
+    routes.push(`- smart_write to write files over ~${kb} KB`);
 
   // THE EVIDENCE GRADE IS NOT NARRATED (#469, 2026-11-07). It stays exact in
   // `toolEvidence`; the prose that reported it at every session start -- "the
@@ -1091,17 +1085,17 @@ export function policyText(
   const routing = !advertiseRouting
     ? ''
     : routes.length
-      ? `\n\nPrefer only the registered replacements listed below; they cache, diff, or bound output:\n\n${routes.join('\n')}`
-      : "\n\nKeep the CLI's native tools available and bound their output. Do not redirect to or call an optimizer MCP tool unless its schema is visible in the current tool inventory.";
+      ? `\n\nPrefer only the registered tools below for bounded, cached or diff output.\n${routes.join('\n')}`
+      : "\n\nKeep native tools available and bound their output. Use or suggest optimizer MCP tools only for visible schemas.";
   const enforcement =
     advertiseRouting && routes.length
       ? canDeny && refusalsEnabled()
-        ? '\n\nA built-in call is denied only when its exact replacement has positive registration evidence. A second attempt at the same target remains available.'
-        : '\n\nThese are recommendations; the built-in tools remain available.'
+        ? '\n\nBuilt-ins are denied only when registration of the exact replacement is confirmed. You can retry the same target.'
+        : '\n\nThese are recommendations. Built-ins remain available.'
       : '';
   const unconfirmed =
     advertiseRouting && routes.length && !registrationProven
-      ? '\n\nIf one of these reports no such tool, use the built-in tool and do not call it again.'
+      ? '\n\nIf it reports no such tool, use the built-in tool without retrying the missing one.'
       : '';
   // NO UTILITY LINE. optimize_session is named in the MCP server instructions
   // every client receives at initialization, so repeating it here was paid

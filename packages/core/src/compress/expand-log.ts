@@ -140,16 +140,29 @@ export function expandLog(text: string, stamp: Stamp = null): string {
       if (!adjacent[2])
         for (let n = 0; n < Number(adjacent[1]); n++) result.push(first);
       else {
-        const data: { firstPrefix: string; copies: string[] } = JSON.parse(
-          adjacent[2]
-        );
+        const data:
+          | { firstPrefix: string; copies: string[] }
+          | {
+              firstPrefix: string;
+              lead: string;
+              middles: string[];
+              tail: string;
+            } = JSON.parse(adjacent[2]);
         assert(first.startsWith(data.firstPrefix));
-        assert.equal(data.copies.length, Number(adjacent[1]));
-        result.push(
-          ...data.copies.map(
-            (prefix) => prefix + first.slice(data.firstPrefix.length)
-          )
-        );
+        const body = first.slice(data.firstPrefix.length);
+        if ('middles' in data) {
+          assert.equal(typeof data.lead, 'string');
+          assert.equal(typeof data.tail, 'string');
+          assert(Array.isArray(data.middles));
+          assert.equal(data.middles.length, Number(adjacent[1]));
+          for (const middle of data.middles) {
+            assert.equal(typeof middle, 'string');
+            result.push(data.lead + middle + data.tail + body);
+          }
+        } else {
+          assert.equal(data.copies.length, Number(adjacent[1]));
+          for (const prefix of data.copies) result.push(prefix + body);
+        }
       }
     } else if (isStamped(line, stamp)) {
       // ASKED OF THE STAMP, NOT OF THE SHAPE. This branch used to read

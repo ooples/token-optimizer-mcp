@@ -80,17 +80,72 @@ type HitExtra = {
 export function compactGrepMatches(
   matches: GrepMatch[]
 ): Record<string, CompactHit[]> {
+  return packGrepPage(matches).hits;
+}
+
+const CONTEXT_NOTE =
+  'Overlapping context is shared by line number within each file on this page.';
+
+/** Match exact displayed bytes. A long hit's window may differ from its context prefix. */
+function displayedAt(hit: GrepMatch, line: number): string | undefined {
+  const offset = line - hit.lineNumber;
+  if (offset === 0) return hit.line;
+  return offset < 0 ? hit.before?.at(offset) : hit.after?.[offset - 1];
+}
+
+function packGrepPage(
+  matches: GrepMatch[],
+  share = true
+): {
+  hits: Record<string, CompactHit[]>;
+  shared: boolean;
+} {
+  let savedChars = 0;
   // A Map, not an object literal: a file named `__proto__` assigned onto `{}`
   // sets the object's prototype instead of adding a key, and its hits vanish
   // from the JSON. Object.fromEntries defines every key as an own property.
   const byFile = new Map<string, CompactHit[]>();
-  for (const m of matches) {
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
     const extra: HitExtra = {};
     const columns =
       m.columns ?? (m.column !== undefined ? [m.column] : undefined);
     if (columns) extra.columns = columns;
-    if (m.before?.length) extra.before = m.before;
-    if (m.after?.length) extra.after = m.after;
+    // Trim only the far ends so remaining arrays stay adjacent to their hit.
+    // Before lines may be supplied by the previous hit and its context. After
+    // lines are shared only from the next hit onward, never from its before
+    // array. This gives every line between two hits a non-circular owner.
+    if (m.before?.length) {
+      const prev = matches[i - 1];
+      let start = 0;
+      if (share && prev?.file === m.file && prev.lineNumber < m.lineNumber) {
+        const first = m.lineNumber - m.before.length;
+        while (
+          start < m.before.length &&
+          displayedAt(prev, first + start) === m.before[start]
+        ) {
+          savedChars += m.before[start].length + 3;
+          start++;
+        }
+      }
+      if (start < m.before.length)
+        extra.before = start ? m.before.slice(start) : m.before;
+    }
+    if (m.after?.length) {
+      const next = matches[i + 1];
+      let end = m.after.length;
+      if (share && next?.file === m.file && next.lineNumber > m.lineNumber) {
+        while (
+          m.lineNumber + end >= next.lineNumber &&
+          displayedAt(next, m.lineNumber + end) === m.after[end - 1]
+        ) {
+          savedChars += m.after[end - 1].length + 3;
+          end--;
+        }
+      }
+      if (end)
+        extra.after = end === m.after.length ? m.after : m.after.slice(0, end);
+    }
     if (m.contextOmitted) extra.contextOmitted = m.contextOmitted;
     const hit: CompactHit = Object.keys(extra).length
       ? [m.lineNumber, m.line, extra]
@@ -99,7 +154,11 @@ export function compactGrepMatches(
     if (list) list.push(hit);
     else byFile.set(m.file, [hit]);
   }
-  return Object.fromEntries(byFile);
+  // Sharing one short line can cost more than repeating it once the page
+  // explains the overlap. Keep the original layout for these small cases.
+  if (savedChars && savedChars <= CONTEXT_NOTE.length + 20)
+    return packGrepPage(matches, false);
+  return { hits: Object.fromEntries(byFile), shared: savedChars > 0 };
 }
 
 /**
@@ -683,6 +742,7 @@ export interface SmartGrepResult {
     searchTruncatedBy?: TruncationReason;
     /** What to do about it, in the caller's terms. */
     searchNote?: string;
+    contextNote?: string;
     filesWithMatches: number;
     returnedMatches: number;
     truncated: boolean;
@@ -1262,15 +1322,19 @@ export class SmartGrepTool {
         originalTokenCount: Number.MAX_SAFE_INTEGER,
         duration: Number.MAX_SAFE_INTEGER,
       };
-      const pageSize = (matches: GrepMatch[], alongside: object = {}) =>
-        this.tokenCounter.count(
+      const pageSize = (matches: GrepMatch[], alongside: object = {}) => {
+        const page = packGrepPage(matches);
+        return this.tokenCounter.count(
           JSON.stringify({
             ...result,
-            metadata: metadataBound,
+            metadata: page.shared
+              ? { ...metadataBound, contextNote: CONTEXT_NOTE }
+              : metadataBound,
             ...alongside,
-            hits: compactGrepMatches(matches),
+            hits: page.hits,
           })
         ).tokens;
+      };
 
       if (pageSize([]) > MAX_RESPONSE_TOKENS) {
         // The full pattern still drives the search; only its echo and optional hint need to fit.
@@ -1385,8 +1449,10 @@ export class SmartGrepTool {
         result.matches = paginatedMatches;
         if (distinct) result.distinct = distinct;
         result.metadata.returnedMatches = paginatedMatches.length;
+        const page = packGrepPage(paginatedMatches);
+        if (page.shared) result.metadata.contextNote = CONTEXT_NOTE;
         payload = {
-          hits: compactGrepMatches(paginatedMatches),
+          hits: page.hits,
           ...(distinct ? { distinct } : {}),
         };
       }

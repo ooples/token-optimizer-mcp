@@ -237,14 +237,22 @@ function compressLogLines(text: string, ctx: EngineContext): CompressionResult {
       // the lines cost, and the fold is skipped outright when it would not.
       const removedLines = lines.slice(i + 1, i + run);
       const stamps = removedLines.map(stampOf);
-      const varying = stamps.some((stamp) => stamp !== stampOf(line));
-      const listed = varying
-        ? ` with prefix replacements ${JSON.stringify({ firstPrefix: stampOf(line), copies: stamps })}`
+      const firstPrefix = stampOf(line);
+      const label = ' with prefix replacements ';
+      let listed = stamps.some((stamp) => stamp !== firstPrefix)
+        ? label + JSON.stringify({ firstPrefix, copies: stamps })
         : '';
       const removedBytes = removedLines.reduce((n, l) => n + l.length + 1, 0);
 
+      // Preserve the existing short spill marker when a sink is available.
+      // For inline runs, try factoring before leaving a costly run verbatim.
+      const where =
+        listed.length > removedBytes * STAMP_BUDGET ? spillPath() : null;
+      if (!where && listed.length >= LEAD_MIN_SAVING) {
+        const factored = prefixReplacements(firstPrefix, stamps);
+        if (factored) listed = label + factored;
+      }
       const tooDear = listed.length > removedBytes * STAMP_BUDGET;
-      const where = tooDear ? spillPath() : null;
 
       if (tooDear && !where) {
         // Listing costs more than it saves and there is nowhere to put the
@@ -455,6 +463,35 @@ const MIN_TEMPLATE = 4;
  * Paying the price only where the saving is real keeps small folds readable.
  */
 const LEAD_MIN_SAVING = 400;
+
+/** Store the shared date and clock suffix once on long heartbeat runs. */
+function prefixReplacements(
+  firstPrefix: string,
+  copies: string[]
+): string | null {
+  const lead = commonPrefix(copies);
+  // Limit the suffix to what remains, even when the copies are all identical.
+  let tail = copies[0].slice(lead.length);
+  for (const prefix of copies) {
+    if (!tail) break;
+    let n = 0;
+    while (
+      n < tail.length &&
+      n < prefix.length - lead.length &&
+      tail.at(-1 - n) === prefix.at(-1 - n)
+    )
+      n++;
+    tail = tail.slice(tail.length - n);
+  }
+  if ((lead.length + tail.length) * (copies.length - 1) < LEAD_MIN_SAVING)
+    return null;
+  // Give the fragments a distinct name so a legacy decoder cannot silently
+  // interpret them as complete timestamps.
+  const middles = copies.map((s) =>
+    s.slice(lead.length, s.length - tail.length)
+  );
+  return JSON.stringify({ firstPrefix, lead, middles, tail });
+}
 
 /** The longest text every one of these begins with. */
 function commonPrefix(values: readonly string[]): string {

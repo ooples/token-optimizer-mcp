@@ -101,6 +101,7 @@ describe('lossless results reconstruct their input from the output alone', () =>
       compressed.replace(/positions=\[(\d+),/, 'positions=['),
       // Shorten a stamp list.
       compressed.replace(/"copies":\["([^"]*)",/, '"copies":['),
+      compressed.replace(/"middles":\["([^"]*)",/, '"middles":['),
       // Shorten a scattered-copy list.
       compressed.replace(
         /"copiesAtLines":\[\[(\d+),"([^"]*)"\],/,
