@@ -59,10 +59,13 @@ updates:
 
     # Ignore specific dependencies (if needed)
     # An ignore list must hold at least one entry: an empty `ignore:` is null,
-    # which Dependabot rejects for the whole file. To hold a dependency back:
-    # ignore:
-    #   - dependency-name: "typescript"
-    #     update-types: ["version-update:semver-major"]
+    # which Dependabot rejects for the whole file.
+    ignore:
+      # The build uses TypeScript 7 via typescript-native. The JS compiler
+      # API used by smart_typescript stays at 5.9 for automatic @types
+      # discovery and compatibility with ts-jest and typescript-eslint.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
     # No allow list: the defaults are what is wanted. Version updates cover
     # explicitly defined dependencies, and security updates cover every
