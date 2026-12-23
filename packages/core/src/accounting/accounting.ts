@@ -338,6 +338,8 @@ export interface AccountingRecord extends CompressionFacts {
   readonly status: number;
   /** No HTTP response was received; usage remains unknown, not zero. */
   readonly transportError?: string;
+  /** Connection failure details and attempt count when available. */
+  readonly transportReason?: string;
   readonly usage: RequestUsage;
   /**
    * Tokens before and after, under our own encoder -- absent entirely on a
