@@ -243,8 +243,10 @@ The table above lets their best arm move content out of the request and fetch
 it back later. This one asks the narrower question that a direct API call
 without a store has to answer: if nothing may leave the request, who leaves
 fewer tokens? `ours` is the block engine with no sink, so every elision is
-recoverable from the request itself. Their side is Headroom 0.45.0, every arm
-`run-theirs.py` runs, on the same bytes. Counted with `count_tokens` on
+recoverable from the request itself. The historical figures below used Headroom 0.45.0. The original scorer
+rescaled outputs from arms given a message envelope and treated marker examples
+as retrievals. The current scorer requires identical recorded inputs and checks
+marker syntax. The capture needs to be rescored before claiming a same-input win. Counted with `count_tokens` on
 `claude-sonnet-5-5`; images are priced by their pixels on both sides.
 
 | workload | tokens in | ours, nothing leaves the request | theirs, best arm that leaves no marker | theirs, best arm of any kind | ours vs no-marker | ours vs any |
@@ -268,11 +270,11 @@ recoverable from the request itself. Their side is Headroom 0.45.0, every arm
 | repeated-reads | 74912 | 22310 (70.2%) | 74912 (0.0%) | 272 (99.6%, router, marker) | win | loss |
 | codebase-exploration | 62701 | 53139 (15.3%) | 62701 (0.0%) | 218 (99.7%, router, marker) | win | loss |
 
-Ours leaves fewer tokens than their best no-marker arm on every row (18/18):
+The historical scorer reported fewer tokens on all 18 rows, with
 451,778 tokens left from 1,192,967, against their 813,794. Against their best
 arm of any kind it wins 7 rows, and each of the 11 losses is a row where that
 arm replaced content with a retrieval marker, which a request with no store
-cannot redeem. Reproduce it with:
+cannot redeem. Run the corrected comparison with the following commands.
 
 ```bash
 python bench/compression/alt-a/run-theirs.py <alt-a-clone> <out-dir>

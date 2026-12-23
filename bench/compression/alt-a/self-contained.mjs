@@ -16,8 +16,8 @@
  * visible.
  *
  * THEIR SIDE IS AS run-theirs.py RECORDED IT: every arm's text and the text that
- * arm was handed, so their pipeline's message envelope is charged to neither
- * side. Their best is the smallest ratio across all arms, including arms whose
+ * arm was handed. Only arms given the original bytes qualify. Their best
+ * is the smallest output across those arms, including arms whose
  * output leaves a retrieval marker in place of what it removed -- that is their
  * read-back, and the `theirs, inline` column is their best arm that left no such
  * marker, so where the two differ the reader can see what their store bought.
@@ -42,6 +42,7 @@ import { createRequire } from 'node:module';
 import { compressBlock } from '../../../dist/compress/router.js';
 import { imageSize } from '../../../dist/compress/images.js';
 import { stubbedCaptureRefusal } from '../capture-guard.mjs';
+import { offloadMarkers } from '../offload.mjs';
 import { degradationRefusal } from '../competitor-health.mjs';
 
 const dir = process.argv[2];
@@ -100,7 +101,7 @@ const tokens = async (text) => {
 
 // Their retrieval markers, as their own prefix tracker matches them
 // (`(?:hash=|<<ccr:)<hex>`). Either means something left the request.
-const READ_BACK = /<<ccr:|hash=[0-9a-f]{12,64}(?![0-9a-f])/;
+const READ_BACK = /hash=[0-9a-f]{12,64}(?![0-9a-f])/;
 
 function queryOf(text) {
   let parsed;
@@ -154,31 +155,20 @@ for (const [name, text] of Object.entries(payloads)) {
 
   let best = null;
   let bestInline = null;
-  const arms = await Promise.all(
-    Object.entries(row.armTexts).map(async ([label, armText]) => {
-      const before = row.armBeforeTexts?.[label] ?? text;
-      return [
-        label,
-        armText,
-        before,
-        await tokens(armText),
-        await tokens(before),
-      ];
-    })
-  );
-  for (const [label, armText, before, armTok, beforeTok] of arms) {
-    const ratio = armTok / beforeTok;
-    const charRatio = armText.length / before.length;
+  for (const [label, armText] of Object.entries(row.armTexts)) {
+    // A message envelope changes the task. Rescaling its ratio cannot undo it.
+    if (row.armBeforeTexts?.[label] !== text) continue;
     const cand = {
       label,
-      tok: Math.round(inTok * ratio),
-      chars: Math.round(text.length * charRatio),
-      readBack: READ_BACK.test(armText),
+      tok: await tokens(armText),
+      chars: armText.length,
+      readBack: READ_BACK.test(armText) || offloadMarkers(armText).length > 0,
     };
     if (!best || cand.tok < best.tok) best = cand;
     if (!cand.readBack && (!bestInline || cand.tok < bestInline.tok))
       bestInline = cand;
   }
+  if (!best) throw new Error(name + ': no arm has matching input bytes');
   rows.push({
     name,
     inTok,

@@ -9,7 +9,7 @@
  * Needs a build: the scorer imports dist/. Runs in the bench-proof job.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -30,12 +30,15 @@ const degraded = {
 };
 
 /** Score a capture whose only payload has no row, so a run that gets past the guards stops at once. */
-function score(provenance) {
+function score(provenance, row) {
   const dir = mkdtempSync(join(tmpdir(), 'self-contained-check-'));
   try {
     writeFileSync(join(dir, 'payloads.json'), JSON.stringify({ only: 'x' }));
-    writeFileSync(join(dir, 'theirs.json'), JSON.stringify({ __provenance__: provenance }));
-    return spawnSync(process.execPath, [SCORER, dir], { encoding: 'utf8', timeout: 60_000 });
+    writeFileSync(join(dir, 'theirs.json'), JSON.stringify({ __provenance__: provenance, only: row }));
+    const out = join(dir, 'out.json');
+    const result = spawnSync(process.execPath, [SCORER, dir, '--json', out], { encoding: 'utf8', timeout: 60_000 });
+    if (result.status === 0) result.row = JSON.parse(readFileSync(out, 'utf8'))[0];
+    return result;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -53,6 +56,19 @@ function score(provenance) {
   // Control: a healthy capture passes both guards and reaches the payload loop.
   const r = score(healthy);
   check(/has no row for only/.test(r.stderr) && !/refusing/.test(r.stderr), 'control: a healthy capture is scored', r.stderr);
+}
+
+{
+  const r = score(healthy, {
+    armTexts: { wrapped: '', missing: '', prose: 'See <<ccr:hash,type,size>> for syntax. '.repeat(5), real: '<<ccr:abcdef123456>>' },
+    armBeforeTexts: { wrapped: '[{"content":"x"}]', prose: 'x', real: 'x' },
+  });
+  check(r.row?.theirsArm === 'real' && r.row?.theirsReadBack && r.row?.theirsInlineArm === 'prose',
+    'only matching inputs compete and only genuine markers require retrieval', r.stderr);
+}
+{
+  const r = score(healthy, { armTexts: { wrapped: '' }, armBeforeTexts: { wrapped: '[1]' } });
+  check(r.status !== 0 && /no arm has matching input/.test(r.stderr), 'a missing comparison cannot score a win', r.stderr);
 }
 
 if (failed) {
