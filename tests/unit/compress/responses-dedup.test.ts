@@ -49,6 +49,29 @@ function run(input: unknown[]) {
   ).input;
 }
 
+test('a refused shell splice contributes no stamp alongside accepted rewrites', () => {
+  const ambiguous = JSON.stringify({
+    chunk_id: 'a',
+    wall_time_seconds: 0.1,
+    exit_code: 0,
+    output: text,
+    nested: { output: 'other' },
+  });
+  const request = {
+    input: [
+      output(ambiguous, 1),
+      output(text.replaceAll('healthy', 'running'), 2),
+    ],
+  };
+  const result = compressResponses(
+    Buffer.from(JSON.stringify(request)),
+    request,
+    spill
+  );
+  expect(JSON.parse(result.body.toString()).input[0].output).toBe(ambiguous);
+  expect(result.stamps).toHaveLength(1);
+});
+
 test('repeated results keep a single compressed copy and never rewrite earlier items', () => {
   const input = [output(text, 1), output(text, 2), output(text, 3)];
   const a = run(input.slice(0, 1));

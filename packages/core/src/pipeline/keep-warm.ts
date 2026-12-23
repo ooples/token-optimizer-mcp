@@ -258,7 +258,10 @@ export class KeepWarm {
       now?: () => number;
     } = {}
   ) {
-    const max = opts.maxPings;
+    this.opts = { ...opts };
+    const { maxPings: max, marginMs } = this.opts;
+    if (marginMs !== undefined && (!Number.isFinite(marginMs) || marginMs < 0))
+      throw new RangeError('KeepWarm marginMs must be finite and nonnegative');
     if (max !== undefined && !(Number.isSafeInteger(max) && max >= 0))
       throw new RangeError(
         `KeepWarm maxPings must be a nonnegative integer, got ${String(max)}`
@@ -272,6 +275,8 @@ export class KeepWarm {
   /** A real turn of `key` was just answered; (re)arm its ping. */
   seen(key: string | null, target: WarmTarget): void {
     if (!key) return;
+    if (!Number.isFinite(target.ttlMs) || target.ttlMs <= 0)
+      throw new RangeError('KeepWarm ttlMs must be finite and positive');
     this.touch(key, target.ttlMs);
     const existing = this.entries.get(key);
     if (existing?.timer) clearTimeout(existing.timer);
@@ -284,7 +289,7 @@ export class KeepWarm {
       return;
     }
     const entry: Entry = {
-      target,
+      target: { ...target },
       timer: null,
       pings: 0,
       lastSeen: (this.opts.now ?? Date.now)(),
@@ -294,8 +299,8 @@ export class KeepWarm {
   }
 
   private arm(key: string, entry: Entry): void {
-    // The wall clock, not `opts.now`: this measures a timer's own wait.
-    const now = Date.now;
+    // Wall clock corrections must not move an already scheduled ping.
+    const now = () => performance.now();
     const due = now() + pingDelay(entry.target.ttlMs, this.opts.marginMs);
     const wait = (): void => {
       const left = due - now();
@@ -316,7 +321,7 @@ export class KeepWarm {
   private report(outcome: PingOutcome): void {
     try {
       const result = this.opts.onPing?.(outcome);
-      if (result instanceof Promise) result.catch(() => undefined);
+      void Promise.resolve(result).catch(() => undefined);
     } catch {
       // An observer that fails records nothing; it never stops the schedule.
     }

@@ -3,6 +3,8 @@
  * reached but a core host can: each pins a boundary the core itself now holds.
  */
 import { describe, it, expect, afterEach, jest } from '@jest/globals';
+import { runInNewContext } from 'node:vm';
+import { gzipSync } from 'node:zlib';
 import { PassThrough } from 'node:stream';
 import {
   tapUsage,
@@ -27,6 +29,37 @@ import { createTransformationLog } from '@ooples/token-optimizer-core/pipeline/t
 import type { AccountingRecord } from '@ooples/token-optimizer-core/accounting/accounting.js';
 
 describe('tapUsage', () => {
+  it('settles once when the host attaches after close', async () => {
+    const source = new PassThrough();
+    source.resume();
+    const closed = new Promise<void>((resolve) =>
+      source.once('close', resolve)
+    );
+    source.end();
+    await closed;
+    const done = jest.fn();
+    tapUsage(source, done);
+    source.emit('aborted');
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenCalledWith({});
+  });
+
+  it('abandons a backed-up decoder while forwarding every byte', async () => {
+    const source = new PassThrough();
+    let delivered = 0;
+    const done = new Promise<RequestUsage>((resolve) =>
+      tapUsage(source, resolve, 'gzip')
+    );
+    source.on('data', (chunk: Buffer) => {
+      delivered += chunk.length;
+    });
+    const chunk = gzipSync('data: {"usage":{"output_tokens":7}}\\n\\n');
+    for (let i = 0; i < 8000; i++) source.write(chunk);
+    source.end();
+    expect(await done).toEqual({});
+    expect(delivered).toBe(8000 * chunk.length);
+  });
+
   it('completes when the decoder fails before the source ends', async () => {
     const source = new PassThrough();
     source.resume();
@@ -45,6 +78,19 @@ describe('tapUsage', () => {
 });
 
 describe('usage parser', () => {
+  it('discards usage preceding a depth rejection in the same document only', () => {
+    const deep = '['.repeat(129) + ']'.repeat(129);
+    const bad = '{"usage":{"output_tokens":7},"extra":' + deep + '}';
+    const usage: RequestUsage = {};
+    scanUsage(bad, usage);
+    expect(usage).toEqual({});
+    scanUsage(
+      'data: {"usage":{"input_tokens":3}}\\n\\ndata: ' + bad + '\\n\\n',
+      usage
+    );
+    expect(usage).toEqual({ input_tokens: 3 });
+  });
+
   it('reads usage from an SSE stream with CR-only line endings', () => {
     const usage: RequestUsage = {};
     scanUsage(': ping\r\rdata: {"usage":{"output_tokens":7}}\r\r', usage);
@@ -86,6 +132,22 @@ describe('usage parser', () => {
 });
 
 describe('cached-prefix', () => {
+  it('requires a value before and after each comma', () => {
+    for (const raw of [
+      '{"messages":[1, ]}',
+      '{"messages":[,]}',
+      '{"messages":[1,,2]}',
+      '{"x":,"messages":[]}',
+    ])
+      expect(scanRequest(raw)).toBeNull();
+    expect(scanRequest('{"messages":[ ]}')?.messages).toEqual([]);
+  });
+
+  it('preserves own prototype-named fields', () => {
+    const raw = '{"messages":[1],"__proto__":{"ok":true}}';
+    expect(serialiseKeepingPrefix(raw, JSON.parse(raw))).toBe(raw);
+  });
+
   it('does not report an unterminated request as scanned', () => {
     expect(scanRequest('{"messages":[1]')).toBeNull();
     expect(scanRequest('{"messages":[1],"x":2')).toBeNull();
@@ -108,6 +170,11 @@ describe('cached-prefix', () => {
 });
 
 describe('response dedup', () => {
+  it('refuses trailing garbage outside a valid field', () => {
+    const raw = '{"output":"old"} trailing';
+    expect(replaceJsonText(raw, 'output', 'new')).toBe(raw);
+  });
+
   it('rejects an entry larger than the whole budget without evicting', () => {
     const dedup = new ResponseDedup();
     const text = 'x'.repeat(512);
@@ -143,6 +210,24 @@ describe('transformation log handles', () => {
     compressed: true,
     beforeBytes: 10,
     afterBytes: 5,
+    usage: { output_tokens: n },
+  });
+
+  it('isolates nested observations and permits a live handle to correct counts', () => {
+    const log = createTransformationLog(1);
+    const entry = rec(7);
+    const attach = log.record(entry);
+    entry.usage.output_tokens = 9;
+    log.recent()[0].usage.output_tokens = 11;
+    expect(log.recent()[0].usage.output_tokens).toBe(7);
+    attach({ measured: false, reason: 'waiting' });
+    attach({
+      measured: true,
+      beforeTokens: 10,
+      afterTokens: 4,
+      method: 'test',
+    });
+    expect(log.recent()[0].tokens).toMatchObject({ afterTokens: 4 });
   });
   it('binds each handle to its insertion, even for a reused entry object', () => {
     const log = createTransformationLog(1);
@@ -173,6 +258,32 @@ describe('keep-warm core boundary', () => {
   const flush = async (): Promise<void> => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
   };
+
+  it('rejects invalid scheduling inputs before changing the tracked lifetime', () => {
+    const warm = new KeepWarm();
+    for (const value of [NaN, Infinity, -1]) {
+      expect(() => new KeepWarm({ marginMs: value })).toThrow(RangeError);
+      expect(() => warm.seen('k', target(value))).toThrow(RangeError);
+    }
+    expect(() => warm.seen('k', target(0))).toThrow(RangeError);
+    expect(warm.size()).toBe(0);
+  });
+
+  it('uses elapsed time and the original budget after a host mutation', async () => {
+    jest.useFakeTimers();
+    const sender = jest.fn(async () => ({
+      status: 200,
+      json: { usage: { cache_read_input_tokens: 1 } },
+    }));
+    const opts = { minPrefixBytes: 1, maxPings: 1, sender };
+    const warm = new KeepWarm(opts);
+    opts.maxPings = NaN;
+    warm.seen('k', target(10_000));
+    jest.setSystemTime(Date.now() - 120_000);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(sender).toHaveBeenCalledTimes(1);
+    expect(warm.size()).toBe(0);
+  });
 
   it('rejects a maxPings that is not a nonnegative integer', () => {
     for (const bad of [NaN, -1, 1.5, Infinity])
@@ -249,6 +360,7 @@ describe('keep-warm core boundary', () => {
         throw new Error('observer broke');
       },
       () => Promise.reject(new Error('async observer broke')),
+      () => runInNewContext('Promise.reject(new Error("foreign rejection"))'),
     ]) {
       sent = 0;
       const warm = new KeepWarm({

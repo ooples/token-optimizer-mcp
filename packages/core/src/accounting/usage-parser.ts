@@ -23,6 +23,8 @@ export class UsageParser {
   private keyText = '';
   private capture?: { depth: number; text: string; overflow: boolean };
   private invalid = false;
+  // At most one observation per recognized path in the current document.
+  private readonly pending = new Map<string, Record<string, unknown>>();
 
   constructor(
     private readonly accept: (usage: Record<string, unknown>) => void
@@ -69,6 +71,7 @@ export class UsageParser {
   }
 
   private resetJson(): void {
+    this.pending.clear();
     this.frames = [];
     this.quoted = this.escaped = this.keyString = false;
     this.keyText = '';
@@ -127,10 +130,16 @@ export class UsageParser {
           overflow: false,
         };
     } else if (char === '}' || char === ']') {
+      if (!parent || parent.array !== (char === ']')) {
+        this.invalid = true;
+        return;
+      }
       if (this.capture?.depth === this.frames.length) {
         if (!this.capture.overflow) {
           try {
-            this.accept(
+            this.pending.delete(parent.path);
+            this.pending.set(
+              parent.path,
               JSON.parse(this.capture.text) as Record<string, unknown>
             );
           } catch {
@@ -140,6 +149,10 @@ export class UsageParser {
         this.capture = undefined;
       }
       this.frames.pop();
+      if (!this.frames.length) {
+        for (const usage of this.pending.values()) this.accept(usage);
+        this.pending.clear();
+      }
     } else if (char === ',' && parent) {
       parent.wantsKey = !parent.array;
       parent.key = undefined;

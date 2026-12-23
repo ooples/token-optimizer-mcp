@@ -392,6 +392,8 @@ export function tapUsage(
    */
   watch?: (text: string) => void
 ): void {
+  // Bound queued compressed input separately from the decoded parser budget.
+  const maxPendingBytes = 256 * 1024;
   const usage: RequestUsage = {};
   const parser = new UsageParser((value) => mergeUsage(value, usage));
   const utf8 = new StringDecoder('utf8');
@@ -416,7 +418,7 @@ export function tapUsage(
     settled = true;
     parser.write(utf8.end());
     try {
-      done(usage);
+      done(decoderFailed ? {} : usage);
     } catch {
       // Same rule as everything else here.
     }
@@ -453,7 +455,17 @@ export function tapUsage(
   stream.on('data', (chunk: Buffer | string) => {
     try {
       if (decoder) {
-        decoder.write(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+        if (decoderFailed || settling) return;
+        if (
+          decoder.writableLength + Buffer.byteLength(chunk) >
+          maxPendingBytes
+        ) {
+          // The client pipe must keep flowing even if accounting falls behind.
+          decoderFailed = true;
+          decoder.destroy();
+          return;
+        }
+        decoder.write(chunk);
         return;
       }
       absorb(typeof chunk === 'string' ? chunk : utf8.write(chunk));
@@ -494,6 +506,7 @@ export function tapUsage(
   stream.on('error', settle);
   stream.on('close', settle);
   stream.on('aborted', settle);
+  if (stream.readableEnded || stream.closed || stream.destroyed) settle();
 }
 
 /**

@@ -88,7 +88,7 @@ export function createTransformationLog(
   // buffer is only reordered on read, which happens once per `inspect` call
   // rather than once per request.
   const size = Math.max(1, Math.floor(capacity));
-  const buffer: (AccountingRecord | undefined)[] = new Array(size);
+  const buffer: ({ entry: AccountingRecord } | undefined)[] = new Array(size);
   let head = 0;
   let held = 0;
   let evicted = 0;
@@ -98,7 +98,7 @@ export function createTransformationLog(
       const slot = head;
       // A copy per insertion, so the handle is bound to THIS record even when
       // a host passes the same entry object twice.
-      const stored: AccountingRecord = { ...entry };
+      const stored = { entry: structuredClone(entry) };
       buffer[slot] = stored;
       head = (head + 1) % size;
       if (held < size) held++;
@@ -106,7 +106,8 @@ export function createTransformationLog(
       // reference check is what stops a late count from being written onto a
       // completely different request that has since taken the same position.
       return (tokens: TokenAccountingFacts): void => {
-        if (buffer[slot] === stored) buffer[slot] = { ...stored, tokens };
+        if (buffer[slot] === stored)
+          stored.entry = { ...stored.entry, tokens: { ...tokens } };
       };
     },
     recent: (limit = size): readonly AccountingRecord[] => {
@@ -116,7 +117,7 @@ export function createTransformationLog(
       // the window returns the LAST n rather than the first n.
       for (let i = 0; i < want; i++) {
         const entry = buffer[(head - 1 - i + size * 2) % size];
-        if (entry !== undefined) out.push(entry);
+        if (entry !== undefined) out.push(structuredClone(entry.entry));
       }
       out.reverse();
       return Object.freeze(out);

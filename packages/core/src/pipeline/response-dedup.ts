@@ -61,6 +61,14 @@ export function replaceJsonText(
   const envelope = key === 'output' ? shellEnvelopes.get(text) : undefined;
   let position = envelope?.field;
   if (position === undefined) {
+    // Cached envelopes were validated when they were indexed.
+    if (!envelope) {
+      try {
+        JSON.parse(text);
+      } catch {
+        return text;
+      }
+    }
     position = locateField(text, key);
     if (envelope) envelope.field = position;
   }

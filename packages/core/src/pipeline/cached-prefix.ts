@@ -117,7 +117,7 @@ export function scanRequest(text: string): PrefixScan | null {
     while (i < text.length && /\s/.test(text[i])) i += 1;
     if (key !== 'messages') {
       const end = skipValue(text, i);
-      if (end < 0) return null;
+      if (end <= i) return null;
       keysBefore.push({ key, start: i, end });
       i = end;
       while (i < text.length && /\s/.test(text[i])) i += 1;
@@ -134,12 +134,12 @@ export function scanRequest(text: string): PrefixScan | null {
     while (i < text.length) {
       while (i < text.length && /\s/.test(text[i])) i += 1;
       if (text[i] === ']')
-        return closesObject(text, i + 1)
+        return messages.length === 0 && closesObject(text, i + 1)
           ? { keysBefore, messages, arrayEnd: i }
           : null;
       const start = i;
       const end = skipValue(text, i);
-      if (end < 0) return null;
+      if (end <= i) return null;
       messages.push({ start, end });
       i = end;
       while (i < text.length && /\s/.test(text[i])) i += 1;
@@ -269,7 +269,7 @@ export function serialiseKeepingPrefix(
   // Serialised as JSON.stringify serialises the whole request: a key whose
   // value is `undefined` is left out, and an `undefined` or missing element
   // becomes `null`. Piece by piece, either would have spliced in invalid JSON.
-  const restObject: Record<string, unknown> = {};
+  const restObject: Record<string, unknown> = Object.create(null);
   for (const k of Object.keys(next))
     if (k !== 'messages' && !seen.has(k)) restObject[k] = next[k];
   const restText = JSON.stringify(restObject).slice(1, -1);
