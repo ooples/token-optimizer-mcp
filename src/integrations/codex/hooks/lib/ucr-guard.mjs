@@ -1,12 +1,12 @@
 // GENERATED FILE -- do not edit.
 // Source of truth: src/hooks-core/ucr-guard.mjs. Regenerate with `npm run sync:hooks`.
 import {
-  appendFileSync,
   existsSync,
   readFileSync,
   statSync,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { appendBounded } from './bounded-log.mjs';
 import { projectStore } from './maintenance.mjs';
 import { join, resolve } from 'node:path';
 
@@ -90,11 +90,9 @@ function scoped(guard, context) {
 
 function audit(record) {
   try {
-    appendFileSync(
-      join(indexRoot(), 'guard-audit.jsonl'),
-      `${JSON.stringify(record)}\n`,
-      { encoding: 'utf8', mode: 0o600 }
-    );
+    appendBounded(join(indexRoot(), 'guard-audit.jsonl'), `${JSON.stringify(record)}\n`, {
+      maxBytes: 8 * 1024 * 1024,
+    });
   } catch {
     // Guard enforcement remains useful even when optional audit persistence is
     // unavailable. The materialized index itself is never modified here.

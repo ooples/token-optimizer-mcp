@@ -23,9 +23,10 @@
  * Bounded: at most `maxFiles` recent transcripts, each read up to `maxBytes`.
  */
 
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { writeAtomically } from './atomic-write.mjs';
 import { editSettings } from './settings-edit.mjs';
 
 export const OVERRIDE = 'name-only';
@@ -250,7 +251,7 @@ export function applySkillDiet(plan, { env = process.env, now = Date.now() } = {
   record.at = now;
   record.backup = backup;
   mkdirSync(homeDir(env), { recursive: true });
-  writeFileSync(recordPath(env), `${JSON.stringify(record, null, 2)}\n`);
+  writeAtomically(recordPath(env), `${JSON.stringify(record, null, 2)}\n`);
   return { written, reason: 'written', backup };
 }
 
@@ -279,7 +280,7 @@ export function restoreSkillDiet({ env = process.env, now = Date.now(), names = 
   const restored = edit.status === 'written' ? edit.ours : [];
   // Whatever was asked for leaves the record: restored, or since changed by the user and theirs now.
   record.written = record.written.filter((n) => !wanted.includes(n));
-  writeFileSync(recordPath(env), `${JSON.stringify(record, null, 2)}\n`);
+  writeAtomically(recordPath(env), `${JSON.stringify(record, null, 2)}\n`);
   return { restored, reason: restored.length ? 'restored' : 'already changed by the user' };
 }
 

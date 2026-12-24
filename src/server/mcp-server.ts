@@ -169,13 +169,13 @@ import {
   compactGrepMatches,
   runSmartGrep,
 } from '../tools/file-operations/smart-grep.js';
+import { readSessionPointer, sessionToOptimize } from './current-session.js';
 import {
   parseSessionLog,
   resolveSessionLogPath,
 } from './session-log-parser.js';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
-import { isValidSessionId } from '../utils/session-id.js';
 import path from 'path';
 import os from 'os';
 
@@ -1031,27 +1031,22 @@ async function handleToolCall(request: {
 
           let targetSessionId = sessionId;
           if (!targetSessionId) {
-            if (!fs.existsSync(sessionFilePath)) {
+            const pointer = readSessionPointer(hooksDataPath);
+            if (!pointer.sessionId) {
               return {
                 content: [
                   {
                     type: 'text',
                     text: JSON.stringify({
                       success: false,
-                      error:
-                        'No active session found, and no sessionId was given.',
+                      error: `No active session found, and no sessionId was given: ${pointer.problem}.`,
                       sessionFilePath,
                     }),
                   },
                 ],
               };
             }
-
-            // Strip BOM and parse JSON
-            const sessionContent = fs
-              .readFileSync(sessionFilePath, 'utf-8')
-              .replace(/^﻿/, '');
-            targetSessionId = JSON.parse(sessionContent).sessionId;
+            targetSessionId = pointer.sessionId;
           }
 
           if (!targetSessionId || typeof targetSessionId !== 'string') {
@@ -1173,60 +1168,19 @@ async function handleToolCall(request: {
             'hooks',
             'data'
           );
-          let targetSessionId = sessionId;
-
-          if (!targetSessionId) {
-            const sessionFilePath = path.join(
-              hooksDataPath,
-              'current-session.txt'
-            );
-            if (!fs.existsSync(sessionFilePath)) {
-              throw new Error('No active session found to optimize.');
-            }
-            // Strip BOM and parse JSON
-            const sessionContent = fs
-              .readFileSync(sessionFilePath, 'utf-8')
-              .replace(/^\uFEFF/, '');
-            const sessionData = JSON.parse(sessionContent);
-            targetSessionId = sessionData.sessionId;
-
-            if (!targetSessionId || typeof targetSessionId !== 'string') {
-              throw new Error('Invalid sessionId in current-session.txt');
-            }
-          }
-
-          // --- 2. Read the session log (validated) ---
-          // SECURITY: strict allowlist, kept in sync with SESSION_ID_RE in
-          // web-server.ts — no dots or path separators, so `..` traversal
-          // sequences are rejected before the path is built.
-          // Same allowlist the dashboard uses -- one definition, not two
-          // copies kept in step by comment. See utils/session-id.ts.
-          if (!isValidSessionId(targetSessionId)) {
-            throw new Error('Invalid sessionId format.');
-          }
-          // Resolves .jsonl or the operations-<id>.csv the hooks actually
-          // write; the containment check below still runs on whatever it picks.
-          const logFilePath = resolveSessionLogPath(
+          // --- 2. Read what it did ---
+          // SECURITY: the id is checked against the strict allowlist, and a
+          // log against the data directory, inside sessionToOptimize.
+          const {
+            sessionId: targetSessionId,
+            operations,
+            source,
+            notes,
+          } = await sessionToOptimize({
+            sessionId: sessionId || undefined,
             hooksDataPath,
-            targetSessionId
-          );
-          if (!logFilePath) {
-            throw new Error(
-              `No session log found for session ${targetSessionId} in ${hooksDataPath}`
-            );
-          }
-          // SECURITY: Ensure file path is contained within hooksDataPath
-          const baseReal = fs.realpathSync(hooksDataPath);
-          const fileReal = fs.realpathSync(logFilePath);
-          const rel0 = path.relative(baseReal, fileReal);
-          if (rel0.startsWith('..') || path.isAbsolute(rel0)) {
-            throw new Error(
-              'Resolved session log path escapes hooks data directory.'
-            );
-          }
-
-          // Parse using shared utility
-          const { operations } = await parseSessionLog(logFilePath);
+            cwd: process.cwd(),
+          });
 
           // --- 3. Filter and Process Operations ---
           let originalTokens = 0;
@@ -1340,6 +1294,8 @@ async function handleToolCall(request: {
                 text: JSON.stringify({
                   success: true,
                   sessionId: targetSessionId,
+                  source,
+                  ...(notes.length ? { notes } : {}),
                   operationsAnalyzed: operations.length,
                   operationsCompressed,
                   tokens: {

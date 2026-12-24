@@ -210,23 +210,62 @@ export function recordSessionStart(sessionId, { version, schema = STATE_SCHEMA, 
   return record;
 }
 
-/** Per-call records are removed by post-tool; one whose post-tool never ran is pruned after a day. */
-function pruneCallRecords(env, now = Date.now()) {
-  const dir = join(stateRoot(env), 'runtime-calls');
-  let names = [];
+const HOUR_MS = 60 * 60 * 1000;
+/** Per-call records are removed by post-tool; one whose post-tool never ran goes after a day. */
+const CALL_RECORD_MS = 24 * HOUR_MS;
+/** Session state nobody has written for this long belongs to a session nobody resumed. */
+export const SESSION_STATE_MS = 14 * 24 * HOUR_MS;
+/** Files looked at in the hourly sweep, and in the one every session start makes. */
+const SWEEP_LIMIT = 5000;
+const START_LIMIT = 200;
+
+function sweep(dir, maxAgeMs, now, limit = SWEEP_LIMIT) {
+  let entries = [];
   try {
-    names = readdirSync(dir);
+    entries = readdirSync(dir, { withFileTypes: true });
   } catch {
     return;
   }
-  for (const name of names.slice(0, 2000)) {
-    const path = join(dir, name);
+  // A different window each time, so what one start skips a later one reaches.
+  const from = entries.length > limit ? Math.floor(Math.random() * (entries.length - limit + 1)) : 0;
+  for (const entry of entries.slice(from, from + limit)) {
+    if (!entry.isFile() || !/\.(?:jsonl?|tmp|lock)$/.test(entry.name)) continue;
+    const path = join(dir, entry.name);
     try {
-      if (now - statSync(path).mtimeMs > 24 * 60 * 60 * 1000) unlinkSync(path);
+      if (now - statSync(path).mtimeMs > maxAgeMs) unlinkSync(path);
     } catch {
       // Raced with another prune.
     }
   }
+}
+
+/**
+ * Removes state no session will read again. Every start looks at a bounded
+ * number of per-call records; the full sweep, session state included, runs at
+ * most once an hour, whichever session asks. It used to stat every per-call record at every session start
+ * (0.3-0.5 s with 1,400 of them), while the session state beside them was never
+ * removed at all and had reached 620 files and 412 MB.
+ */
+function pruneCallRecords(env, now = Date.now()) {
+  const root = stateRoot(env);
+  const marker = join(root, '.last-prune');
+  try {
+    if (now - statSync(marker).mtimeMs < HOUR_MS) {
+      sweep(join(root, 'runtime-calls'), CALL_RECORD_MS, now, START_LIMIT);
+      return;
+    }
+  } catch {
+    // Never pruned.
+  }
+  try {
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    writeFileSync(marker, String(now), { mode: 0o600 });
+  } catch {
+    return; // Unwritable: every start would sweep again.
+  }
+  sweep(join(root, 'runtime-calls'), CALL_RECORD_MS, now);
+  for (const dir of ['', 'blackboard', 'loopguard', 'agent-spawn'])
+    sweep(join(root, dir), SESSION_STATE_MS, now);
 }
 
 /** This copy's version: the publish stamp, else the nearest manifest of ours. */

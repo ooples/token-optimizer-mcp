@@ -27,7 +27,11 @@ function writeStdout(text: string): Promise<void> {
 
 /** Return false only when the caller should start the stdio MCP server. */
 export async function dispatchCli(args: string[]): Promise<boolean> {
-  const first = args[0];
+  // The published bin name works as the command too: `npx <package>
+  // token-optimizer-doctor` hands that name to THIS program, which used to
+  // start the MCP server and wait on stdin, so the installer our own client
+  // guides named never ran.
+  const first = args[0]?.replace(/^token-optimizer-/, '');
   if (first === '--version' || first === '-v') {
     const pkg = JSON.parse(
       await readFile(new URL('../../package.json', import.meta.url), 'utf8')

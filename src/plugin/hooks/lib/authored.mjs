@@ -35,7 +35,7 @@ import {
   existsSync,
 } from 'node:fs';
 import { rejected } from './store-write.mjs';
-import { projectStore, withWriteLease } from './maintenance.mjs';
+import { projectStore, refusalReason, withWriteLease } from './maintenance.mjs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { canonicalPath, isFsSafePath } from './paths.mjs';
@@ -121,7 +121,7 @@ export function recordAuthoredContent(projectRoot, sessionId, filePath, content)
       renameSync(tmp, target);
     });
     if (!lease.admitted)
-      rejected({ store: projectRoot, op: 'authored-write', file: filePath, reason: `store is ${lease.state.state}` });
+      rejected({ store: projectRoot, op: 'authored-write', file: filePath, reason: refusalReason(lease.state) });
   } catch (error) {
     // The user's write landed; this record is an optimization -- but a lost
     // one is reported, not hidden (#542).

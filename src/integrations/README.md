@@ -128,7 +128,7 @@ into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by the
 absolute path printed:
 
 ```bash
-npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client antigravity
+npx -y @ooples/token-optimizer-mcp@latest install-client --client antigravity
 ```
 
 Merge `antigravity/mcp_config.json` into `~/.gemini/config/mcp_config.json`

@@ -57,7 +57,6 @@
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import {
-  appendFileSync,
   closeSync,
   mkdirSync,
   openSync,
@@ -68,6 +67,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { appendBounded, readBounded } from './bounded-log.mjs';
 import { failureInOutput, maskedRunner } from './piped-failure.mjs';
 import { writeAtomically } from './policy.mjs';
 import { stateRoot } from './runtime-switch.mjs';
@@ -75,6 +75,8 @@ import { safeLine } from './safe-text.mjs';
 
 export const ENVELOPE_FILE = 'loopguard-envelope.json';
 export const EVENTS_FILE = 'loopguard-events.jsonl';
+/** The event log rotates past this size. */
+const MAX_EVENTS_BYTES = 2 * 1024 * 1024;
 export const MAX_ENVELOPE = 50;
 export const TAIL_BYTES = 4 * 1024 * 1024;
 export const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit']);
@@ -424,7 +426,7 @@ export function saveSessionState(sessionId, state) {
 function recordEvent(dir, event) {
   try {
     mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, EVENTS_FILE), `${JSON.stringify(event)}\n`);
+    appendBounded(join(dir, EVENTS_FILE), `${JSON.stringify(event)}\n`, { maxBytes: MAX_EVENTS_BYTES });
   } catch {
     // Accounting is best effort.
   }
@@ -433,7 +435,7 @@ function recordEvent(dir, event) {
 /** What happened, for status reports: redirects, notices, judge calls and their cost. */
 export function readEvents(dir) {
   try {
-    return readFileSync(join(dir, EVENTS_FILE), 'utf8')
+    return (readBounded(join(dir, EVENTS_FILE), 2 * MAX_EVENTS_BYTES)?.text ?? '')
       .split('\n')
       .filter(Boolean)
       .map((line) => {

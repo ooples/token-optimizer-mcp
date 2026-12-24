@@ -19,9 +19,9 @@ import {
   readSync,
   readdirSync,
   statSync,
-  writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { writeAtomically } from './atomic-write.mjs';
 import { hookLogDirectory } from './observability.mjs';
 
 /** At most this much of each log is read: a session start must stay cheap. */
@@ -219,7 +219,7 @@ export function slowHookNotice(latency = recentToolHookLatency()) {
   return (
     `token-optimizer's hooks have been slow on this machine: ${parts.join(', and ')}. ` +
     `Each slow hook delays the tool call it guards.${phase} Tell the user once; ` +
-    '`npx token-optimizer-doctor` shows the breakdown.'
+    '`npx -y @ooples/token-optimizer-mcp doctor` shows the breakdown.'
   );
 }
 
@@ -263,7 +263,7 @@ export function takeSlowHookNotice({
   }
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path, JSON.stringify({ condition, at: now }));
+    writeAtomically(path, JSON.stringify({ condition, at: now }));
   } catch {
     // Unrecorded: it is said again next session, which is the safe direction.
   }

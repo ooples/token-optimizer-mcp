@@ -85,11 +85,13 @@ async function seedFindingWithDerivedCost() {
   });
 }
 
-const run = async () =>
-  JSON.parse(await getOptimizationReportTool(manager())({})) as Record<
-    string,
-    any
-  >;
+const run = async () => {
+  const tool = getOptimizationReportTool(manager());
+  return {
+    ...JSON.parse(await tool({ format: 'json' })),
+    formatted: await tool({ format: 'full' }),
+  } as Record<string, any>;
+};
 
 describe('get_optimization_report and the graph', () => {
   it('shows the graph balance sheet', async () => {

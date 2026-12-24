@@ -22,8 +22,11 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
+  renameSync,
   statSync,
   unlinkSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { homedir } from 'node:os';
@@ -103,6 +106,125 @@ function release(lockPath) {
 const registeredThisProcess = new Map();
 
 
+/** Below this the registry is never rewritten. */
+const COMPACT_MIN_BYTES = 1024 * 1024;
+/** The same observation is not appended again within this time. */
+const REPEAT_OBSERVATION_MS = 60 * 60 * 1000;
+/** How much of the end of the registry a new process checks for its own observation. */
+const RECENT_TAIL_BYTES = 32 * 1024;
+/** A checkout that is gone, and was last seen this long ago, leaves the registry. */
+const MISSING_ROOT_MS = 30 * 24 * 60 * 60 * 1000;
+
+const observationKey = (r) => `${r.id} ${r.graphDir} ${r.client}`;
+
+/**
+ * Whether the end of the registry already holds this observation, recently.
+ *
+ * EVERY HOOK IS A NEW PROCESS, so the in-memory answer below never helped one:
+ * each tool call appended a row, and one machine reached 146,738 rows (32 MB)
+ * for 2,722 distinct observations. A bounded look at the tail costs one small
+ * read whatever the size of the file.
+ */
+function observedRecently(path, key, now) {
+  let fd;
+  try {
+    fd = openSync(path, 'r');
+    const { size } = statSync(path);
+    const length = Math.min(size, RECENT_TAIL_BYTES);
+    const buffer = Buffer.alloc(length);
+    readSync(fd, buffer, 0, length, size - length);
+    const lines = buffer.toString('utf8').split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const row = JSON.parse(lines[i]);
+        if (now - row.at > REPEAT_OBSERVATION_MS) return false;
+        if (observationKey(row) === key) return true;
+      } catch {
+        // A blank line, or the first line of the tail, cut in the middle.
+      }
+    }
+  } catch {
+    // No registry yet.
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  return false;
+}
+
+/** The size the registry had after its last compaction, from its first line; 0 when it has none. */
+function compactedSize(path) {
+  let fd;
+  try {
+    fd = openSync(path, 'r');
+    const buffer = Buffer.alloc(120);
+    const read = readSync(fd, buffer, 0, buffer.length, 0);
+    return Number(/^\{"compacted":(\d+)/.exec(buffer.toString('utf8', 0, read))?.[1]) || 0;
+  } catch {
+    return 0;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * Rewrites the registry with one row per observation, once most of it is
+ * repeats. The caller holds the registry lock, which every writer takes, so no
+ * append can fall between the read and the rename.
+ *
+ * `firstAt` keeps when an observation was first made; readers that predate it
+ * use `at`. The first line carries no `v`, so every reader skips it.
+ */
+function compactRegistry(path, now) {
+  let size;
+  try {
+    ({ size } = statSync(path));
+  } catch {
+    return;
+  }
+  if (size <= COMPACT_MIN_BYTES || size <= 2 * compactedSize(path)) return;
+  const temporary = `${path}.${process.pid}.tmp`;
+  try {
+    const rows = new Map();
+    for (const line of readFileSync(path, 'utf8').split('\n')) {
+      if (!line) continue;
+      let row;
+      try {
+        row = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (row?.v !== PROJECT_REGISTRY_VERSION) continue;
+      const key = observationKey(row);
+      const firstAt = Math.min(
+        ...[rows.get(key)?.firstAt, row.firstAt, row.at].filter(Number.isFinite)
+      );
+      rows.delete(key); // Newest last, as appends are.
+      rows.set(key, { ...row, ...(Number.isFinite(firstAt) ? { firstAt } : {}) });
+    }
+    const kept = [...rows.values()].filter(
+      (row) =>
+        !(now - row.at > MISSING_ROOT_MS) ||
+        !isFsSafePath(row.root) ||
+        existsSync(row.root)
+    );
+    const body = kept.map((row) => `${JSON.stringify(row)}\n`).join('');
+    writeFileSync(
+      temporary,
+      `{"compacted":${Buffer.byteLength(body)},"at":${now}}\n${body}`,
+      { mode: 0o600 }
+    );
+    renameSync(temporary, path);
+  } catch {
+    // A reader holds it open (Windows) or the disk is full: the registry is
+    // left as it was, and a later append tries again.
+    try {
+      unlinkSync(temporary);
+    } catch {
+      // Never written.
+    }
+  }
+}
+
 /**
  * Folds the append-only registry into one current entry per canonical project.
  * Malformed, stale-schema, and unsafe records are ignored rather than trusted.
@@ -110,8 +232,12 @@ const registeredThisProcess = new Map();
  * Unrooted Stop hooks also read this view. Each short-lived hook can append
  * another observation of the same checkout. Resolve each distinct path once
  * per scan, including missing roots, then reconsider it on the next scan.
+ *
+ * `since` keeps only what was observed at or after that time, and is applied
+ * before any path is resolved: a hook that wants today's projects must not
+ * stat every checkout the machine ever had.
  */
-export function registeredProjects() {
+export function registeredProjects({ since = 0 } = {}) {
   const path = projectRegistryPath();
   const projects = new Map();
   const roots = new Map();
@@ -129,6 +255,7 @@ export function registeredProjects() {
         continue;
       }
       if (record?.v !== PROJECT_REGISTRY_VERSION) continue;
+      if (since && !(Number(record.at) >= since)) continue;
       if (!roots.has(record.root)) {
         if (!isFsSafePath(record.root)) continue;
         const root = canonicalPath(record.root);
@@ -157,7 +284,10 @@ export function registeredProjects() {
         name: String(record.name || displayName(root)).slice(0, 160),
         root,
         graphDir,
-        firstSeenAt: previous?.firstSeenAt || record.at || 0,
+        firstSeenAt: Math.min(
+          previous?.firstSeenAt || Infinity,
+          record.firstAt || record.at || 0
+        ),
         lastSeenAt: Math.max(previous?.lastSeenAt || 0, Number(record.at) || 0),
         clients: [
           ...new Set([
@@ -198,28 +328,31 @@ export function registerProject({ root, graphDir, client = 'unknown', name } = {
     // to answer it made every tool call O(registry). See the note on
     // `registeredThisProcess` for the measurement.
     //
-    // WHAT THIS GIVES UP, STATED PLAINLY. The old check spanned processes via a
-    // one-hour window read from the registry; this one spans only this process.
-    // So a short-lived process that starts, registers and exits appends one
-    // record where it previously might have appended none.
-    //
-    // That is the right trade because the registry is a LOG OF OBSERVATIONS,
-    // not a set of unique projects: `registeredProjects()` already folds
-    // duplicates by id, so an extra record costs one line and changes no
-    // answer. The alternative -- reading the whole registry to avoid writing to
-    // it -- optimised the wrong direction: it spent 127ms of reads to save an
-    // occasional append.
-    //
-    // Growth is bounded per process by the number of distinct project+client
-    // pairs it touches, which is small.
-    const key = `${id} ${canonicalGraphDir} ${client}`;
+    // ACROSS PROCESSES the end of the file answers it (observedRecently), for
+    // one small read, and compactRegistry removes the repeats that still get in.
+    const clientName = String(client || 'unknown').slice(0, 80);
+    const key = observationKey({ id, graphDir: canonicalGraphDir, client: clientName });
     const already = registeredThisProcess.get(key);
     if (already) return already;
 
+    const entry = {
+      id,
+      name: String(name || displayName(canonicalRoot)).slice(0, 160),
+      root: canonicalRoot,
+      graphDir: canonicalGraphDir,
+      firstSeenAt: now,
+      lastSeenAt: now,
+      clients: [clientName],
+    };
     const path = projectRegistryPath();
+    if (observedRecently(path, key, now)) {
+      registeredThisProcess.set(key, entry);
+      return entry;
+    }
     const lockPath = acquire(path);
     if (!lockPath) return null;
     try {
+      compactRegistry(path, now);
       appendFileSync(
         path,
         `${JSON.stringify({
@@ -228,7 +361,7 @@ export function registerProject({ root, graphDir, client = 'unknown', name } = {
           name: String(name || displayName(canonicalRoot)).slice(0, 160),
           root: canonicalRoot,
           graphDir: canonicalGraphDir,
-          client: String(client || 'unknown').slice(0, 80),
+          client: clientName,
           at: now,
         })}\n`,
         { mode: 0o600 }
@@ -241,15 +374,6 @@ export function registerProject({ root, graphDir, client = 'unknown', name } = {
     } finally {
       release(lockPath);
     }
-    const entry = {
-      id,
-      name: String(name || displayName(canonicalRoot)).slice(0, 160),
-      root: canonicalRoot,
-      graphDir: canonicalGraphDir,
-      firstSeenAt: now,
-      lastSeenAt: now,
-      clients: [String(client || 'unknown').slice(0, 80)],
-    };
     // Recorded only AFTER the append succeeded, so a failed write is retried
     // by the next call rather than being remembered as done.
     registeredThisProcess.set(key, entry);

@@ -1231,15 +1231,15 @@ stated.
 ### It learns from what already went wrong, offline
 
 Every failed tool call you have already paid for is sitting in your agent's own
-transcripts. `npx token-optimizer-learn` reads them locally, groups the failures
+transcripts. `npx -y @ooples/token-optimizer-mcp learn` reads them locally, groups the failures
 that keep repeating, and writes the ones worth remembering into the instructions
 file that agent already reads -- `CLAUDE.md` for Claude Code, `AGENTS.md` for
 Codex.
 
 ```bash
-npx token-optimizer-learn                  # what it found, printed, nothing written
-npx token-optimizer-learn --projects       # which projects have transcripts
-npx token-optimizer-learn --since 14 --write
+npx -y @ooples/token-optimizer-mcp learn                  # what it found, printed, nothing written
+npx -y @ooples/token-optimizer-mcp learn --projects       # which projects have transcripts
+npx -y @ooples/token-optimizer-mcp learn --since 14 --write
 ```
 
 `--agent <claude|codex|auto>`, `--project <path>`, `--since <days>`,

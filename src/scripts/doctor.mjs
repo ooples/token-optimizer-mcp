@@ -16,6 +16,14 @@ import { hookHealthSummary } from '../hooks-core/observability.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
+// PROGRESS GOES TO STDERR, so stdout stays the report for anything that reads
+// it. On a busy machine the probes take tens of seconds, and a command that
+// prints nothing for that long looks hung.
+const started = Date.now();
+const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const progress = (text) => process.stderr.write(`[doctor ${seconds(Date.now() - started)}] ${text}\n`);
+progress('checking the installation; this starts the real hooks and server once');
+
 // Awaited: the server probe holds a child's stdin open while it speaks the MCP
 // handshake, which a synchronous spawn cannot do. See probeServer in
 // src/hooks-core/doctor.mjs for why closing stdin early was the bug.
@@ -29,6 +37,8 @@ const result = await diagnose({
       process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'),
       'settings.json'
     ),
+  onProgress: ({ name, state, ms }) =>
+    progress(state === 'started' ? `${name} ...` : `${name}: done in ${seconds(ms)}`),
 });
 
 console.log(renderDiagnosis(result));

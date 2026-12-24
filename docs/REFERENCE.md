@@ -46,7 +46,7 @@ For clients that expose direct MCP tool calls, the core inputs are small JSON ob
 {
   "tool": "get_optimization_report",
   "arguments": {
-    "topN": 10
+    "format": "summary"
   }
 }
 ```
@@ -329,7 +329,7 @@ get_session_stats({});
 <details>
 <summary>Click to expand</summary>
 
-- **get_optimization_report** - Complete savings report with totals and breakdowns
+- **get_optimization_report** - Savings report: a short text summary by default, every section with `format: "full"`, structured data with `format: "json"`
 - **get_action_analytics** - Savings aggregated by action or tool
 - **get_hook_analytics** - Savings aggregated by hook phase
 - **get_mcp_server_analytics** - Savings aggregated by MCP server

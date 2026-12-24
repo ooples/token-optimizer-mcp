@@ -20,6 +20,8 @@ export interface SessionLogData {
   operations: Operation[];
   toolTokens: number;
   systemReminderTokens: number;
+  /** Lines that could not be read: cut off by a crash, or being written now. */
+  damagedLines: number;
 }
 
 /**
@@ -113,7 +115,7 @@ function splitCsvRow(line: string): string[] {
  * @returns Parsed operations and token counts
  *
  * @remarks
- * - Skips malformed lines silently
+ * - Skips malformed lines and counts them in `damagedLines`
  * - Normalizes object metadata to JSON strings
  * - Returns empty arrays/zeros if file is empty
  * - CSV logs carry no system-reminder rows, so that total is 0 for them
@@ -124,6 +126,7 @@ export async function parseSessionLog(
   const operations: Operation[] = [];
   let systemReminderTokens = 0;
   let toolTokens = 0;
+  let damagedLines = 0;
 
   const isCsv = logFilePath.toLowerCase().endsWith('.csv');
 
@@ -163,7 +166,10 @@ export async function parseSessionLog(
 
       const toolName = cells[csvCols.tool]?.trim();
       const timestamp = cells[csvCols.time]?.trim();
-      if (!toolName || !timestamp) continue;
+      if (!toolName || !timestamp) {
+        damagedLines++;
+        continue;
+      }
 
       const parsed = Number(cells[csvCols.tokens]?.trim());
       const tokens = Number.isFinite(parsed) ? parsed : 0;
@@ -204,7 +210,8 @@ export async function parseSessionLog(
         systemReminderTokens += tokens;
       }
     } catch {
-      // Skip malformed JSONL lines
+      // Skip malformed JSONL lines, and say how many.
+      damagedLines++;
       continue;
     }
   }
@@ -213,5 +220,6 @@ export async function parseSessionLog(
     operations,
     toolTokens,
     systemReminderTokens,
+    damagedLines,
   };
 }

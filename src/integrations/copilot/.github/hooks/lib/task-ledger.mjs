@@ -23,9 +23,10 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, fstatSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, fstatSync, linkSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { appendBounded } from './bounded-log.mjs';
 import { holdoutSettings, holdoutUnit } from './injection-holdout.mjs';
 
 export const LEDGER_FILE = 'task-classes.jsonl';
@@ -60,46 +61,6 @@ function signalNames(signals) {
   return Array.isArray(signals)
     ? [...new Set(signals.map((s) => String(s).replace(/(:large-input):[\s\S]*$/, '$1')))].slice(0, 8)
     : [];
-}
-
-/**
- * Past the cap the ledger is renamed to `.1`, replacing the previous one, and
- * appends start a new file. A RENAME, NOT A REWRITE: the old trim read the file
- * and wrote its newer half back, so a row another hook appended in between was
- * overwritten. A rename moves every row appended before it, and every later
- * append goes to the new file. One hook rotates at a time, and it checks the
- * size again under the lock, so a second rotation cannot push a fresh file over
- * the full `.1`.
- */
-function rotateIfFull(path) {
-  try {
-    if (statSync(path).size <= MAX_LEDGER_BYTES) return;
-  } catch {
-    return; // No ledger yet.
-  }
-  const lock = `${path}.rotate`;
-  try {
-    closeSync(openSync(lock, 'wx', 0o600));
-  } catch {
-    // Another hook is rotating. A lock a killed hook left behind is cleared once stale.
-    try {
-      if (Date.now() - statSync(lock).mtimeMs > 10_000) unlinkSync(lock);
-    } catch {
-      // Released meanwhile.
-    }
-    return;
-  }
-  try {
-    if (statSync(path).size > MAX_LEDGER_BYTES) renameSync(path, `${path}.1`);
-  } catch {
-    // Busy (a Windows reader holds it): the next record tries again.
-  } finally {
-    try {
-      unlinkSync(lock);
-    } catch {
-      // Already gone.
-    }
-  }
 }
 
 /** Append one record. Best effort: telemetry must never cost a hook its answer. */
@@ -176,9 +137,8 @@ export function recordTaskEvent(event, env = process.env) {
   try {
     const path = ledgerPath(env);
     mkdirSync(home(env), { recursive: true, mode: 0o700 });
-    rotateIfFull(path);
-    appendFileSync(path, `${JSON.stringify({ g: TASK_LEDGER_GENERATION, at: Date.now(), ...event })}\n`, {
-      mode: 0o600,
+    appendBounded(path, `${JSON.stringify({ g: TASK_LEDGER_GENERATION, at: Date.now(), ...event })}\n`, {
+      maxBytes: MAX_LEDGER_BYTES,
     });
     return true;
   } catch {

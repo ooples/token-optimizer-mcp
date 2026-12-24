@@ -92,7 +92,7 @@ const CLIENTS = [
     verified:
       'rules path, .mdc extension and alwaysApply frontmatter confirmed; project hooks use .cursor/hooks.json',
     hookInstall:
-      'run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client cursor` to compose `.cursor/hooks/token-optimizer`, then merge `hooks.json` into `.cursor/hooks.json`',
+      'run `npx -y @ooples/token-optimizer-mcp@latest install-client --client cursor` to compose `.cursor/hooks/token-optimizer`, then merge `hooks.json` into `.cursor/hooks.json`',
   },
 
   // CORRECTED: `.windsurfrules` is the LEGACY single-file form. Current
@@ -110,7 +110,7 @@ const CLIENTS = [
     verified:
       'directory form is current, .windsurfrules is legacy; Cascade pre/post hook contract verified',
     hookInstall:
-      'run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client windsurf` to compose `.windsurf/hooks/token-optimizer`, then merge `hooks.json` into `.windsurf/hooks.json`',
+      'run `npx -y @ooples/token-optimizer-mcp@latest install-client --client windsurf` to compose `.windsurf/hooks/token-optimizer`, then merge `hooks.json` into `.windsurf/hooks.json`',
   },
 
   {
@@ -125,7 +125,7 @@ const CLIENTS = [
     verified:
       'mcpServers key confirmed; CLI reads ~/.cline/mcp.json; project hooks use .clinerules/hooks with OS-specific wrappers',
     hookInstall:
-      'run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client cline` to compose `.clinerules/hooks`; on macOS/Linux mark the extensionless wrappers executable and enable them',
+      'run `npx -y @ooples/token-optimizer-mcp@latest install-client --client cline` to compose `.clinerules/hooks`; on macOS/Linux mark the extensionless wrappers executable and enable them',
   },
 
   // A SEPARATE CLIENT FROM GEMINI CLI. Everything is user-level: hooks only
@@ -144,7 +144,7 @@ const CLIENTS = [
     verified:
       'hooks.json location, named-hook format, camelCase payloads, decision/overwrite/injectSteps outputs and continuationActive confirmed; mcp_config.json mcpServers shape from /docs/mcp; always-on GEMINI.md from /docs/rules',
     hookInstall:
-      'run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client antigravity` to compose `~/.gemini/config/token-optimizer/hooks`, then merge `hooks/hooks.json` into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by that absolute path (Antigravity runs absolute commands only)',
+      'run `npx -y @ooples/token-optimizer-mcp@latest install-client --client antigravity` to compose `~/.gemini/config/token-optimizer/hooks`, then merge `hooks/hooks.json` into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by that absolute path (Antigravity runs absolute commands only)',
     notes: `## Events
 
 | Event | Entry | What it does |
@@ -197,7 +197,7 @@ would start a process after every model call to deliver nothing
     verified:
       'kilo.jsonc MCP schema confirmed; Kilo plugin tool before/after and system-transform hooks verified',
     hookInstall:
-      'copy `.kilo/plugin/token-optimizer.js` to the same project path, and run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client kilo` to compose `.kilo/hooks/token-optimizer`',
+      'copy `.kilo/plugin/token-optimizer.js` to the same project path, and run `npx -y @ooples/token-optimizer-mcp@latest install-client --client kilo` to compose `.kilo/hooks/token-optimizer`',
   },
 
   // CORRECTED: Zed's current schema has no `source` key; command is a string

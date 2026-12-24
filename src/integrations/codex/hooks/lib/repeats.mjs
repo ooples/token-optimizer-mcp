@@ -41,6 +41,32 @@ const LCS_LIMIT = 4_000_000;
 const NL = '\n';
 const STDERR = `${NL}[stderr]${NL}`;
 
+/**
+ * The entries a later call could still be answered from.
+ *
+ * WHY IT IS A FUNCTION OF THE MAP AND NOT A STEP IN repeatResponse. The cap
+ * lived there alone, and saveState (policy.mjs) merges what a hook holds with
+ * what is on disk BY UNION, so every entry it evicted came straight back. One
+ * session's state reached 1,950 entries and 18 MB, which every hook of that
+ * session then read, parsed, merged and rewrote, several times per tool call.
+ * Both places now apply this one rule.
+ *
+ * Nothing usable is dropped: a repeat is only answered when fewer than
+ * REPEAT_WINDOW calls lie between, and calls only count up.
+ */
+export function liveRepeats(repeats) {
+  // An entry without a call number counts as the oldest.
+  const callOf = ([, entry]) => Number(entry?.call) || 0;
+  const entries = Object.entries(repeats || {});
+  const latest = entries.reduce((max, entry) => Math.max(max, callOf(entry)), 0);
+  return Object.fromEntries(
+    entries
+      .filter((entry) => callOf(entry) > latest - REPEAT_WINDOW)
+      .sort((x, y) => callOf(y) - callOf(x))
+      .slice(0, MAX_KEYS)
+  );
+}
+
 export function repeatsEnabled(env = process.env) {
   return !/^(0|false|no|off)$/i.test(String(env.TOKEN_OPTIMIZER_REPEATS ?? '').trim());
 }
@@ -163,11 +189,7 @@ export function repeatResponse({ tool, input, response, cwd = '', call, state, s
   state.repeats = state.repeats || {};
   const prior = state.repeats[id];
   state.repeats[id] = { hash: digest(text), call, text: text.length > MAX_TEXT ? null : text };
-  // Bounded: the oldest entries go first.
-  const ids = Object.keys(state.repeats);
-  if (ids.length > MAX_KEYS)
-    for (const old of ids.sort((x, y) => state.repeats[x].call - state.repeats[y].call).slice(0, ids.length - MAX_KEYS))
-      delete state.repeats[old];
+  state.repeats = liveRepeats(state.repeats);
 
   // At most REPEAT_WINDOW - 1 calls between: the earlier result is then within
   // the last REPEAT_WINDOW tool uses, which clearing with that `keep` never drops.

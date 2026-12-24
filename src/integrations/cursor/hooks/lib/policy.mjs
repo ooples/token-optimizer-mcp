@@ -49,8 +49,6 @@ import {
   statSync,
   mkdirSync,
   readFileSync,
-  writeFileSync,
-  renameSync,
   openSync,
   closeSync,
   unlinkSync,
@@ -64,8 +62,12 @@ import { isFsSafePath } from './paths.mjs';
 // merge below cannot drift from the producer that applies it.
 import { SESSION_CAP as ADVISED_CAP } from './advise.mjs';
 import { noteHookOutput } from './observability.mjs';
+import { sleepSync, writeAtomically } from './atomic-write.mjs';
 import { repoAskEnabled } from './quiet-env.mjs';
+import { liveRepeats } from './repeats.mjs';
 import { RECLASSIFY_WINDOW, TaskCategory, mayReplace } from './task-class.mjs';
+
+export { writeAtomically };
 
 /** Enforcement modes, least to most permissive. */
 export const MODE_ENFORCE = 'enforce';
@@ -892,7 +894,8 @@ export function saveState(sessionId, state, agent) {
         const out = { ...(current.repeats || {}) };
         for (const [id, entry] of Object.entries(state.repeats || {}))
           if (!out[id] || Number(entry?.call) >= Number(out[id]?.call)) out[id] = entry;
-        return out;
+        // PRUNED AFTER THE UNION, or the union brings back what was evicted.
+        return liveRepeats(out);
       })(),
       // An inventory is a point-in-time observation, not an append-only set.
       // Union would resurrect a tool after a newer host payload explicitly
@@ -964,45 +967,6 @@ export function saveState(sessionId, state, agent) {
  * Same lock and write-then-rename discipline as saveState: a reader must never see a
  * half-written file, and a missed lock skips the write rather than racing it.
  */
-/** Rename errors Windows raises, briefly, while another process has the target open. */
-const TRANSIENT_RENAME_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
-
-/**
- * Writes `text` to `target` through a temporary file and a rename, so a reader never sees a half-written file.
- *
- * WHY THE RETRY AND THE CLEANUP. Readers of a state file take no lock, and on Windows a rename onto a file another
- * process has open fails with EPERM / EBUSY / EACCES until that reader closes it -- a few milliseconds. The callers
- * swallow every error (state is an optimization), so one failed rename silently DROPPED that write, and its
- * `<state>.json.<pid>.tmp` stayed on disk for good: sixteen of them had accumulated over two days in one state
- * directory. A transient refusal is now retried with a short backoff, and the temporary file is removed on every
- * exit path, so a write that still fails leaves nothing behind and is reported to the caller by its throw.
- *
- * @param {string} target the file to replace.
- * @param {string} text its new contents.
- * @param {{ rename?: (from: string, to: string) => void, attempts?: number }} [io] test seam; defaults to fs.
- */
-export function writeAtomically(target, text, { rename = renameSync, attempts = 5 } = {}) {
-  const temporary = `${target}.${process.pid}.tmp`;
-  try {
-    writeFileSync(temporary, text, { mode: 0o600 });
-    for (let attempt = 1; ; attempt++) {
-      try {
-        rename(temporary, target);
-        return;
-      } catch (error) {
-        if (attempt >= attempts || !TRANSIENT_RENAME_CODES.has(error?.code)) throw error;
-        sleepSync(5 * attempt);
-      }
-    }
-  } finally {
-    try {
-      unlinkSync(temporary);
-    } catch {
-      // Renamed onto the target, or never written: nothing to remove.
-    }
-  }
-}
-
 export function clearSeen(sessionId, agent, { anchors = false, now = Date.now() } = {}) {
   let lock = null;
   try {
@@ -1036,24 +1000,6 @@ export function clearSeen(sessionId, agent, { anchors = false, now = Date.now() 
         // Already gone; nothing to release.
       }
     }
-  }
-}
-
-/** Best-effort exclusive lock. Returns the lock path, or null if not acquired. */
-/**
- * Sleeps synchronously.
- *
- * These hooks are single-shot processes that must reach a decision before they
- * return, so there is no event loop to yield to and nothing to await. Atomics
- * on a throwaway SharedArrayBuffer is the standard way to block a worker for a
- * bounded time without burning the CPU.
- */
-function sleepSync(ms) {
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  } catch {
-    // SharedArrayBuffer unavailable under some policies. The caller still makes
-    // progress; it simply retries sooner.
   }
 }
 

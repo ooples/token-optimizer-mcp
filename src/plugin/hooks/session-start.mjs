@@ -337,12 +337,17 @@ try {
   // here reaches the prompt. It is read on demand by the search advisory.
   //
   // Gated on `capture`, not `retrieval`: this is the producer half.
+  // Parsed once: on a large store each load is seconds. Read again only when
+  // seeding has just added to it.
+  let graph = null;
   if (features.capture && !seedDisabled()) {
     try {
       const existing = load(dir);
+      graph = existing;
       // Walk the ROOT the store is keyed on, not the subdirectory this session
       // happens to have started in.
       if (!alreadySeeded(existing)) {
+        graph = null;
         const seeded = seedProject(dir, projectRoot);
         // COUNTS ONLY, and that is what makes it recordable here: files,
         // symbols and appends are numbers about this machine's work, not about
@@ -378,7 +383,7 @@ try {
   if (features.retrieval) {
     // The index renders claims and freshness state, never snapshot bodies.
     // Skipping the sidecar keeps startup bounded on mature graphs.
-    const graph = load(dir);
+    graph ??= load(dir);
     const rules = standingRules(dir, graph);
     if (rules) blocks.push({ id: 'standing', volatility: 1, text: rules });
     const relevantFindingIds = relevantFindingIdsForContext(

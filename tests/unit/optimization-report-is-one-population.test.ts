@@ -99,7 +99,10 @@ async function report(args: { sessionId?: string }) {
   const tool = getOptimizationReportTool(
     new AnalyticsManager(storageOf(LEDGER))
   );
-  return JSON.parse(await tool(args)) as Record<string, any>;
+  return {
+    ...JSON.parse(await tool({ ...args, format: 'json' })),
+    formatted: await tool({ ...args, format: 'full' }),
+  } as Record<string, any>;
 }
 
 describe('the report is one population (#498)', () => {

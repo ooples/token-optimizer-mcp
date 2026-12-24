@@ -24,9 +24,11 @@
  * is recorded with a backup so `undoSubagentTtl` can put it back exactly.
  */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { writeAtomically } from './atomic-write.mjs';
+import { appendBounded, readBounded } from './bounded-log.mjs';
 import { editSettings } from './settings-edit.mjs';
 import { expiryRewrites, replayTtl } from './subagents.mjs';
 
@@ -68,7 +70,7 @@ export function recordAgent(row, env = process.env) {
   try {
     const path = ledgerPath(env);
     mkdirSync(dirname(path), { recursive: true });
-    appendFileSync(path, `${JSON.stringify(row)}\n`);
+    appendBounded(path, `${JSON.stringify(row)}\n`, { maxBytes: MAX_LEDGER_BYTES });
     return true;
   } catch {
     return false;
@@ -78,14 +80,8 @@ export function recordAgent(row, env = process.env) {
 /** The rows of the last 30 days, newest last. Malformed lines are skipped. */
 export function readLedger(env = process.env, { now = Date.now() } = {}) {
   const path = ledgerPath(env);
-  if (!existsSync(path)) return [];
-  let text;
-  try {
-    text = readFileSync(path, 'utf8');
-  } catch {
-    return [];
-  }
-  if (text.length > MAX_LEDGER_BYTES) text = text.slice(text.length - MAX_LEDGER_BYTES);
+  const text = readBounded(path, MAX_LEDGER_BYTES)?.text;
+  if (!text) return [];
   const rows = [];
   for (const line of text.split('\n')) {
     if (!line.startsWith('{')) continue;
@@ -184,7 +180,7 @@ export function applySubagentTtl(settingsPath, { env = process.env, rows = readL
       },
     };
     mkdirSync(homeDir(env), { recursive: true });
-    writeFileSync(ttlRecordPath(env), `${JSON.stringify(record, null, 2)}\n`);
+    writeAtomically(ttlRecordPath(env), `${JSON.stringify(record, null, 2)}\n`);
     return { written: true, reason: 'evidence favours 1h', backup, decision };
   } catch (error) {
     return { written: false, reason: `write failed: ${error?.message || error}` };
@@ -214,7 +210,7 @@ export function undoSubagentTtl({ env = process.env, now = Date.now() } = {}) {
     { now }
   );
   if (edit.status !== 'written') return { undone: false, reason: edit.reason };
-  writeFileSync(ttlRecordPath(env), `${JSON.stringify({ ...record, undoneAt: now }, null, 2)}\n`);
+  writeAtomically(ttlRecordPath(env), `${JSON.stringify({ ...record, undoneAt: now }, null, 2)}\n`);
   return { undone: true, reason: 'removed' };
 }
 

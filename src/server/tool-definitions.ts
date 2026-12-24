@@ -298,14 +298,14 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'optimize_session',
     description:
-      'Analyzes operations in the current session from the session JSONL log, identifies large text blocks from file-based tools (Read, Write, Edit), compresses them, and stores them in the cache to reduce future token usage. Returns a summary of the optimization.',
+      'Analyzes the file operations of the current session (from its session log, or the reads the hooks recorded), identifies large text blocks from file-based tools (Read, Write, Edit), compresses them, and stores them in the cache to reduce future token usage. Returns a summary of the optimization.',
     inputSchema: {
       type: 'object',
       properties: {
         sessionId: {
           type: 'string',
           description:
-            'Optional session ID to optimize. If not provided, uses the current active session.',
+            'Optional session ID to optimize. If not provided, uses the latest session the hooks recorded for this project.',
         },
         min_token_threshold: {
           type: 'number',

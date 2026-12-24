@@ -759,6 +759,11 @@ progressive disclosure and the actual returned payload, then debit every linked
 `expand` response. Run `get_optimization_report` for the verified net or
 `npm run dashboard:audit-savings` to inspect both qualifying and excluded rows.
 
+Output that a hook compacts before the model reads it is reported on its own
+line, in bytes measured before and after, and is not part of the verified token
+figure. Only Claude Code lets a hook replace a tool's result, so other clients
+have none to report. Versions up to 7.13.0 did not record it.
+
 Dollar values are **Not priced** unless the user configures an effective blended
 input-token rate that reflects their provider, model, cache read/write mix,
 route, tier, plan, and credits. See [Token accounting](./TOKEN_ACCOUNTING.md).
