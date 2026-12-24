@@ -112,8 +112,6 @@ const COMPACT_MIN_BYTES = 1024 * 1024;
 const REPEAT_OBSERVATION_MS = 60 * 60 * 1000;
 /** How much of the end of the registry a new process checks for its own observation. */
 const RECENT_TAIL_BYTES = 32 * 1024;
-/** A checkout that is gone, and was last seen this long ago, leaves the registry. */
-const MISSING_ROOT_MS = 30 * 24 * 60 * 60 * 1000;
 
 const observationKey = (r) => `${r.id} ${r.graphDir} ${r.client}`;
 
@@ -171,6 +169,11 @@ function compactedSize(path) {
  * repeats. The caller holds the registry lock, which every writer takes, so no
  * append can fall between the read and the rename.
  *
+ * NO PROJECT DIRECTORY IS LOOKED AT. This runs inside a tool hook, and asking
+ * whether an old root still exists took over 20 s for one unreachable network
+ * share: the client killed the hook before the rename, so every later hook
+ * started over. Readers skip roots that are gone.
+ *
  * `firstAt` keeps when an observation was first made; readers that predate it
  * use `at`. The first line carries no `v`, so every reader skips it.
  */
@@ -201,13 +204,7 @@ function compactRegistry(path, now) {
       rows.delete(key); // Newest last, as appends are.
       rows.set(key, { ...row, ...(Number.isFinite(firstAt) ? { firstAt } : {}) });
     }
-    const kept = [...rows.values()].filter(
-      (row) =>
-        !(now - row.at > MISSING_ROOT_MS) ||
-        !isFsSafePath(row.root) ||
-        existsSync(row.root)
-    );
-    const body = kept.map((row) => `${JSON.stringify(row)}\n`).join('');
+    const body = [...rows.values()].map((row) => `${JSON.stringify(row)}\n`).join('');
     writeFileSync(
       temporary,
       `{"compacted":${Buffer.byteLength(body)},"at":${now}}\n${body}`,

@@ -48,10 +48,13 @@
  * else, and it must load under every runtime that ships it.
  */
 import {
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
@@ -196,7 +199,7 @@ export function recordSessionStart(sessionId, { version, schema = STATE_SCHEMA, 
   // by resolveHook, as on any other call.
   // Pruned on every start, resumed ones included: a store only resumed
   // sessions use would otherwise keep its orphaned call records for good.
-  pruneCallRecords(env);
+  pruneCallRecords(env, sessionId);
   const existing = sessionRecord(sessionId, env);
   if (existing && Number.isInteger(existing.schema)) return existing;
   const record = { version, schema, hooksDir, startedAt: Date.now(), noted: false };
@@ -217,20 +220,67 @@ export const SESSION_STATE_MS = 14 * 24 * HOUR_MS;
 const SWEEP_LIMIT = 5000;
 const START_LIMIT = 200;
 
-function sweep(dir, maxAgeMs, now, limit = SWEEP_LIMIT) {
-  let entries = [];
+/** At most `limit` of them: a different window each time, so what one start skips a later one reaches. */
+function windowOf(list, limit) {
+  const from = list.length > limit ? Math.floor(Math.random() * (list.length - limit + 1)) : 0;
+  return list.slice(from, from + limit);
+}
+
+function filesIn(dir) {
   try {
-    entries = readdirSync(dir, { withFileTypes: true });
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name);
   } catch {
-    return;
+    return [];
   }
-  // A different window each time, so what one start skips a later one reaches.
-  const from = entries.length > limit ? Math.floor(Math.random() * (entries.length - limit + 1)) : 0;
-  for (const entry of entries.slice(from, from + limit)) {
-    if (!entry.isFile() || !/\.(?:jsonl?|tmp|lock)$/.test(entry.name)) continue;
-    const path = join(dir, entry.name);
+}
+
+/** Whether `path` starts with `prefix`; its first bytes are enough, whatever its size. */
+function startsWith(path, prefix) {
+  let fd;
+  try {
+    fd = openSync(path, 'r');
+    const buffer = Buffer.alloc(prefix.length);
+    readSync(fd, buffer, 0, buffer.length, 0);
+    return buffer.toString('utf8') === prefix;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/** Half-written copies and locks, by the names our writers give them. */
+const LEFTOVER = /^[\w-]+(?:\.runtime)?\.jsonl?(?:\.\d+(?:\.[0-9a-f]{8})?\.tmp|\.tmp-\d+|\.lock)$/;
+
+/**
+ * The first bytes of each kind of state file, by where it lives. The state root
+ * can be a directory the user chose, so a name ending in `.json` does not make
+ * a file ours: it is removed only when it also begins as we write it.
+ */
+const OWN_FILES = {
+  '': [
+    [/^[\w-]+\.runtime\.json$/, '{"version":'],
+    [/^[\w-]+\.json$/, '{"seen":'],
+  ],
+  blackboard: [[/^[\w-]+\.jsonl$/, '{"key":']],
+  'agent-spawn': [[/^[0-9a-f]{16}\.json$/, '{"lastAt":']],
+};
+
+function isOurs(root, dir, name) {
+  if (LEFTOVER.test(name)) return true;
+  const kind = OWN_FILES[dir].find(([pattern]) => pattern.test(name));
+  return Boolean(kind) && startsWith(join(root, dir, name), kind[1]);
+}
+
+function sweepCallRecords(root, now, limit = SWEEP_LIMIT) {
+  const dir = join(root, 'runtime-calls');
+  for (const name of windowOf(filesIn(dir), limit)) {
+    if (!/\.(?:json|tmp)$/.test(name)) continue;
+    const path = join(dir, name);
     try {
-      if (now - statSync(path).mtimeMs > maxAgeMs) unlinkSync(path);
+      if (now - statSync(path).mtimeMs > CALL_RECORD_MS) unlinkSync(path);
     } catch {
       // Raced with another prune.
     }
@@ -238,18 +288,63 @@ function sweep(dir, maxAgeMs, now, limit = SWEEP_LIMIT) {
 }
 
 /**
+ * Removes the state of sessions nobody has used for SESSION_STATE_MS.
+ *
+ * A SESSION'S FILES GO TOGETHER OR NOT AT ALL. Its `.runtime.json` is written
+ * once, at the start, so its own age says nothing: judged alone, a session two
+ * weeks long lost the record of the version it is pinned to. One recent file of
+ * the session, a subagent's included, keeps all of them, and so does being the
+ * session that is starting now.
+ */
+function sweepSessionState(root, sessionId, now) {
+  const current = SAFE(sessionId);
+  for (const dir of Object.keys(OWN_FILES)) {
+    const names = filesIn(join(root, dir));
+    const ids = new Set(
+      names.map((name) => /^([\w-]+)(?:\.runtime)?\.json$/.exec(name)?.[1]).filter(Boolean)
+    );
+    const sessions = new Map();
+    for (const name of names) {
+      const base = name.split('.')[0];
+      // `<session>-<12 hex>` is a subagent's file -- unless no such session is
+      // here: a UUID ends the same way.
+      const parent = /^([\w-]+)-[0-9a-f]{12}$/.exec(base)?.[1];
+      const id = parent && ids.has(parent) ? parent : base;
+      sessions.set(id, [...(sessions.get(id) ?? []), name]);
+    }
+    for (const [id, files] of windowOf([...sessions], SWEEP_LIMIT)) {
+      if (current && id === current) continue;
+      try {
+        const newest = Math.max(...files.map((name) => statSync(join(root, dir, name)).mtimeMs));
+        if (now - newest <= SESSION_STATE_MS) continue;
+      } catch {
+        continue; // A file moved under us: the session is in use.
+      }
+      for (const name of files) {
+        try {
+          if (isOurs(root, dir, name)) unlinkSync(join(root, dir, name));
+        } catch {
+          // Raced with another prune.
+        }
+      }
+    }
+  }
+}
+
+/**
  * Removes state no session will read again. Every start looks at a bounded
  * number of per-call records; the full sweep, session state included, runs at
- * most once an hour, whichever session asks. It used to stat every per-call record at every session start
- * (0.3-0.5 s with 1,400 of them), while the session state beside them was never
- * removed at all and had reached 620 files and 412 MB.
+ * most once an hour, whichever session asks. It used to stat every per-call
+ * record at every session start (0.3-0.5 s with 1,400 of them), while the
+ * session state beside them was never removed at all and had reached 620 files
+ * and 412 MB.
  */
-function pruneCallRecords(env, now = Date.now()) {
+function pruneCallRecords(env, sessionId, now = Date.now()) {
   const root = stateRoot(env);
   const marker = join(root, '.last-prune');
   try {
     if (now - statSync(marker).mtimeMs < HOUR_MS) {
-      sweep(join(root, 'runtime-calls'), CALL_RECORD_MS, now, START_LIMIT);
+      sweepCallRecords(root, now, START_LIMIT);
       return;
     }
   } catch {
@@ -261,9 +356,8 @@ function pruneCallRecords(env, now = Date.now()) {
   } catch {
     return; // Unwritable: every start would sweep again.
   }
-  sweep(join(root, 'runtime-calls'), CALL_RECORD_MS, now);
-  for (const dir of ['', 'blackboard', 'loopguard', 'agent-spawn'])
-    sweep(join(root, dir), SESSION_STATE_MS, now);
+  sweepCallRecords(root, now);
+  sweepSessionState(root, sessionId, now);
 }
 
 /** This copy's version: the publish stamp, else the nearest manifest of ours. */

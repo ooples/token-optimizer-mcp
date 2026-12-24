@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { spawn } from 'node:child_process';
 import {
   existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,6 +28,7 @@ import { recordSessionStart } from '../../src/hooks-core/runtime-switch.mjs';
 import { readEvidence, readMetrics, record } from '../../src/hooks-core/metrics.mjs';
 import { recordAgent, readLedger } from '../../src/hooks-core/agent-ledger.mjs';
 import { registerProject, registeredProjects } from '../../src/hooks-core/projects.mjs';
+import { readBounded } from '../../src/hooks-core/bounded-log.mjs';
 import { writeHookEvent } from '../../src/hooks-core/observability.mjs';
 
 const core = (name) => pathToFileURL(join(process.cwd(), 'src', 'hooks-core', name)).href;
@@ -110,14 +112,54 @@ describe('session state', () => {
     expect(again.stdout).toMatch(/identical to the output of this same command at your call #1/);
   });
 
+  const DAY = 24 * 3600 * 1000;
+  /** Writes `text` under the state root, last touched `days` ago. */
+  const aged = (name, text, days) => {
+    const path = join(process.env.TOKEN_OPTIMIZER_STATE_DIR, name);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, text);
+    const at = new Date(Date.now() - days * DAY);
+    utimesSync(path, at, at);
+    return path;
+  };
+  const RUNTIME = '{"version":"7.13.0","schema":1,"hooksDir":"/x","startedAt":1,"noted":false}';
+  const STATE = '{"seen":{},"denied":{}}';
+
+  test('a session still in use keeps the record of its version, however old', () => {
+    const uuid = '11111111-2222-3333-4444-555555555555';
+    const kept = [
+      aged(`${uuid}.runtime.json`, RUNTIME, 40),
+      // Used by its subagent today, though its own file is old.
+      aged(`${uuid}.json`, STATE, 40),
+    ];
+    aged(`${uuid}-0123456789ab.json`, STATE, 0);
+    // Coming back after a long pause.
+    kept.push(aged('back.runtime.json', RUNTIME, 40), aged('back.json', STATE, 40));
+    recordSessionStart('back', { version: '9', hooksDir: root });
+    for (const path of kept) expect({ path, there: existsSync(path) }).toEqual({ path, there: true });
+    expect(JSON.parse(readFileSync(kept[2], 'utf8')).version).toBe('7.13.0');
+  });
+
+  test('a session nobody used is removed whole', () => {
+    const gone = [aged('old.runtime.json', RUNTIME, 40), aged('old.json', STATE, 40), aged('old-0123456789ab.json', STATE, 40), aged('old.json.77.0a1b2c3d.tmp', '', 40), aged('old.json.lock', '', 40)];
+    recordSessionStart('new', { version: '9', hooksDir: root });
+    expect(gone.filter((path) => existsSync(path))).toEqual([]);
+  });
+
+  test('files this tool did not write are never removed', () => {
+    const foreign = ['package.json', 'notes.jsonl', 'work.tmp', 'build.lock', 'settings.json', 'other.runtime.json', 'package.json.bak', 'blackboard/board.json', 'loopguard/readme.jsonl'].map((name) => aged(name, '{"name":"theirs"}', 400));
+    recordSessionStart('new', { version: '9', hooksDir: root });
+    expect(foreign.filter((path) => !existsSync(path))).toEqual([]);
+  });
+
   test('state nobody resumed is removed, live state is kept', () => {
     const dir = process.env.TOKEN_OPTIMIZER_STATE_DIR;
     mkdirSync(dir, { recursive: true });
     const old = new Date(Date.now() - 30 * 24 * 3600 * 1000);
-    writeFileSync(join(dir, 'gone.json'), '{}');
+    writeFileSync(join(dir, 'gone.json'), '{"seen":{}}');
     utimesSync(join(dir, 'gone.json'), old, old);
     mkdirSync(join(dir, 'blackboard'));
-    writeFileSync(join(dir, 'blackboard', 'gone.jsonl'), '');
+    writeFileSync(join(dir, 'blackboard', 'gone.jsonl'), '{"key":"k"}\n');
     utimesSync(join(dir, 'blackboard', 'gone.jsonl'), old, old);
     writeFileSync(join(dir, 'live.json'), '{}');
     recordSessionStart('s1', { version: '1', hooksDir: dir });
@@ -153,6 +195,15 @@ describe('append-only logs', () => {
     // 600 rows of ~15 bytes: one rotation, so both halves together hold them all.
     expect(new Set(rows.map((r) => `${r.n}:${r.i}`)).size).toBe(600);
   }, 60_000);
+
+  test('a log rotated while it is being read is not counted twice', () => {
+    // The rename between the reader's two opens, held still: both names lead to
+    // the file the reader already has.
+    const file = join(root, 'log.jsonl');
+    writeFileSync(file, '{"n":1}\n{"n":2}\n');
+    linkSync(file, `${file}.1`);
+    expect(readBounded(file, 1000).text).toBe('{"n":1}\n{"n":2}\n');
+  });
 
   test('the agent ledger rotates and still reads the older half', () => {
     const path = join(process.env.TOKEN_OPTIMIZER_HOME, 'agents.jsonl');
@@ -208,6 +259,23 @@ describe('the project registry', () => {
     expect(projects.map((p) => p.name).sort()).toEqual(['a', 'b', 'c']);
     expect(projects.find((p) => p.name === 'a').firstSeenAt).toBe(1000);
   });
+
+  test('compaction looks at no project directory, so an unreachable share cannot hold a tool hook', () => {
+    const file = process.env.TOKEN_OPTIMIZER_PROJECT_REGISTRY;
+    // TEST-NET-1: never answers. Each look at it took over 20 s, and the hook has 5.
+    const share = '//192.0.2.1/share/repo';
+    const row = { v: 1, id: 'project-share', name: 'repo', root: share, graphDir: `${share}/g`, client: 'x', at: Date.now() - 90 * 24 * 3600 * 1000 };
+    writeFileSync(file, `${JSON.stringify(row)}\n`.repeat(8000));
+    expect(statSync(file).size).toBeGreaterThan(1024 * 1024);
+    const a = repo('a');
+    const started = Date.now();
+    registerProject({ root: a, graphDir: join(a, 'g'), client: 'x' });
+    expect(Date.now() - started).toBeLessThan(5000);
+    const rows = readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((r) => r.v);
+    // Kept: that it cannot be reached now does not mean it is gone.
+    expect(rows.map((r) => r.root)).toContain(share);
+    expect(rows).toHaveLength(2);
+  }, 60_000);
 
   test('`since` leaves out what was last seen before it', () => {
     const a = repo('a');

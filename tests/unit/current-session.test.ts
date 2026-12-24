@@ -1,4 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  jest,
+} from '@jest/globals';
 import {
   appendFileSync,
   mkdirSync,
@@ -72,7 +79,13 @@ describe('the session to optimize', () => {
       pathToFileURL(join(process.cwd(), 'src', 'hooks-core', 'metrics.mjs'))
         .href
     );
-    metrics.record(wiki, { kind: 'read', sessionId, anchor, bytes: 4000, at });
+    // The hooks' own writer, so this breaks when its record changes shape.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(at);
+    try {
+      metrics.recordRead(wiki, { anchor, sessionId, bytes: 400_000 });
+    } finally {
+      clock.mockRestore();
+    }
   };
 
   it('nothing recorded at all is an empty answer with a reason', async () => {
@@ -89,7 +102,7 @@ describe('the session to optimize', () => {
     const out = await sessionToOptimize({ hooksDataPath: data, cwd });
     expect(out).toMatchObject({ sessionId: 'new', source: 'hook-activity' });
     expect(out.operations).toEqual([
-      expect.objectContaining({ metadata: '/b.ts', tokens: 1000 }),
+      expect.objectContaining({ metadata: '/b.ts', tokens: 100_000 }),
     ]);
     const named = await sessionToOptimize({
       sessionId: 'old',

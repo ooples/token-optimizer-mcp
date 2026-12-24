@@ -64,12 +64,9 @@ interface MetricRow {
   kind?: string;
   sessionId?: unknown;
   anchor?: unknown;
-  bytes?: unknown;
+  tokens?: unknown;
   at?: unknown;
 }
-
-/** Bytes per token, used only to apply a caller's size threshold; never reported as a saving. */
-const BYTES_PER_TOKEN = 4;
 
 /** The session id the doctor gives its synthetic hook calls (doctor.mjs probeEnforcement). */
 const DOCTOR_PROBE = /^doctor-\d+-[0-9a-f]{8}$/;
@@ -107,7 +104,7 @@ export async function hookSessionActivity(
       operations: mine.map((row) => ({
         timestamp: new Date(Number(row.at) || 0).toISOString(),
         toolName: 'Read',
-        tokens: Math.ceil((Number(row.bytes) || 0) / BYTES_PER_TOKEN),
+        tokens: Number(row.tokens) || 0,
         metadata: String(row.anchor ?? ''),
       })),
     };

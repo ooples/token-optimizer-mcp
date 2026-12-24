@@ -78,7 +78,8 @@ function tailOf(path, maxBytes) {
   let fd;
   try {
     fd = openSync(path, 'r');
-    const { size } = fstatSync(fd);
+    const stat = fstatSync(fd, { bigint: true });
+    const size = Number(stat.size);
     const length = Math.min(size, maxBytes);
     const buffer = Buffer.allocUnsafe(length);
     let read = 0;
@@ -90,7 +91,7 @@ function tailOf(path, maxBytes) {
     let text = buffer.subarray(0, read).toString('utf8');
     // The first line of a cut read is not a record.
     if (size > length) text = text.slice(text.indexOf('\n') + 1);
-    return { text, size, truncated: size > length };
+    return { text, size, truncated: size > length, file: `${stat.dev}:${stat.ino}` };
   } catch {
     return null;
   } finally {
@@ -103,12 +104,22 @@ function tailOf(path, maxBytes) {
  * half when the live file is shorter than that: a reader must not find an
  * almost empty log just because it rotated a moment ago.
  *
+ * A ROTATION BETWEEN THE TWO READS would hand back the same rows as both
+ * halves: the file read as live is `.1` by then. The file identity tells, and
+ * the pair is read again.
+ *
  * @returns {{ text: string, size: number, truncated: boolean } | null} null when there is no log
  */
 export function readBounded(path, maxBytes) {
-  const live = tailOf(path, maxBytes);
-  const room = maxBytes - (live?.size ?? 0);
-  const older = room > 0 ? tailOf(`${path}.1`, room) : null;
+  let live = null;
+  let older = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    live = tailOf(path, maxBytes);
+    const room = maxBytes - (live?.size ?? 0);
+    older = room > 0 ? tailOf(`${path}.1`, room) : null;
+    if (!live || !older || live.file !== older.file) break;
+    older = null;
+  }
   if (!live && !older) return null;
   if (!older) {
     let rotated = false;
@@ -119,7 +130,7 @@ export function readBounded(path, maxBytes) {
         // Never rotated.
       }
     }
-    return { ...live, truncated: live.truncated || rotated };
+    return { text: live.text, size: live.size, truncated: live.truncated || rotated };
   }
   const head = older.text && !older.text.endsWith('\n') ? `${older.text}\n` : older.text;
   return {
