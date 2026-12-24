@@ -45,9 +45,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { permutationP } from './loo.mjs';
+import { appendBounded, readBounded } from './bounded-log.mjs';
 import { writeAtomically } from './policy.mjs';
 
 export const WITHHOLDABLE = Object.freeze([
@@ -65,7 +66,7 @@ export const EVENTS_FILE = 'holdout-events.jsonl';
 export const OUTCOMES_FILE = 'holdout-outcomes.json';
 export const POLICY_FILE = 'holdout-policy.json';
 export const MAX_OUTCOMES = 600;
-/** The injection log is trimmed to its newer half past this size. */
+/** The injection log rotates past this size (bounded-log.mjs). */
 export const MAX_EVENTS_BYTES = 4 * 1024 * 1024;
 export const MIN_WITHHELD = 8;
 export const MIN_SERVED = 30;
@@ -142,18 +143,10 @@ export function recordInjection(dir, { sessionId, cls, chars, served }) {
   try {
     mkdirSync(dir, { recursive: true });
     const path = join(dir, EVENTS_FILE);
-    try {
-      if (statSync(path).size > MAX_EVENTS_BYTES) {
-        const text = readFileSync(path, 'utf8');
-        const half = text.slice(Math.floor(text.length / 2));
-        writeFileSync(path, half.slice(half.indexOf('\n') + 1));
-      }
-    } catch {
-      // No log yet.
-    }
-    appendFileSync(
+    appendBounded(
       path,
-      `${JSON.stringify({ g: HOLDOUT_GENERATION, s: sessionId, c: cls, n: chars | 0, v: served ? 1 : 0, at: Date.now() })}\n`
+      `${JSON.stringify({ g: HOLDOUT_GENERATION, s: sessionId, c: cls, n: chars | 0, v: served ? 1 : 0, at: Date.now() })}\n`,
+      { maxBytes: MAX_EVENTS_BYTES }
     );
   } catch {
     // Accounting is best effort.
@@ -315,7 +308,7 @@ export function decide(dir, { now = Date.now() } = {}) {
 export function injectedTotals(dir) {
   const totals = {};
   try {
-    for (const line of readFileSync(join(dir, EVENTS_FILE), 'utf8').split('\n')) {
+    for (const line of (readBounded(join(dir, EVENTS_FILE), 2 * MAX_EVENTS_BYTES)?.text ?? '').split('\n')) {
       if (!line) continue;
       try {
         const event = JSON.parse(line);

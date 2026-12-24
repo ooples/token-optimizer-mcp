@@ -402,10 +402,11 @@ export function configPath(root) {
 
 function isTracked(root, relative) {
   try {
-    execFileSync('git', ['ls-files', '--error-unmatch', relative], { cwd: root, stdio: 'ignore', windowsHide: true });
+    execFileSync('git', ['ls-files', '--error-unmatch', relative], { cwd: root, stdio: 'ignore', windowsHide: true, timeout: 5000 });
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    // No answer in time is not "untracked": the file is then left alone.
+    return error?.code === 'ETIMEDOUT';
   }
 }
 

@@ -33,7 +33,6 @@
 import { createHash } from 'node:crypto';
 import {
   readFileSync,
-  writeFileSync,
   mkdirSync,
   existsSync,
   chmodSync,
@@ -41,8 +40,9 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs';
+import { writeAtomically } from './atomic-write.mjs';
 import { rejected } from './store-write.mjs';
-import { withWriteLease } from './maintenance.mjs';
+import { refusalReason, withWriteLease } from './maintenance.mjs';
 import { join } from 'node:path';
 import { record, readMetrics } from './metrics.mjs';
 import { putNode, putEdge, nodeId } from './wiki.mjs';
@@ -94,6 +94,19 @@ export function artifactPath(dir, ref) {
   return join(dir, 'artifacts', `${ref}.txt`);
 }
 
+/**
+ * Whether the artifact is there AND whole. A name that is the hash of the body
+ * proves nothing about a file a full disk cut short: existing was taken for
+ * complete, and "full output: Read <path>" then named half of it for good.
+ */
+function holds(path, body) {
+  try {
+    return statSync(path).size === Buffer.byteLength(body, 'utf8');
+  } catch {
+    return false;
+  }
+}
+
 function artifactDir(dir) {
   const path = join(dir, 'artifacts');
   if (!existsSync(path)) {
@@ -127,17 +140,17 @@ export function capture(dir, text, meta = {}) {
   // output for good. A failure to create the directory or the file is reported
   // and returns null, and every caller leaves the output whole on null (#542).
   let path = join(dir, 'artifacts', `${ref}.txt`);
-  if (!existsSync(path)) {
+  if (!holds(path, body)) {
     try {
       // UNDER A WRITE LEASE (#542). An artifact can be megabytes, so a store in
       // maintenance does not spool one: the capture is refused and reported,
       // and the caller leaves the output whole.
       const lease = withWriteLease(dir, () => {
         path = join(artifactDir(dir), `${ref}.txt`);
-        writeFileSync(path, body, { mode: 0o600 });
+        writeAtomically(path, body);
       });
       if (!lease.admitted) {
-        rejected({ store: dir, op: 'artifact-write', reason: `store is ${lease.state.state}` });
+        rejected({ store: dir, op: 'artifact-write', reason: refusalReason(lease.state) });
         return null;
       }
     } catch (error) {

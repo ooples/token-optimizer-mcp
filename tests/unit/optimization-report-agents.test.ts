@@ -80,7 +80,11 @@ function seed(rows: object[], ttl?: object) {
 }
 
 async function report(args: { startDate?: string; endDate?: string; sessionId?: string } = {}) {
-  return JSON.parse(await getOptimizationReportTool(manager())(args));
+  const tool = getOptimizationReportTool(manager());
+  return {
+    ...JSON.parse(await tool({ ...args, format: 'json' })),
+    formatted: await tool({ ...args, format: 'full' }),
+  };
 }
 
 describe('agent overhead in the savings report', () => {

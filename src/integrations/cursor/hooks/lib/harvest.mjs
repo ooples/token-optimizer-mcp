@@ -25,6 +25,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
+import { writeAtomically } from './atomic-write.mjs';
 import { harvestCliFor } from './capabilities.mjs';
 import { flagOff } from './flags.mjs';
 
@@ -451,7 +452,7 @@ function recordOutcome(reason) {
   try {
     const file = FAILURE_FILE();
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ reason, at: Date.now() }), 'utf8');
+    writeAtomically(file, JSON.stringify({ reason, at: Date.now() }));
   } catch {
     // Best effort. A harvest must never fail because it could not write a
     // diagnostic about itself.

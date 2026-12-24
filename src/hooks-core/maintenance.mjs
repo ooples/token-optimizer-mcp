@@ -43,7 +43,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { canonicalPath } from './paths.mjs';
@@ -131,7 +131,17 @@ function pidAlive(pid) {
   }
 }
 
+// THE RANDOM PART IS WHAT MAKES A LEASE NAME UNIQUE. A pid and a counter are
+// not: a hook killed inside its write leaves `<pid>-<n>.lease` behind, Windows
+// reuses pids within hours, and the counter restarts at 1 in every process (and
+// in every copy of this module one process loads). The next process to get that
+// pid then failed its exclusive create, and a healthy store reported itself as
+// failed and refused the write.
 let leaseCounter = 0;
+
+/** Why a write was not admitted, for a report a person has to act on. */
+export const refusalReason = (state) =>
+  `store is ${state?.state}${state?.reason ? ` (${state.reason})` : ''}`;
 
 /**
  * Run `write` under a lease, if the store is in normal operation.
@@ -151,7 +161,7 @@ let leaseCounter = 0;
 export function withWriteLease(dir, write, env = process.env, { queue = null } = {}) {
   const id = storeId(dir);
   const leases = leaseDir(id, env);
-  const lease = join(leases, `${process.pid}-${(leaseCounter += 1)}.lease`);
+  const lease = join(leases, `${process.pid}-${(leaseCounter += 1)}-${randomBytes(6).toString('hex')}.lease`);
   try {
     mkdirSync(leases, { recursive: true, mode: 0o700 });
     closeSync(openSync(lease, 'wx', 0o600));
@@ -194,7 +204,17 @@ export function liveLeases(id, env = process.env, exceptPid = null) {
   }
   return names.filter((name) => {
     const pid = Number.parseInt(name, 10);
-    return pid !== exceptPid && pidAlive(pid);
+    if (!pidAlive(pid)) {
+      // Left by a killed process: removed, or a later process that is given the
+      // same pid makes it look held again and blocks a migration.
+      try {
+        unlinkSync(join(leaseDir(id, env), name));
+      } catch {
+        // Already gone.
+      }
+      return false;
+    }
+    return pid !== exceptPid;
   });
 }
 

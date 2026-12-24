@@ -297,12 +297,12 @@ After publishing a release:
 - [ ] **npm package available**
   ```bash
   npm view token-optimizer-mcp
-  npm install -g token-optimizer-mcp
+  npm install -g @ooples/token-optimizer-mcp
   ```
 
 - [ ] **Test installation**
   ```bash
-  npx token-optimizer-mcp --version
+  npx -y @ooples/token-optimizer-mcp --version
   # Test basic functionality
   ```
 

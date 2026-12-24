@@ -215,7 +215,7 @@ needs something you do not already have. It is **not opt-in** —
 with none it reports `off:no-key`, which is the state on CI, corporate machines,
 and subscription-only logins. Point `TOKEN_OPTIMIZER_HARVEST_ENDPOINT` at a
 local model and it runs **free and private, with nothing leaving the machine**.
-`npx token-optimizer-doctor` states which of these is live.
+`npx -y @ooples/token-optimizer-mcp doctor` states which of these is live.
 
 ### Why this is not RAG
 
@@ -259,14 +259,14 @@ the model tools but no pre-execution veto. For a legacy global Claude Code
 installation, recovery is one line:
 
 ```bash
-npx token-optimizer-install     # wire Claude Code hooks
-npx token-optimizer-doctor      # prove the Claude hooks work
+npx -y @ooples/token-optimizer-mcp install     # wire Claude Code hooks
+npx -y @ooples/token-optimizer-mcp doctor      # prove the Claude hooks work
 ```
 
 **Check that it works — not that files exist.**
 
 ```bash
-npx token-optimizer-doctor      # or npm run doctor, from a clone
+npx -y @ooples/token-optimizer-mcp doctor      # or npm run doctor, from a clone
 ```
 
 It feeds a synthetic payload to the _real_ hook binary and asserts a large read

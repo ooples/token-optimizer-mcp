@@ -334,6 +334,14 @@ function excludeFromGit(root) {
 /** A record's dedupe key: its `rid`, when that is a non-empty string. */
 const ridOf = (record) => (typeof record?.rid === 'string' && record.rid ? record.rid : null);
 
+function readText(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    return ''; // No such file yet.
+  }
+}
+
 /** Replay one spool directory into `dest`, skipping rids already present, then remove it. */
 function replaySpoolDir(dir, dest) {
   const seen = new Map();
@@ -347,12 +355,8 @@ function replaySpoolDir(dir, dest) {
       const rids = new Set();
       const latest = new Map();
       latestIn.set(file, latest);
-      let text = '';
-      try {
-        text = readFileSync(join(dest, file), 'utf8');
-      } catch {
-        // No such file yet.
-      }
+      // Both halves: the row may have rotated since (bounded-log.mjs).
+      const text = [`${file}.1`, file].map((name) => readText(join(dest, name))).join('\n');
       // PARSED, not pattern-matched: a metrics rid is `<base36>-<hex>`, which
       // a hex-only pattern never saw, so every replay re-added every metric.
       for (const line of text.split('\n')) {
@@ -759,10 +763,13 @@ export function recover(root, { env = process.env } = {}) {
   return { recovered: true, state: NORMAL, completed: false };
 }
 
+/** An append-only log, or the older half it leaves when it rotates (bounded-log.mjs). */
+const LOG_FILE = /\.jsonl(?:\.1)?$/;
+
 /**
  * Merge the store copied to `src` into the existing store at `dest`.
  *
- * Append-only logs (`*.jsonl`) gain only the records `dest` lacks: by `rid`, or
+ * Append-only logs (`*.jsonl`, and the rotated `*.jsonl.1`) gain only the records `dest` lacks: by `rid`, or
  * by the exact line for records an older release wrote without one. A graph
  * record older than the copy `dest` already holds for its id is skipped, since
  * the graph folds last-write-wins by position. Every other file (artifacts,
@@ -778,24 +785,21 @@ function mergeStore(src, dest) {
     const rel = relative(src, from);
     const to = join(dest, rel);
     mkdirSync(dirname(to), { recursive: true, mode: 0o700 });
-    if (!rel.endsWith('.jsonl')) {
+    if (!LOG_FILE.test(rel)) {
       if (!existsSync(to)) copyFileSync(from, to);
       continue;
     }
     const keys = new Set();
     const latest = new Map();
-    let text = '';
-    try {
-      text = readFileSync(to, 'utf8');
-    } catch {
-      // Not in dest yet.
-    }
+    const text = readText(to);
+    // A row may sit in the other half since the log rotated (bounded-log.mjs).
+    const otherHalf = readText(to.endsWith('.1') ? to.slice(0, -2) : `${to}.1`);
     const note = (line, record) => {
       keys.add(typeof record?.rid === 'string' && record.rid ? `rid:${record.rid}` : `line:${line}`);
       if (typeof record?.id === 'string' && Number.isFinite(record?.at))
         latest.set(record.id, Math.max(latest.get(record.id) ?? 0, record.at));
     };
-    for (const line of text.split('\n')) {
+    for (const line of `${text}\n${otherHalf}`.split('\n')) {
       if (!line.trim()) continue;
       try {
         note(line, JSON.parse(line));
@@ -887,15 +891,21 @@ export function gc(root, { env = process.env } = {}) {
     const manifest = meta.generation && name.endsWith(meta.generation) && meta.manifest ? meta.manifest : {};
     const moved = treeHash(tomb.movedTo);
     const missing = Object.entries(treeHash(backup)).filter(([file, sum]) => {
-      if (!moved[file]) return true;
+      // A rotation lock is a marker of a moment, not data.
+      if (file.endsWith('.jsonl.rotate')) return false;
       if (moved[file] === sum) return false;
       // Append-only logs may have grown since: every original byte must still
-      // be there at the front.
-      if (file.endsWith('.jsonl')) {
+      // be there at the front -- of the log, or of the half it became when it
+      // rotated. A second rotation drops the oldest rows by design, so then the
+      // manifest answers: the move did copy this very file.
+      if (LOG_FILE.test(file)) {
+        const older = file.endsWith('.1') ? file : `${file}.1`;
         const was = readFileSync(join(backup, file));
-        const now = readFileSync(join(tomb.movedTo, file));
-        return !now.subarray(0, was.length).equals(was);
+        const holds = (name) =>
+          Boolean(moved[name]) && readFileSync(join(tomb.movedTo, name)).subarray(0, was.length).equals(was);
+        return !(holds(file) || holds(older) || (moved[older] && manifest[file] === sum));
       }
+      if (!moved[file]) return true;
       // Anything else changed: fine if the backup holds exactly what was
       // copied; a backup that differs from the copy holds bytes the move lacks.
       return manifest[file] !== sum;

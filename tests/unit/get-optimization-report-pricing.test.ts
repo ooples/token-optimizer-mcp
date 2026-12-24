@@ -73,9 +73,11 @@ describe('get_optimization_report provider pricing', () => {
       count: async () => 1,
     } as unknown as AnalyticsManager;
 
-    const report = JSON.parse(
-      await getOptimizationReportTool(manager)({})
-    ) as Record<string, any>;
+    const tool = getOptimizationReportTool(manager);
+    const report = {
+      ...JSON.parse(await tool({ format: 'json' })),
+      formatted: await tool({ format: 'full' }),
+    } as Record<string, any>;
 
     expect(report.costEquivalentUsd).toBeCloseTo(0.00375);
     expect(report.pricing).toMatchObject({

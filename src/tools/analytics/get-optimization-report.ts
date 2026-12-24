@@ -3,9 +3,9 @@
  *
  * One-stop, user-facing summary of everything token-optimizer has saved:
  * total tokens saved, overall savings %, and full breakdowns by action (tool),
- * by hook phase, and by MCP server. Returns both a structured object (for
- * programmatic use / dashboards) and a pre-rendered `formatted` text report so
- * any agent can show the user a clean summary without post-processing.
+ * by hook phase, and by MCP server. Returns a short text summary by default, the
+ * whole text report with `format: 'full'`, or structured data with
+ * `format: 'json'`.
  */
 
 import type { AnalyticsManager } from '../../analytics/analytics-manager.js';
@@ -50,7 +50,13 @@ export const GET_OPTIMIZATION_REPORT_TOOL_DEFINITION = {
         type: 'integer',
         minimum: 1,
         description:
-          'Limit each breakdown to the top N rows by tokens saved (default: 10).',
+          'Limit each breakdown to the top N rows by tokens saved (default: 10; 5 in the summary).',
+      },
+      format: {
+        type: 'string',
+        enum: ['summary', 'full', 'json'],
+        description:
+          'summary (default): a short text report. full: every section as text. json: the same figures as structured data.',
       },
     },
   },
@@ -410,12 +416,79 @@ async function taskSection(args: {
   }
 }
 
+interface CompactionTotals {
+  outputs: number;
+  beforeBytes: number;
+  afterBytes: number;
+  savedBytes: number;
+  byClient: Record<string, number>;
+  recordedSince: number | null;
+}
+
+function kilobytes(bytes: number): string {
+  return `${num(bytes / 1024)} KB`;
+}
+
+/**
+ * What hooks removed from tool results before the model read them, on its own
+ * line: measured in bytes, and deliberately not added to "verified saved",
+ * which is counted in tokens of MCP replies. Fails open like graphSection.
+ */
+async function compactionSection(args: {
+  startDate?: string;
+  endDate?: string;
+  sessionId?: string;
+}): Promise<{ totals: CompactionTotals | null; lines: string[] }> {
+  try {
+    const ledger = await import(coreUrl('compaction-ledger.mjs'));
+    const since = args.startDate ? Date.parse(args.startDate) : 0;
+    const until = args.endDate ? Date.parse(args.endDate) : Infinity;
+    const totals = ledger.compactionTotals({
+      since: Number.isFinite(since) ? since : 0,
+      until: Number.isFinite(until) ? until : Infinity,
+      sessionId: args.sessionId || null,
+    }) as CompactionTotals;
+    const from =
+      totals.recordedSince === null
+        ? null
+        : new Date(totals.recordedSince).toISOString();
+    if (!totals.outputs)
+      return {
+        totals,
+        lines: [
+          from
+            ? `Hook output compaction: none in this scope (recorded since ${from})`
+            : 'Hook output compaction: none recorded yet (versions up to 7.13.0 did not record it)',
+        ],
+      };
+    const clients = Object.entries(totals.byClient)
+      .map(([client, count]) => `${client} ${num(count)}`)
+      .join(', ');
+    return {
+      totals,
+      lines: [
+        `Hook output compaction: ${num(totals.outputs)} outputs, ${kilobytes(totals.beforeBytes)} -> ${kilobytes(totals.afterBytes)}, ${kilobytes(totals.savedBytes)} kept out of context (${clients})`,
+        `  measured bytes before and after, recorded since ${from}; separate from "verified saved", which counts tokens of MCP replies only`,
+      ],
+    };
+  } catch {
+    return {
+      totals: null,
+      lines: ['Hook output compaction: the ledger could not be read'],
+    };
+  }
+}
+
+/** Rows the default report shows per breakdown. */
+const SUMMARY_ROWS = 5;
+
 export function getOptimizationReportTool(analyticsManager: AnalyticsManager) {
   return async (args: {
     startDate?: string;
     endDate?: string;
     sessionId?: string;
     topN?: number;
+    format?: 'summary' | 'full' | 'json';
   }): Promise<string> => {
     try {
       const topN = args.topN && args.topN > 0 ? args.topN : 10;
@@ -453,6 +526,33 @@ export function getOptimizationReportTool(analyticsManager: AnalyticsManager) {
       const graph = await graphSection();
       const agents = await agentSection(args);
       const tasks = await taskSection(args);
+      const compaction = await compactionSection(args);
+
+      // ONE ANSWER, ONCE. This used to return the structured report AND the
+      // same report rendered as text inside it: about 3,000 tokens a call, half
+      // of them a repeat. A caller now gets the form it asks for.
+      const format = args.format ?? 'summary';
+      if (format === 'summary') {
+        const rows = byAction
+          .filter((row) => row.totalTokensSaved !== 0)
+          .slice(0, args.topN && args.topN > 0 ? args.topN : SUMMARY_ROWS)
+          .map(
+            (row) =>
+              `  ${row.name}: ${num(row.totalTokensSaved)} (${pct(row.savingsPercentage)}, ${num(row.totalOperations)} ops)`
+          );
+        return [
+          `Token Optimizer report -- ${scope}`,
+          `Verified saved: ${num(summary.totalTokensSaved)} tokens (${pct(savingsPercentage)} of ${num(summary.totalOriginalTokens)}) over ${num(summary.totalOperations)} MCP operations; direct API price ${cost.display}`,
+          ...rows,
+          ...compaction.lines,
+          ...(agents
+            ? [
+                `Agent overhead: ${num(agents.overhead.agents)} agents, ${num(agents.overhead.weighted)} uncached-input equivalents`,
+              ]
+            : []),
+          'More: format "full" (graph, agents, tasks, every breakdown) or "json".',
+        ].join('\n');
+      }
 
       const formatted = [
         '╔══ Token Optimizer — Verified Savings Report ══╗',
@@ -470,6 +570,8 @@ export function getOptimizationReportTool(analyticsManager: AnalyticsManager) {
           summary.totalOperations
         )}  (${num(totalCount)} all-time)`,
         '',
+        ...compaction.lines,
+        '',
         renderTable('▸ By action (tool)', byAction, topN),
         renderTable('▸ By hook phase', hook.byHook, topN),
         renderTable('▸ By MCP server', server.byServer, topN),
@@ -477,37 +579,34 @@ export function getOptimizationReportTool(analyticsManager: AnalyticsManager) {
         ...(agents ? agents.lines : []),
         ...(tasks ? tasks.lines : []),
       ].join('\n');
+      if (format === 'full') return formatted;
 
-      return JSON.stringify(
-        {
-          success: true,
-          scope,
-          summary: { ...summary, savingsPercentage },
-          costEquivalentUsd: cost.amount,
-          pricing: {
-            source: 'versioned-provider-model-catalog',
-            pricedOperations: cost.pricedOperations,
-            eligibleOperations: cost.eligibleOperations,
-            definition:
-              'one immediate uncached-input equivalent per verified transport delta; hypothetical future cache reuse is excluded',
-          },
-          measurement: {
-            definition:
-              'materialized undisclosed MCP payload tokens minus initial returned payload tokens, less later linked expansion payloads',
-            legacyPolicy:
-              'rows without versioned comparable-baseline provenance are excluded',
-          },
-          graph: graph ? graph.sheet : null,
-          agents: agents ? { ...agents.overhead, ttl: agents.ttl } : null,
-          taskClassification: tasks ? tasks.report : null,
-          byAction,
-          byHook: hook.byHook,
-          byServer: server.byServer,
-          formatted,
+      return JSON.stringify({
+        success: true,
+        scope,
+        summary: { ...summary, savingsPercentage },
+        costEquivalentUsd: cost.amount,
+        pricing: {
+          source: 'versioned-provider-model-catalog',
+          pricedOperations: cost.pricedOperations,
+          eligibleOperations: cost.eligibleOperations,
+          definition:
+            'one immediate uncached-input equivalent per verified transport delta; hypothetical future cache reuse is excluded',
         },
-        null,
-        2
-      );
+        measurement: {
+          definition:
+            'materialized undisclosed MCP payload tokens minus initial returned payload tokens, less later linked expansion payloads',
+          legacyPolicy:
+            'rows without versioned comparable-baseline provenance are excluded',
+        },
+        graph: graph ? graph.sheet : null,
+        agents: agents ? { ...agents.overhead, ttl: agents.ttl } : null,
+        taskClassification: tasks ? tasks.report : null,
+        byAction,
+        byHook: hook.byHook,
+        byServer: server.byServer,
+        hookCompaction: compaction.totals,
+      });
     } catch (error) {
       return JSON.stringify(
         {

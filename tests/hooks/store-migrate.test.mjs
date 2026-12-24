@@ -18,7 +18,7 @@
 
 import { afterEach, beforeEach, describe, expect, test } from '@jest/globals';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hostname, tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
@@ -235,6 +235,25 @@ describe('coordination', () => {
     const result = migrate(repo, { env, processes: quiet });
     expect(result.report).toMatchObject({ replayed: 0, duplicates: 1 });
     expect(readFileSync(join(result.report.movedTo, 'wiki', 'metrics.jsonl'), 'utf8').match(/1z-0a1b2c3d","rid/g)).toHaveLength(1);
+  });
+
+  test('a row that has since rotated into .jsonl.1 is not replayed or merged a second time', () => {
+    const wiki = join(repo, '.token-optimizer', 'wiki');
+    const row = (rid) => `${JSON.stringify({ kind: 'read', id: rid, rid })}\n`;
+    // The per-user store exists already and its log has rotated.
+    const dest = join(work, 'home', 'projects', id, 'store', 'wiki');
+    mkdirSync(dest, { recursive: true });
+    writeFileSync(join(dest, 'metrics.jsonl.1'), row('m1') + row('spooled'));
+    writeFileSync(join(dest, 'metrics.jsonl'), row('m2'));
+    writeFileSync(join(wiki, 'metrics.jsonl.1'), row('m0'));
+    const spool = join(work, 'home', 'spool', id);
+    mkdirSync(spool, { recursive: true });
+    writeFileSync(join(spool, '1.jsonl'), `${JSON.stringify({ file: 'wiki/metrics.jsonl', record: { kind: 'read', id: 'spooled', rid: 'spooled' } })}\n`);
+    const { report } = migrate(repo, { env, processes: quiet });
+    const rids = ['metrics.jsonl.1', 'metrics.jsonl'].flatMap((name) =>
+      readFileSync(join(report.movedTo, 'wiki', name), 'utf8').trim().split('\n').map((line) => JSON.parse(line).rid)
+    );
+    expect(rids.sort()).toEqual(['m0', 'm1', 'm2', 'spooled']);
   });
 
   test('a spool left after the store reopened is replayed at the next session start', () => {
@@ -534,6 +553,36 @@ describe('gc', () => {
     appendFileSync(join(report.movedTo, 'wiki', 'graph.jsonl'), '{"t":"n","id":"file:later"}\n');
     expect(gc(repo, { env })).toMatchObject({ ok: true, removed: [expect.stringMatching(/^backup-/)] });
     expect(existsSync(report.backup)).toBe(false);
+  });
+
+  test('a log that rotated in the moved store does not block it', () => {
+    const { report } = migrate(repo, { env, processes: quiet });
+    const log = join(report.movedTo, 'wiki', 'metrics.jsonl');
+    renameSync(log, `${log}.1`);
+    writeFileSync(log, '{"kind":"read","id":"m2","rid":"m2"}\n');
+    expect(gc(repo, { env })).toMatchObject({ ok: true });
+    expect(existsSync(report.backup)).toBe(false);
+  });
+
+  test('neither do a log rotated twice, a replaced .jsonl.1 and a leftover rotation lock', () => {
+    const wiki = join(repo, '.token-optimizer', 'wiki');
+    writeFileSync(join(wiki, 'metrics.jsonl.1'), '{"kind":"read","id":"m0","rid":"m0"}\n');
+    writeFileSync(join(wiki, 'metrics.jsonl.rotate'), '');
+    const { report } = migrate(repo, { env, processes: quiet });
+    const log = join(report.movedTo, 'wiki', 'metrics.jsonl');
+    rmSync(`${log}.rotate`, { force: true });
+    writeFileSync(`${log}.1`, '{"kind":"read","id":"m2","rid":"m2"}\n');
+    rmSync(log);
+    expect(gc(repo, { env })).toMatchObject({ ok: true });
+  });
+
+  test('a rotated log still blocks it when the backup holds rows the move never copied', () => {
+    const { report } = migrate(repo, { env, processes: quiet });
+    appendFileSync(join(report.backup, 'wiki', 'metrics.jsonl'), '{"kind":"read","id":"late","rid":"late"}\n');
+    const log = join(report.movedTo, 'wiki', 'metrics.jsonl');
+    renameSync(log, `${log}.1`);
+    writeFileSync(log, '{"kind":"read","id":"m2","rid":"m2"}\n');
+    expect(gc(repo, { env })).toMatchObject({ ok: false, missing: ['wiki/metrics.jsonl'] });
   });
 
   test('refuses when the moved store lost a file', () => {

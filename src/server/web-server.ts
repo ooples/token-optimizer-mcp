@@ -24,6 +24,7 @@ import {
   readMcpDiagnosticEvents,
   summarizeMcpDiagnostics,
 } from './mcp-diagnostics.js';
+import { readSessionPointer } from './current-session.js';
 import { isValidSessionId } from '../utils/session-id.js';
 import {
   corsOrigin,
@@ -50,9 +51,6 @@ const PORT =
   Number(process.env.PORT) ||
   Number(process.env.TOKEN_OPTIMIZER_DASHBOARD_PORT) ||
   3100;
-
-// BOM (Byte Order Mark) removal regex - used to strip UTF-8 BOM character (\uFEFF) from file content
-const BOM_REGEX = /^\uFEFF/;
 
 // SECURITY (CWE-770): every dashboard route ends in a filesystem read, so an
 // unthrottled client can turn the server into a disk-thrashing DoS. 300
@@ -277,19 +275,8 @@ function splitCsvRow(line: string): string[] {
 // cross-client diagnostic ledger instead.
 function getCurrentSessionId(): string | null {
   try {
-    const sessionFilePath = path.join(
-      getLegacyClaudeHooksDataPath(),
-      'current-session.txt'
-    );
-    if (!fs.existsSync(sessionFilePath)) {
-      return null;
-    }
-    const sessionContent = fs
-      .readFileSync(sessionFilePath, 'utf-8')
-      .replace(BOM_REGEX, '');
-    const sessionData = JSON.parse(sessionContent);
-    const sessionId = sessionData.sessionId;
-    if (!isValidSessionId(sessionId)) return null;
+    const { sessionId } = readSessionPointer(getLegacyClaudeHooksDataPath());
+    if (!sessionId) return null;
     const log = resolveSessionLogPath(sessionId);
     if (!log) return null;
     // The legacy Claude hook wrote a "current" pointer and never cleared it.

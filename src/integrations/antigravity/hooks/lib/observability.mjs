@@ -201,7 +201,10 @@ function activeLogPath(now = new Date()) {
   return join(hookLogDirectory(), `hook-events-${date}.jsonl`);
 }
 
-function rotateIfNeeded(path) {
+/** Rotation takes milliseconds: a lock this old belongs to a dead process. */
+const ROTATE_LOCK_STALE_MS = 60_000;
+
+function rotateIfNeeded(path, now = new Date()) {
   try {
     if (!existsSync(path)) return;
     const maxBytes = positiveInteger(
@@ -214,6 +217,14 @@ function rotateIfNeeded(path) {
     try {
       mkdirSync(lock);
     } catch {
+      // A hook killed while it held the lock left it behind, and no log of any
+      // later day was ever rotated again. Cleared once stale.
+      try {
+        if (now.getTime() - statSync(lock).mtimeMs > ROTATE_LOCK_STALE_MS)
+          rmdirSync(lock);
+      } catch {
+        // Released meanwhile.
+      }
       return;
     }
     try {
@@ -285,7 +296,7 @@ export function writeHookEvent(event) {
     const dir = hookLogDirectory();
     mkdirSync(dir, { recursive: true });
     const path = activeLogPath(now);
-    rotateIfNeeded(path);
+    rotateIfNeeded(path, now);
     const record = {
       schemaVersion: HOOK_LOG_SCHEMA_VERSION,
       timestamp: now.toISOString(),

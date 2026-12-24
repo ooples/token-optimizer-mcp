@@ -7,7 +7,7 @@
 // tool is paid per session -- a deferred name in Claude Code, a full schema in
 // clients that load the catalog up front, as Codex does -- so a tool nobody
 // calls is pure fixed cost. Those remain behind TOKEN_OPTIMIZER_TOOL_PROFILE=full,
-// and their CLIs (npx token-optimizer-doctor and friends) are unaffected.
+// and their CLIs (npx -y @ooples/token-optimizer-mcp doctor and friends) are unaffected.
 //
 // expand and wiki_query are kept although rarely called: hook text names them
 // ("expand <ref>" to recover compacted output; "wiki_query that key" for a

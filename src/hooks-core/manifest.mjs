@@ -21,9 +21,10 @@
  */
 
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
+import { writeAtomically } from './atomic-write.mjs';
 
 export const MANIFEST_VERSION = 1;
 
@@ -60,7 +61,7 @@ export function writeManifest({ files = [], entries = [], version = null } = {},
   };
 
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+  writeAtomically(target, `${JSON.stringify(manifest, null, 2)}\n`);
   return manifest;
 }
 

@@ -8,7 +8,7 @@ Tier: **native hook + rules** -- Antigravity CLI's native lifecycle bridge route
    (in this directory) into your `~/.gemini/config/mcp_config.json`.
 2. **Rules** -- copy `GEMINI.md` (in this directory)
    to `~/.gemini/config/GEMINI.md`.
-3. **Hooks** -- run `npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client antigravity` to compose `~/.gemini/config/token-optimizer/hooks`, then merge `hooks/hooks.json` into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by that absolute path (Antigravity runs absolute commands only).
+3. **Hooks** -- run `npx -y @ooples/token-optimizer-mcp@latest install-client --client antigravity` to compose `~/.gemini/config/token-optimizer/hooks`, then merge `hooks/hooks.json` into `~/.gemini/config/hooks.json` with `__HOOKS_DIR__` replaced by that absolute path (Antigravity runs absolute commands only).
 
 
 Both destinations are the paths Antigravity CLI's own documentation specifies;

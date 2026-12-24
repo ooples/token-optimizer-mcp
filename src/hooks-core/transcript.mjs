@@ -17,13 +17,14 @@
  */
 
 import {
-  readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, readdirSync, statSync,
+  readFileSync, existsSync, mkdirSync, chmodSync, readdirSync, statSync,
   unlinkSync, openSync, readSync, closeSync, appendFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { writeAtomically } from './atomic-write.mjs';
 import { failureInOutput, maskedRunner } from './piped-failure.mjs';
 import { redact } from './redact.mjs';
-import { withWriteLease } from './maintenance.mjs';
+import { refusalReason, withWriteLease } from './maintenance.mjs';
 import { rejected } from './store-write.mjs';
 import {
   HOOK_MCP_TOOLS,
@@ -140,7 +141,7 @@ export function archive(dir, transcriptPath, { sessionId } = {}) {
   // reported, and the next archive after cutover rewrites it in full.
   const lease = withWriteLease(dir, () => archiveUnleased(dir, transcriptPath, { sessionId }));
   if (lease.admitted) return lease.value;
-  rejected({ store: dir, op: 'transcript-archive', reason: `store is ${lease.state.state}` });
+  rejected({ store: dir, op: 'transcript-archive', reason: refusalReason(lease.state) });
   return 0;
 }
 
@@ -181,7 +182,7 @@ function archiveUnleased(dir, transcriptPath, { sessionId } = {}) {
       // Truncate-and-write rather than append: the transcript is cumulative, so
       // appending the full set would store the early turns once per firing.
       const payload = turns.map((t) => JSON.stringify(t)).join('\n') + '\n';
-      writeFileSync(file, payload, { mode: 0o600 });
+      writeAtomically(file, payload);
       writeCoverage(file, transcriptPath, end);
     } catch {
       return 0;
@@ -263,10 +264,9 @@ function completeLinesEnd(transcriptPath) {
 }
 
 function writeCoverage(file, transcriptPath, offset) {
-  writeFileSync(
+  writeAtomically(
     coveragePath(file),
-    JSON.stringify({ transcript: String(transcriptPath), offset }),
-    { mode: 0o600 }
+    JSON.stringify({ transcript: String(transcriptPath), offset })
   );
 }
 

@@ -137,6 +137,7 @@ import {
   OUTPUT_COMPACT_MIN_BYTES,
 } from './output-compact.mjs';
 import { repeatResponse, repeatsEnabled } from './repeats.mjs';
+import { recordCompaction } from './compaction-ledger.mjs';
 import { isVerificationCommand } from './verification.mjs';
 import { recordOnBoard, recordReadOnBoard } from './blackboard.mjs';
 import {
@@ -295,9 +296,7 @@ export function sessionActivity(cwdRoot) {
   let projects = [];
   try {
     // Sorted most-recently-seen first by `registeredProjects`.
-    projects = registeredProjects().filter(
-      (p) => (p.lastSeenAt || 0) >= cutoff
-    );
+    projects = registeredProjects({ since: cutoff });
   } catch {
     return events;
   }
@@ -2829,6 +2828,13 @@ async function runHook(clientName, event, invocation) {
   }
   saveState(payload.session_id, state, agentScope);
   if (updatedToolOutput) {
+    recordCompaction({
+      before: raw.tool_response,
+      after: updatedToolOutput,
+      client: clientName,
+      tool: String(payload.tool_name || ''),
+      sessionId: payload.session_id,
+    });
     const withContext = context
       ? contextOutput(client, eventName, context)
       : null;

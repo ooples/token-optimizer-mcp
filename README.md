@@ -57,7 +57,7 @@ You need Node.js 22.18+ (or 24.11+) on Claude Code's PATH, and Claude Code 2.1.1
 later. Then check it works:
 
 ```bash
-npx token-optimizer-doctor
+npx -y @ooples/token-optimizer-mcp doctor
 ```
 
 The doctor feeds a synthetic payload to the real hook and confirms a large read is
@@ -324,7 +324,7 @@ the exact provider, model and rate tier it captured, and leaves an ambiguous mod
   machine identifier is a salted hash, never your hostname.
 - The version check runs only when you ask the doctor for a diagnosis, never
   during a session. `TOKEN_OPTIMIZER_UPDATE_CHECK=0` turns it off.
-- `npx token-optimizer-doctor` prints which of these is on and what has been
+- `npx -y @ooples/token-optimizer-mcp doctor` prints which of these is on and what has been
   recorded.
 
 Full details: [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md#the-30-second-version).
@@ -339,7 +339,7 @@ Releases are published from CI with npm provenance, so
 trusting us. `CHECKSUMS.sha256` ships alongside for offline checking.
 
 To remove it, uninstall the plugin (`/plugin uninstall token-optimizer@token-optimizer`).
-For a hook install, `npx token-optimizer-uninstall` shows the plan and changes
+For a hook install, `npx -y @ooples/token-optimizer-mcp uninstall` shows the plan and changes
 nothing; add `--apply` to carry it out. It removes only files that still match
 what it wrote, and names anything you have edited since. Step by step:
 [docs/INSTALLATION.md](docs/INSTALLATION.md#verify-it-check-it-remove-it).

@@ -486,7 +486,7 @@ export async function analyzeProjectTokens(
 
   if (sessionFiles.length === 0) {
     throw new Error(
-      `No session files found. Ensure PowerShell hooks are configured.\nSearched directories:\n- ${hooksDataPath}\n- ${path.join(os.homedir(), '.claude-global', 'hooks', 'data')}`
+      `No session files found. This tool reads the session logs of older hook versions; for what the current hooks saved, use get_optimization_report.\nSearched directories:\n- ${hooksDataPath}\n- ${path.join(os.homedir(), '.claude-global', 'hooks', 'data')}`
     );
   }
 

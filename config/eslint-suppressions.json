@@ -49,14 +49,14 @@
       "count": 6
     }
   },
-  "src/server/mcp-server.ts": {
-    "n/no-sync": {
-      "count": 10
-    }
-  },
   "src/server/mcp-diagnostics.ts": {
     "n/no-sync": {
       "count": 14
+    }
+  },
+  "src/server/mcp-server.ts": {
+    "n/no-sync": {
+      "count": 4
     }
   },
   "src/server/session-log-parser.ts": {
@@ -76,7 +76,7 @@
   },
   "src/server/web-server.ts": {
     "n/no-sync": {
-      "count": 7
+      "count": 5
     }
   },
   "src/server/wiki-routes.ts": {

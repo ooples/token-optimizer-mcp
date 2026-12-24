@@ -23,8 +23,9 @@
  * Opt out with TOKEN_OPTIMIZER_MAIN_CACHE_TTL=off.
  */
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeAtomically } from './atomic-write.mjs';
 import { homeDir } from './agent-ledger.mjs';
 import { recentTranscripts } from './skill-diet.mjs';
 import { editSettings } from './settings-edit.mjs';
@@ -106,7 +107,7 @@ export function applyMainTtl(settingsPath, { env = process.env, now = Date.now()
   const decision = mainTtlDecision(measured);
   try {
     mkdirSync(homeDir(env), { recursive: true });
-    writeFileSync(mainTtlCheckedPath(env), `${JSON.stringify({ at: now, ...decision, share: Number(decision.share.toFixed(4)) })}\n`);
+    writeAtomically(mainTtlCheckedPath(env), `${JSON.stringify({ at: now, ...decision, share: Number(decision.share.toFixed(4)) })}\n`);
   } catch {
     /* measured again next time */
   }
@@ -131,7 +132,7 @@ export function applyMainTtl(settingsPath, { env = process.env, now = Date.now()
       evidence: { sessions: decision.sessions, at5m: decision.at5m, at1h: decision.at1h, share: Number(decision.share.toFixed(4)) },
     };
     mkdirSync(homeDir(env), { recursive: true });
-    writeFileSync(mainTtlRecordPath(env), `${JSON.stringify(record, null, 2)}\n`);
+    writeAtomically(mainTtlRecordPath(env), `${JSON.stringify(record, null, 2)}\n`);
   } catch {
     /* the setting is written; without a record, uninstall cannot undo it, which doctor shows */
   }
@@ -159,7 +160,7 @@ export function undoMainTtl({ env = process.env, now = Date.now() } = {}) {
     { now }
   );
   if (edit.status !== 'written') return { undone: false, reason: edit.reason };
-  writeFileSync(mainTtlRecordPath(env), `${JSON.stringify({ ...record, undoneAt: now }, null, 2)}\n`);
+  writeAtomically(mainTtlRecordPath(env), `${JSON.stringify({ ...record, undoneAt: now }, null, 2)}\n`);
   return { undone: true, reason: 'removed' };
 }
 

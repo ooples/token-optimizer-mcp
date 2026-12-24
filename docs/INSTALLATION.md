@@ -20,7 +20,7 @@ That is the entire installation. [All sixteen clients →](#installation)
   Code process.
 - **Claude Code 2.1.139 or later.** The hooks use the exec form (`"command": "node", "args": [...]`), which Claude
   Code added in 2.1.139. An older Claude Code ignores `args`, so the hooks do nothing and nothing says so;
-  `install_doctor` (or `npx token-optimizer-doctor`) reports it. Their fail-open setting (`"onFailure": "continue"`)
+  `install_doctor` (or `npx -y @ooples/token-optimizer-mcp doctor`) reports it. Their fail-open setting (`"onFailure": "continue"`)
   is read from 2.1.295, and continuing is also the default for an exec-form hook that cannot start.
 - **If you just installed Node.js** (or Git), start Claude Code again from a new terminal so it picks up the new PATH.
 - **Hooks without Node:** they run `node` directly, with no shell, so Windows needs no Git Bash for them. If `node`
@@ -291,7 +291,7 @@ copies the entry points AND composes the shared core beside them, which a plain
 `cp -r` cannot do: the package ships the core once, not ten vendored copies.
 
 ```bash
-npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client copilot
+npx -y @ooples/token-optimizer-mcp@latest install-client --client copilot
 ```
 
 It writes `.github/hooks/` by default, and `--check` reports what it would
@@ -374,7 +374,7 @@ The output shows configured servers and their connection status.
 #### 3. Install the plugin, its hooks, and the guidance
 
 ```bash
-npx -y @ooples/token-optimizer-mcp@latest token-optimizer-install-client --client opencode
+npx -y @ooples/token-optimizer-mcp@latest install-client --client opencode
 ```
 
 One command writes the three files OpenCode needs: the hooks to `.opencode/hooks/token-optimizer`, the plugin that runs them to `.opencode/plugins/token-optimizer.js`, and the guidance from [`src/integrations/AGENTS.md`](../src/integrations/AGENTS.md) to `AGENTS.md`, which is the file the `instructions` entry above loads. Locations are derived from the directory you run it in, and re-running updates them in place.

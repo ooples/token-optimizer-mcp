@@ -712,7 +712,9 @@ const storageBudget = () =>
 export function searchGap(dir, events) {
   const out = { named: 0, gap: 0 };
   try {
-    const index = symbolIndex(load(dir));
+    // The graph is parsed only once a search needs it: on a large store that is
+    // seconds, and most sessions end without one.
+    let index = null;
     for (const event of events) {
       if (!event || event.kind !== 'tool-outcome') continue;
       if (event.success === false || event.surface !== 'command') continue;
@@ -721,6 +723,7 @@ export function searchGap(dir, events) {
       const names = identifiersIn(pattern);
       if (!names.length) continue;
       out.named += 1;
+      index ??= symbolIndex(load(dir));
       if (!names.some((name) => index.has(name))) out.gap += 1;
     }
   } catch {

@@ -92,7 +92,9 @@ describe('probeProxy', () => {
       { clientName: 'claude-code' }
     );
     expect(checks[0].pass).toBe(false);
-    expect(detailOf(checks)).toContain('token-optimizer-install');
+    expect(detailOf(checks)).toContain(
+      'npx -y @ooples/token-optimizer-mcp install'
+    );
   });
 
   it('a whitespace-only TOKEN_OPTIMIZER_CLIENT does not become a client name', () => {
@@ -290,7 +292,9 @@ describe('probeSupervisor', () => {
     const failure = checks.find((check) => !check.pass);
     expect(failure).toBeDefined();
     expect(JSON.stringify(failure)).toContain('nothing listening');
-    expect(JSON.stringify(failure)).toContain('token-optimizer-uninstall');
+    expect(JSON.stringify(failure)).toContain(
+      'npx -y @ooples/token-optimizer-mcp uninstall --apply'
+    );
   }, 20_000);
 
   it('says nothing when the route is alive', async () => {

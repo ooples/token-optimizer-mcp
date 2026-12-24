@@ -17,16 +17,12 @@
  */
 
 import {
-  appendFileSync,
-  readFileSync,
   existsSync,
   mkdirSync,
   chmodSync,
   statSync,
-  openSync,
-  readSync,
-  closeSync,
 } from 'node:fs';
+import { appendBounded, readBounded } from './bounded-log.mjs';
 import { rejected } from './store-write.mjs';
 import { spool, storeRelative, withWriteLease } from './maintenance.mjs';
 import { join } from 'node:path';
@@ -263,7 +259,7 @@ export function record(dir, event) {
         // on the firehose can never starve the measurement. Written AFTER the
         // firehose: a torn write here costs a duplicate the reader dedupes, not
         // a lost event.
-        for (const file of files) appendFileSync(file, line);
+        for (const file of files) appendBounded(file, line, { maxBytes: maxLogBytes() });
       },
       undefined,
       {
@@ -298,6 +294,13 @@ export function record(dir, event) {
 const MAX_BYTES =
   Number(process.env.TOKEN_OPTIMIZER_METRICS_BYTES) || 2_000_000;
 const MAX_EVENTS = Number(process.env.TOKEN_OPTIMIZER_METRICS_WINDOW) || 5000;
+
+/**
+ * Where a log rotates (bounded-log.mjs). No reader looks past the newest
+ * MAX_BYTES, so everything beyond a few windows is disk nobody reads: one
+ * store held 380 MB of it.
+ */
+const maxLogBytes = () => Math.max(8_000_000, 2 * MAX_BYTES);
 
 /**
  * The event log, bounded. Exported because the forecast and calibration modules
@@ -371,38 +374,9 @@ function withTailCache(fn) {
 function readTail(path) {
   const cached = tailScope?.entry;
   if (cached && cached.path === path) return cached;
-  if (!existsSync(path)) return null;
-
-  let size;
-  try {
-    ({ size } = statSync(path));
-  } catch {
-    return null;
-  }
-
-  let text;
-  let truncatedByBytes = false;
-  try {
-    if (size <= MAX_BYTES) {
-      text = readFileSync(path, 'utf8');
-    } else {
-      // Seek to the tail rather than reading the whole file.
-      const fd = openSync(path, 'r');
-      try {
-        const buffer = Buffer.allocUnsafe(MAX_BYTES);
-        const read = readSync(fd, buffer, 0, MAX_BYTES, size - MAX_BYTES);
-        text = buffer.subarray(0, read).toString('utf8');
-      } finally {
-        closeSync(fd);
-      }
-      // The first line is almost certainly cut mid-record; drop it rather than
-      // letting it fail to parse and look like corruption.
-      text = text.slice(text.indexOf('\n') + 1);
-      truncatedByBytes = true;
-    }
-  } catch {
-    return null;
-  }
+  const read = readBounded(path, MAX_BYTES);
+  if (!read) return null;
+  const { text, size, truncated: truncatedByBytes } = read;
 
   const lines = text.split('\n');
   const events = [];
@@ -468,27 +442,8 @@ function scanForBalance(path) {
 
 export function readBalance(dir) {
   const merged = [];
-  const path = balancePath(dir);
-  if (existsSync(path)) {
-    let text = '';
-    try {
-      const { size } = statSync(path);
-      if (size <= MAX_BYTES) {
-        text = readFileSync(path, 'utf8');
-      } else {
-        const fd = openSync(path, 'r');
-        try {
-          const buffer = Buffer.allocUnsafe(MAX_BYTES);
-          const read = readSync(fd, buffer, 0, MAX_BYTES, size - MAX_BYTES);
-          text = buffer.subarray(0, read).toString('utf8');
-        } finally {
-          closeSync(fd);
-        }
-        text = text.slice(text.indexOf('\n') + 1);
-      }
-    } catch {
-      text = '';
-    }
+  const text = readBounded(balancePath(dir), MAX_BYTES)?.text;
+  if (text) {
     for (const line of text.split('\n')) {
       if (!line) continue;
       try {
@@ -537,38 +492,13 @@ export function readBalance(dir) {
  * empty result read as "nothing happened".
  */
 export function evidenceTruncated(dir) {
-  const path = evidencePath(dir);
-  try {
-    return statSync(path).size > MAX_BYTES;
-  } catch {
-    return false;
-  }
+  return readBounded(evidencePath(dir), MAX_BYTES)?.truncated ?? false;
 }
 
 /** Every causal evidence record inside the byte cap, deduplicated by id. */
 export function readEvidence(dir) {
-  const path = evidencePath(dir);
-  if (!existsSync(path)) return [];
-
-  let text = '';
-  try {
-    const { size } = statSync(path);
-    if (size <= MAX_BYTES) {
-      text = readFileSync(path, 'utf8');
-    } else {
-      const fd = openSync(path, 'r');
-      try {
-        const buffer = Buffer.allocUnsafe(MAX_BYTES);
-        const read = readSync(fd, buffer, 0, MAX_BYTES, size - MAX_BYTES);
-        text = buffer.subarray(0, read).toString('utf8');
-      } finally {
-        closeSync(fd);
-      }
-      text = text.slice(text.indexOf('\n') + 1);
-    }
-  } catch {
-    return [];
-  }
+  const text = readBounded(evidencePath(dir), MAX_BYTES)?.text;
+  if (!text) return [];
 
   const seen = new Set();
   const out = [];

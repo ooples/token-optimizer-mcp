@@ -700,7 +700,7 @@ export async function probeSupervisor(
         'this client is routed at a port with nothing listening',
         `${pointed} is configured as this client's endpoint, but nothing accepted a connection ` +
           'there, so its model requests cannot reach the provider',
-        'Run npx token-optimizer-install to restore the route, or npx token-optimizer-uninstall ' +
+        'Run npx -y @ooples/token-optimizer-mcp install to restore the route, or npx -y @ooples/token-optimizer-mcp uninstall ' +
           '--apply to take the routing back out and talk to the provider directly.'
       )
     );
@@ -842,7 +842,7 @@ export function probeProxy(
       bad(
         'compression proxy routing is unverified',
         'The MCP client did not identify a supported client; MCP connectivity alone does not prove model routing.',
-        'Run npx token-optimizer-install and restart the client, or launch a single session through ' +
+        'Run npx -y @ooples/token-optimizer-mcp install and restart the client, or launch a single session through ' +
           'token-optimizer-run <client> -- claude, codex, gemini, opencode, qwen, crush, droid, cn, ' +
           'copilot or amp.'
       ),
@@ -883,7 +883,7 @@ export function probeProxy(
         // survives the session: `token-optimizer-install` writes the client's own configuration,
         // and it takes effect the next time the client starts. Naming only the launcher sent every
         // user of a client we did not start away with nothing to do.
-        'Run npx token-optimizer-install, then restart ' +
+        'Run npx -y @ooples/token-optimizer-mcp install, then restart ' +
           client +
           ' so it picks up the routed endpoint. To route a single session instead, launch through ' +
           'token-optimizer-run ' +
@@ -1337,7 +1337,7 @@ export function checklist({ root, settingsPath, install }) {
         ? warn(
             'tool-call hooks are fast',
             detail,
-            `upgrade Node if it is outside the supported range (${NODE_SUPPORTED}); otherwise attach the output of \`npx token-optimizer-diagnostics\` to an issue`
+            `upgrade Node if it is outside the supported range (${NODE_SUPPORTED}); otherwise attach the output of \`npx -y @ooples/token-optimizer-mcp diagnostics\` to an issue`
           )
         : ok('tool-call hooks are fast', detail)
     );
@@ -2351,6 +2351,42 @@ export function probeCache({ degradedReason }) {
 
 /* --------------------------------------------------------------- ASSEMBLY */
 
+/** No single check may hold the report longer than this, whatever it is waiting for. */
+export const CHECK_TIME_LIMIT_MS = 25_000;
+
+/**
+ * One check, reported as it starts and ends, and given up on at `limitMs`.
+ *
+ * Each probe has its own timeout, but a child that ignores its kill, or a probe
+ * that waits on something nobody thought to bound, used to hold the whole
+ * report -- with nothing printed until the last one finished. Giving up is a
+ * FAILED check that names itself, never a silent gap.
+ */
+async function timed(name, run, { onProgress, limitMs }) {
+  const started = Date.now();
+  onProgress?.({ name, state: 'started' });
+  let timer;
+  const gaveUp = new Promise((resolve) => {
+    timer = setTimeout(
+      () =>
+        resolve([
+          bad(
+            name,
+            `gave up after ${Math.round(limitMs / 1000)} s without an answer`,
+            'run the doctor again when the machine is less busy; if it repeats, attach its output to an issue'
+          ),
+        ]),
+      limitMs
+    );
+  });
+  try {
+    return await Promise.race([run(), gaveUp]);
+  } finally {
+    clearTimeout(timer);
+    onProgress?.({ name, state: 'finished', ms: Date.now() - started });
+  }
+}
+
 /**
  * The full examination.
  *
@@ -2369,7 +2405,10 @@ export async function diagnose({
   clientName,
   client: clientRequested,
   cwd,
+  onProgress = null,
+  checkTimeLimitMs = CHECK_TIME_LIMIT_MS,
 } = {}) {
+  const watch = (name, run) => timed(name, run, { onProgress, limitMs: checkTimeLimitMs });
   // Resolved ONCE and threaded through, so every check reasons about the same
   // install. Detecting per-probe is how the checklist and the enforcement probe
   // ended up describing two different builds in the same report.
@@ -2401,11 +2440,13 @@ export async function diagnose({
 
   const [enforcement, sessionStart, serverChecks, supervisor, claudeCodeVersion] =
     await Promise.all([
-      probeEnforcement({ root, workspace, install }),
-      probeSessionStart({ root, workspace, install }),
-      skipServer ? Promise.resolve([]) : probeServer({ root }),
+      watch('tool-call hook', () => probeEnforcement({ root, workspace, install })),
+      watch('session-start hook', () => probeSessionStart({ root, workspace, install })),
+      skipServer ? Promise.resolve([]) : watch('MCP server', () => probeServer({ root })),
       // One loopback request with a short timeout; it shares no state with the others.
-      probeSupervisor(process.env, { clientName, client: clientRequested }),
+      watch('compression proxy', () =>
+        probeSupervisor(process.env, { clientName, client: clientRequested })
+      ),
       install.method === 'plugin' ? readClaudeCodeVersion() : Promise.resolve(null),
     ]);
 

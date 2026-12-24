@@ -29,8 +29,9 @@
  * permanent.
  */
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from 'node:fs';
-import { withWriteLease } from './maintenance.mjs';
+import { readFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { writeAtomically } from './atomic-write.mjs';
+import { refusalReason, withWriteLease } from './maintenance.mjs';
 import { rejected } from './store-write.mjs';
 import { join } from 'node:path';
 import { record, readMetrics } from './metrics.mjs';
@@ -64,10 +65,10 @@ function writeRules(dir, rules) {
   // caller exactly like any other failed write here.
   const lease = withWriteLease(dir, () => {
     ensureDir(dir);
-    writeFileSync(rulesPath(dir), `${JSON.stringify({ version: 1, rules }, null, 2)}\n`, { mode: 0o600 });
+    writeAtomically(rulesPath(dir), `${JSON.stringify({ version: 1, rules }, null, 2)}\n`);
   });
   if (!lease.admitted) {
-    const outcome = rejected({ store: dir, op: 'rules-write', file: rulesPath(dir), reason: `store is ${lease.state.state}` });
+    const outcome = rejected({ store: dir, op: 'rules-write', file: rulesPath(dir), reason: refusalReason(lease.state) });
     throw Object.assign(new Error(`rules not written: ${outcome.reason}`), { code: 'ESTOREMAINT' });
   }
 }
