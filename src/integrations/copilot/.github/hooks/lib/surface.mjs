@@ -29,8 +29,8 @@
 import { forecastPanel, worthSurfacing } from './forecast.mjs';
 import { observeOutcome, logForecast } from './calibration.mjs';
 import { readCacheUsage } from './cache.mjs';
-import { readBalance } from './metrics.mjs';
-import { load } from './wiki.mjs';
+import { readBalance, withTailCache } from './metrics.mjs';
+import { loadFindings } from './wiki.mjs';
 
 /**
  * How long between two attempts to build the panel.
@@ -147,7 +147,7 @@ export function sessionUsage(transcriptPath, { capacity = DEFAULT_CAPACITY } = {
  */
 function findingsWithCost(dir) {
   try {
-    const graph = load(dir);
+    const graph = loadFindings(dir);
     const found = [];
     for (const node of graph.nodes.values()) {
       if (node.kind !== 'finding' || node.retired) continue;
@@ -203,7 +203,8 @@ export function maybeSurface(dir, {
 
   let panel;
   try {
-    panel = forecastPanel(dir, {
+    // Six readers below look at the same two logs.
+    panel = withTailCache(() => forecastPanel(dir, {
       ...usage,
       sessionId,
       touches: touchesFor(dir, sessionId),
@@ -216,7 +217,7 @@ export function maybeSurface(dir, {
     // An explicit array still wins, so the tests that hand one in keep
     // exercising the render path directly. Past the throttle, so a suppressed
     // call still opens nothing.
-    }, findings === undefined ? findingsWithCost(dir) : findings);
+    }, findings === undefined ? findingsWithCost(dir) : findings));
   } catch {
     return { text: null, state: { ...previous, checkedAt: now } };
   }

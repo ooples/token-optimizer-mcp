@@ -28,6 +28,7 @@
 
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
+import { loadFindings } from './wiki.mjs';
 
 /** Edits in one session before an empty graph is worth mentioning. */
 export const NUDGE_AFTER_EDITS = Number(process.env.TOKEN_OPTIMIZER_NUDGE_AFTER) || 8;
@@ -54,6 +55,16 @@ export function findingCount(dir) {
   // graph.jsonl is the append-only truth, and every node carries its `kind`.
   const path = join(dir, 'graph.jsonl');
   if (!existsSync(path)) return 0;
+
+  // ASKED ON EVERY EDIT, and a graph that has findings answers from the index.
+  // The scan below is left for one that seems to have none, which ends in the
+  // nudge and so happens once a session.
+  try {
+    const known = loadFindings(dir).nodes.size;
+    if (known > 0) return known;
+  } catch {
+    // Unreadable through the index: the scan decides.
+  }
 
   let text;
   try {

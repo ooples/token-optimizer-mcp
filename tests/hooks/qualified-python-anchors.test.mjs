@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { extractSymbols, resolveSymbol, spanText } from '../../src/hooks-core/symbols.mjs';
 import { writeHarvested } from '../../src/hooks-core/harvest-write.mjs';
-import { load, loadSymbolsOf, nodeId } from '../../src/hooks-core/wiki.mjs';
+import { load, loadQualifiedSymbols, nodeId } from '../../src/hooks-core/wiki.mjs';
 import { checkAnchor, indexFile, invalidateChangedAnchors, invalidateOnWrite, qualifiedNameIndex } from '../../src/hooks-core/staleness.mjs';
 import { create } from '../../src/hooks-core/curate.mjs';
 import { canonicalPath } from '../../src/hooks-core/paths.mjs';
@@ -299,7 +299,7 @@ test('a rebound owner class makes its methods ambiguous', () => {
 test('a tracked name is found without a full graph load', () => {
   writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return v\n');
   writeHarvested(graph, [finding('Money.from_float')], { projectRoot: workspace });
-  const nodes = [...loadSymbolsOf(graph, canonicalPath(file)).values()];
+  const nodes = loadQualifiedSymbols(graph, canonicalPath(file));
   expect(nodes.map((n) => n.name)).toContain('Money.from_float');
   expect(nodes.every((n) => n.kind === 'symbol' && n.file === canonicalPath(file))).toBe(true);
   writeFileSync(file, 'class Money:\n    def from_float(cls, v):\n        return round(v)\n');

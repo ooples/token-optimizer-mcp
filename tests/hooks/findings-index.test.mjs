@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  INDEX_FILE, INDEX_MAX_TAIL_BYTES, INDEX_MIN_LOG_BYTES, indexedFindings,
+  INDEX_FILE, INDEX_MAX_TAIL_BYTES, INDEX_MIN_LOG_BYTES, indexedView,
 } from '../../src/hooks-core/findings-index.mjs';
 import { load, loadFindings, putNode } from '../../src/hooks-core/wiki.mjs';
 
@@ -66,7 +66,7 @@ describe('reading through the index', () => {
     // Proof that the covered part is not read again: the fold sees the tail only.
     appendFileSync(log, finding('c', 'third'));
     const seen = [];
-    indexedFindings(log, (text) => seen.push(text), [1]);
+    indexedView(log, { fold: (text) => seen.push(text), versions: [1], fileId: String });
     expect(seen.join('')).toBe(finding('c', 'third'));
   });
 
@@ -144,7 +144,7 @@ describe('an index that cannot be trusted is ignored and replaced', () => {
     ['cut in half', () => truncateSync(index, Math.floor(statSync(index).size / 2))],
     ['zero-filled', () => writeFileSync(index, Buffer.alloc(statSync(index).size))],
     ['altered', () => writeFileSync(index, readFileSync(index, 'utf8').replace('first', 'worst'))],
-    ['of another format', () => writeFileSync(index, readFileSync(index, 'utf8').replace('"v":2', '"v":99'))],
+    ['of another format', () => writeFileSync(index, readFileSync(index, 'utf8').replace('"v":3', '"v":99'))],
     ['for other record versions', () => writeFileSync(index, readFileSync(index, 'utf8').replace('"versions":"1"', '"versions":"1,2"'))],
   ])('the index is %s', (_name, damage) => {
     loadFindings(dir);

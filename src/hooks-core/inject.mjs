@@ -20,11 +20,11 @@
 
 import { readFileSync } from 'node:fs';
 import {
-  findingsFor, putNode, putEdge, nodeId, load, sharedDir, isSharedDir,
+  findingsFor, putNode, putEdge, nodeId, load, loadFindings, sharedDir, isSharedDir,
 } from './wiki.mjs';
 import { basename } from 'node:path';
 import { serve, diffLines } from './staleness.mjs';
-import { drainInvalidations, hasPendingInvalidations } from './pending.mjs';
+import { drainInvalidations } from './pending.mjs';
 import { inHoldout, record, indexBudget } from './metrics.mjs';
 import { canonicalPath, resolvableCandidates } from './paths.mjs';
 import { safeLine } from './safe-text.mjs';
@@ -231,21 +231,15 @@ const drainedDirs = new Set();
  */
 function withPendingApplied(dir, graph) {
   try {
-    // A drain needs the anchors a findings-only graph does not hold, and it
-    // consumes the queue whether or not it finds them. So a findings-only graph
-    // is NEVER drained: with nothing pending it returns as it is, and a write
-    // queued after this check waits for the next drain instead of being
-    // consumed against a graph that cannot apply it.
-    if (graph.partial) {
-      if (!hasPendingInvalidations(dir)) return graph;
-      graph = load(dir);
-    }
+    // A findings-only graph is drained too: the drain loads the full one itself
+    // when a queued write concerns a file that findings are anchored to.
     const key = canonicalPath(dir);
     // The drain runs EVERY time. It is one stat when there is nothing to do,
     // and running it unconditionally is what keeps the memo from encoding an
     // assumption about which hook branch ran first.
     if (drainInvalidations(dir, graph) > 0) drainedDirs.add(key);
-    return drainedDirs.has(key) ? load(dir) : graph;
+    if (!drainedDirs.has(key)) return graph;
+    return graph.partial ? loadFindings(dir) : load(dir);
   } catch {
     // The lazy path still covers everything this would have caught early, and
     // a hook must never fail because bookkeeping did.
@@ -325,11 +319,18 @@ export function forTouch(
   // unconsidered, and the touch delivers nothing. Ask for headroom on a
   // shared graph and take the first TOUCH_CANDIDATES that survive. This
   // changes how many ranked results are considered, never their order.
+  const deliverable = (f) => !alreadyInjected.has(f.key) && (!sharedHere || travelsHere(f));
+  // MOST TOUCHES END HERE. Which findings a file may have is in the index, and
+  // the full graph is parsed only when one of them could still be delivered.
+  if (graph.partial) {
+    const reachable = graph.anchored(anchorId, { peers: true });
+    if (!reachable.some((f) => !f.retired && deliverable(f))) return null;
+    graph = load(dir);
+  }
   const candidates = findingsFor(graph, anchorId, {
     limit: sharedHere ? TOUCH_CANDIDATES * TOUCH_OVERFETCH : TOUCH_CANDIDATES,
   })
-    .filter((f) => !alreadyInjected.has(f.key))
-    .filter((f) => !sharedHere || travelsHere(f))
+    .filter(deliverable)
     .slice(0, TOUCH_CANDIDATES);
   if (!candidates.length) return null;
 
@@ -808,7 +809,7 @@ export function forRepeatedAct(
   try {
     const dir = sharedDir();
     if (!dir || isSharedDir(projectDir)) return null;
-    const graph = load(dir);
+    const graph = loadFindings(dir);
     if (!graph.nodes.size) return null;
 
     const home = projectRoot ? canonicalPath(projectRoot) : null;
@@ -917,7 +918,7 @@ export function forSharedCommand(
     // Nothing to carry when the shared store IS this project's store.
     if (!dir || isSharedDir(projectDir)) return null;
 
-    const graph = load(dir);
+    const graph = loadFindings(dir);
     if (!graph.nodes.size) return null;
 
     const home = projectRoot ? canonicalPath(projectRoot) : null;

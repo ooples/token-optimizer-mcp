@@ -1310,7 +1310,7 @@ function observeAndInject(payload, state, episode, features, authored = false) {
   if (features.retrieval) {
     for (const { path } of touched) {
       const dir = dirFor(path);
-      const note = forTouch(dir, load(dir), path, {
+      const note = forTouch(dir, loadFindings(dir), path, {
         sessionId: payload.session_id,
         alreadyInjected,
         episode,
