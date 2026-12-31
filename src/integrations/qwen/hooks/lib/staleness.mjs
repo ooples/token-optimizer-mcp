@@ -53,7 +53,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { putNode, putEdge, contentHash, nodeId, load, loadSymbolsOf, withBatchedWrites } from './wiki.mjs';
+import { putNode, putEdge, contentHash, nodeId, load, loadQualifiedSymbols, withBatchedWrites } from './wiki.mjs';
 import { hasOutstandingContradiction } from './curate.mjs';
 import { extractSymbols, resolveSymbol, spanText, symbolKey, extractImports, languageOf } from './symbols.mjs';
 import { canonicalPath, resolvableCandidates, isFsSafePath } from './paths.mjs';
@@ -214,7 +214,7 @@ function indexFileUnbatched(dir, rawPath, text, { snapshots = true, requestedSym
   // is folded once per pass, not once per Python file.
   const tracked = languageOf(path) !== 'py' ? []
     : qualifiedIndex ? [...(qualifiedIndex.get(path) ?? [])]
-      : trackedQualifiedNames(loadSymbolsOf(dir, path).values(), path);
+      : loadQualifiedSymbols(dir, path).map((node) => node.name);
   const requested = tracked.length ? [...new Set([...requestedSymbols, ...tracked])] : requestedSymbols;
   const symbols = extractSymbols(path, source, requested);
   // The names this pass found in the current source, each with whether its

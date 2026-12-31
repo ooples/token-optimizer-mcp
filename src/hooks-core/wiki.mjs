@@ -16,7 +16,7 @@
 
 import {
   appendFileSync, readFileSync, existsSync, mkdirSync, chmodSync,
-  openSync, closeSync, unlinkSync, statSync, writeFileSync, renameSync,
+  openSync, closeSync, unlinkSync, statSync, fstatSync, readSync, writeFileSync, renameSync,
 } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
@@ -24,7 +24,8 @@ import { createHash } from 'node:crypto';
 import { canonicalPath, isFsSafePath } from './paths.mjs';
 import { flagOn } from './flags.mjs';
 import { ignoreSelf } from './ignore-self.mjs';
-import { indexedFindings } from './findings-index.mjs';
+import { languageOf } from './symbols.mjs';
+import { anchoredFindings, indexedView } from './findings-index.mjs';
 import { accepted, persisted, queued, rejected, withRids } from './store-write.mjs';
 import { projectStore, spool, storeRelative, withWriteLease } from './maintenance.mjs';
 
@@ -340,7 +341,7 @@ function withLock(dir, write) {
   }
 
   try {
-    write();
+    write(held);
   } finally {
     if (held) {
       try {
@@ -446,23 +447,33 @@ function compactionBaseline(dir) {
  * a half-written graph.
  */
 function compactIfWasteful(dir) {
-  const path = logPath(dir);
+  if (!isWasteful(dir)) return;
+  // A LOCK OF ITS OWN as well: the graph lock counts as abandoned after 5 s,
+  // and compacting a large store on a busy machine takes longer than that.
+  const claim = join(dir, '.compact.lock');
+  if (!claimCompaction(claim)) return;
+  try {
+    // Asked again: another hook may have compacted since.
+    if (isWasteful(dir)) compact(dir);
+  } finally {
+    try {
+      unlinkSync(claim);
+    } catch {
+      // Already released.
+    }
+  }
+}
+
+function isWasteful(dir) {
   // BOTH FILES. Once snapshots moved to their own log the graph itself stopped
   // growing, so a trigger watching only it would never fire again -- while the
   // sidecar, which holds the bulk, grew without bound. The waste is the pair.
-  let size = 0;
-  try {
-    size = statSync(path).size;
-  } catch {
-    return;
-  }
-  try {
-    size += statSync(snapshotsPath(dir)).size;
-  } catch {
-    /* no sidecar yet */
-  }
-  if (size < compactFloorBytes() || size < compactionBaseline(dir) * 2) return;
+  const size = sizeOf(logPath(dir)) + sizeOf(snapshotsPath(dir));
+  return size >= compactFloorBytes() && size >= compactionBaseline(dir) * 2;
+}
 
+function compact(dir) {
+  const path = logPath(dir);
   try {
     const nodes = new Map();
     const edges = new Map();
@@ -477,6 +488,7 @@ function compactIfWasteful(dir) {
     // preserving bytes we may not need is strictly better than deleting bytes a
     // newer client does. They stop accumulating as soon as the client that
     // wrote them compacts, since it can read and dedupe them.
+    const sidecarSize = sizeOf(snapshotsPath(dir));
     const sidecar = readSnapshots(dir);
     const rawSnaps = sidecar.unreadable;
     for (const rec of sidecar.records) {
@@ -487,7 +499,8 @@ function compactIfWasteful(dir) {
         snaps.set(rec.id, { at: rec.at || 0, snapshot: rec.snapshot, v: rec.v ?? GRAPH_VERSION });
       }
     }
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
+    const log = readFileSync(path);
+    for (const line of log.toString('utf8').split('\n')) {
       if (!line) continue;
       let record;
       try {
@@ -657,6 +670,8 @@ function compactIfWasteful(dir) {
     const out = [...edges.values(), ...nodes.values()].join('\n') + '\n';
     const tmp = path + '.compact';
     writeFileSync(tmp, out, { mode: 0o600 });
+    // From the last whole line: another writer may have been in the middle of one.
+    carryAppended(path, log.lastIndexOf(10) + 1, tmp);
     renameSync(tmp, path);
     // The surviving snapshots are rewritten to their own file, which is also
     // what migrates a graph that still had them inline.
@@ -676,6 +691,7 @@ function compactIfWasteful(dir) {
     const snapOut = snapLines.join('\n') + (snapLines.length ? '\n' : '');
     const snapTmp = snapshotsPath(dir) + '.compact';
     writeFileSync(snapTmp, snapOut, { mode: 0o600 });
+    carryAppended(snapshotsPath(dir), sidecarSize, snapTmp);
     renameSync(snapTmp, snapshotsPath(dir));
     writeFileSync(
       markerPath(dir),
@@ -686,6 +702,50 @@ function compactIfWasteful(dir) {
   } catch {
     // Compaction is an optimization. A failure leaves the log exactly as it
     // was, which is correct if larger than it needs to be.
+  }
+}
+
+/** A compaction claim this old was left by a killed process. */
+const COMPACT_CLAIM_STALE_MS = 10 * 60_000;
+
+/** Takes the claim to compact, or says another process has it. Never waits. */
+function claimCompaction(claim) {
+  try {
+    closeSync(openSync(claim, 'wx', 0o600));
+    return true;
+  } catch {
+    try {
+      // Cleared once stale; the next append that finds the log large compacts.
+      if (Date.now() - statSync(claim).mtimeMs > COMPACT_CLAIM_STALE_MS) unlinkSync(claim);
+    } catch {
+      // Released meanwhile.
+    }
+    return false;
+  }
+}
+
+const sizeOf = (path) => {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+};
+
+/**
+ * Copies to `target` what was appended to `path` past `from`. Writers do not
+ * wait for a compaction, so without this the rename dropped what they recorded
+ * while it ran.
+ */
+function carryAppended(path, from, target) {
+  if (sizeOf(path) <= from) return;
+  const fd = openSync(path, 'r');
+  try {
+    const rest = Buffer.alloc(fstatSync(fd).size - from);
+    const read = readSync(fd, rest, 0, rest.length, from);
+    appendFileSync(target, rest.subarray(0, read));
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -821,9 +881,12 @@ function appendGraph(dir, records) {
   // needs several records to be observed together cannot get that by looping,
   // because every iteration is a separate crash point.
   const payload = records.map((record) => JSON.stringify(record) + '\n').join('');
-  withLock(dir, () => {
+  withLock(dir, (held) => {
     appendFileSync(logPath(dir), payload);
-    compactIfWasteful(dir);
+    // ONLY THE HOLDER COMPACTS. The lock is not waited for, so while one hook
+    // rewrote a large log every other one that appended found it still large
+    // and rewrote it too: the more hooks ran, the more each of them did.
+    if (held) compactIfWasteful(dir);
   });
 }
 
@@ -1092,19 +1155,39 @@ export function wikiDisabled() {
  * for a few calls in a hundred rather than for every one.
  */
 export function loadFindings(dir) {
-  const path = logPath(dir);
-  // A large log is not read whole: see findings-index.mjs.
-  const nodes =
-    wikiDisabled() || !existsSync(path)
-      ? new Map()
-      : indexedFindings(path, foldFindings, SUPPORTED_VERSIONS);
-  return { nodes, edges: [], partial: true };
+  const view = graphView(dir);
+  return {
+    nodes: view?.findings ?? new Map(),
+    edges: [],
+    partial: true,
+    // Which findings a touch of file `id` may reach. Never too few: a caller
+    // that gets none is done, and one that gets some loads the full graph.
+    anchored: (id, options) => (view ? anchoredFindings(view, id, options) : []),
+  };
 }
 
-/** Adds the finding nodes among these log lines to `nodes`; the last one wins. */
-function foldFindings(text, nodes) {
+/** The indexed view of this graph (findings-index.mjs), or null without one. */
+function graphView(dir) {
+  const path = logPath(dir);
+  if (wikiDisabled() || !existsSync(path)) return null;
+  return indexedView(path, { fold: foldView, versions: SUPPORTED_VERSIONS, fileId });
+}
+
+const fileId = (path) => nodeId('file', path);
+
+/** Records a view is made of; everything else is skipped without parsing. */
+const VIEW_RECORD = /"kind":"(?:finding|file|task|symbol)"|"edge":"(?:derived_from|contains)"/;
+
+const addTo = (map, key, value) => {
+  const set = map.get(key);
+  if (set) set.add(value);
+  else map.set(key, new Set([value]));
+};
+
+/** Folds these log lines into `view`; the last record of a node wins. */
+function foldView(text, view) {
   for (const line of text.split('\n')) {
-    if (!line.includes('"kind":"finding"')) continue;
+    if (!VIEW_RECORD.test(line)) continue;
     let record;
     try {
       record = JSON.parse(line);
@@ -1113,35 +1196,28 @@ function foldFindings(text, nodes) {
     }
     if (!readable(record)) continue;
     record = upcast(record);
-    if (record.t === 'n' && record.kind === 'finding') nodes.set(record.id, record);
+    if (record.t === 'e') {
+      if (record.edge === 'derived_from') addTo(view.derived, record.from, record.to);
+      else if (record.edge === 'contains') addTo(view.contains, record.to, record.from);
+    } else if (record.t === 'n') {
+      const { id, kind } = record;
+      if (kind === 'finding') view.findings.set(id, record);
+      else if (kind === 'file') view.files.set(id, record.hash === EMPTY_CONTENT_HASH ? '' : record.hash || '');
+      else if (kind === 'task') view.tasks.add(id);
+      else if (kind === 'symbol' && record.file) {
+        view.symbolFiles.set(id, record.file);
+        if (record.name?.includes('.') && languageOf(record.file) === 'py') view.qualified.set(id, record);
+      }
+    }
   }
 }
 
 /**
- * The symbol nodes of one file, without parsing the rest of the log: the same
- * substring prefilter as loadFindings, on the file's own `"file":` field. Used to
- * re-index a file's tracked qualified names on every Python capture, where a
- * full load() is the cost loadFindings exists to avoid.
+ * The qualified Python names (`Class.method`) tracked in one file, as symbol
+ * nodes. Read on every Python capture, so from the index and not the log.
  */
-export function loadSymbolsOf(dir, file) {
-  const nodes = new Map();
-  if (wikiDisabled()) return nodes;
-  const path = logPath(dir);
-  if (!existsSync(path)) return nodes;
-  const needle = `"file":${JSON.stringify(file)}`;
-  for (const line of readFileSync(path, 'utf8').split('\n')) {
-    if (!line.includes(needle) || !line.includes('"kind":"symbol"')) continue;
-    let record;
-    try {
-      record = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (!readable(record)) continue;
-    record = upcast(record);
-    if (record.t === 'n' && record.kind === 'symbol' && record.file === file) nodes.set(record.id, record);
-  }
-  return nodes;
+export function loadQualifiedSymbols(dir, file) {
+  return [...(graphView(dir)?.qualified.values() ?? [])].filter((node) => node.file === file);
 }
 
 export function load(dir, { snapshots = false } = {}) {

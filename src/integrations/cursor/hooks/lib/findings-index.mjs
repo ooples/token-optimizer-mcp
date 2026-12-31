@@ -1,13 +1,19 @@
 // GENERATED FILE -- do not edit.
 // Source of truth: src/hooks-core/findings-index.mjs. Regenerate with `npm run sync:hooks`.
 /**
- * The findings of a large graph log, without reading the whole log.
+ * The findings of a large graph log and what they are anchored to, without
+ * parsing the whole log.
  *
- * Every shell call asks which findings apply to its command. The log is mostly
- * structure, with few findings in it, and each hook is its own process, so
- * nothing read is remembered. This keeps the findings beside
- * the log, together with how much of the log they cover: a reader takes them
- * from here and reads only what was appended since.
+ * Every shell call asks which findings apply to its command, and every file
+ * touch asks which are anchored to that file. The log is mostly structure, with
+ * few findings in it, and each hook is its own process, so nothing read is
+ * remembered. This keeps the answers beside the log, together with how much of
+ * the log they cover: a reader takes them from here and parses only what was
+ * appended since.
+ *
+ * ANCHORS MAY BE OVER-REPORTED, NEVER MISSED. `anchoredFindings` decides
+ * whether a touch needs the full graph at all, so an extra finding costs one
+ * full load and a missing one would silently lose a delivery.
  *
  * THE LOG STAYS THE ONLY TRUTH. The index is used only while the log is the
  * same file and its bytes around the covered part are unchanged. Compaction
@@ -26,9 +32,13 @@ import { createHash, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { withWriteLease } from './maintenance.mjs';
 
-const INDEX_VERSION = 2;
-/** Not `.jsonl`: a store merge appends the records of those files. */
-export const INDEX_FILE = 'graph.findings.idx';
+const INDEX_VERSION = 3;
+/**
+ * Not `.jsonl`: a store merge appends the records of those files. A name of its
+ * own per format: releases run side by side on one store, and sharing a name
+ * made each replace the other's index with a full read.
+ */
+export const INDEX_FILE = 'graph.anchors.idx';
 /** Below this a full read is cheaper than keeping a second file. */
 export const INDEX_MIN_LOG_BYTES = 1024 * 1024;
 /** An index this far behind the log is written again. */
@@ -105,7 +115,7 @@ function usable(dir, fd, stat, versions) {
       return null;
     const prefix = head.size === size ? null : hashPrefix(fd, head.covered);
     if (head.size !== size && prefix?.copy().digest('hex') !== head.prefix) return null;
-    return { covered: head.covered, findings: JSON.parse(body), prefix };
+    return { covered: head.covered, view: revive(JSON.parse(body)), prefix };
   } catch {
     return null;
   }
@@ -125,8 +135,8 @@ function sweep(dir) {
   }
 }
 
-function save(dir, head, findings) {
-  const body = JSON.stringify(findings);
+function save(dir, head, view) {
+  const body = JSON.stringify(plain(view));
   const tmp = join(dir, `${INDEX_FILE}.${process.pid}-${randomBytes(4).toString('hex')}`);
   try {
     writeFileSync(tmp, `${JSON.stringify({ ...head, body: sha(body) })}\n${body}`, { mode: 0o600 });
@@ -144,13 +154,111 @@ function save(dir, head, findings) {
 }
 
 /**
- * The finding nodes of the log at `path`, by id, exactly as folding the whole
- * log with `fold(text, nodes)` gives them. `versions` are the record versions
- * `fold` accepts.
+ * What the index holds:
+ *
+ *   findings   id -> finding node
+ *   files      file id -> its recorded content hash ('' when none)
+ *   tasks      ids of task nodes, whose edges are not anchors
+ *   derived    id -> the ids it is derived from, for everything but a task. The
+ *              edges of a finding are written before the finding itself.
+ *   parents    anchor that is not a file -> the files it belongs to
+ *   qualified  id -> symbol node of a tracked qualified Python name
+ *
+ * `contains` and `symbolFiles` belong to the text being folded and are not kept:
+ * they are most of the log, and only the anchors of findings need them.
  */
-export function indexedFindings(path, fold, versions) {
+const emptyView = () => ({
+  findings: new Map(), files: new Map(), tasks: new Set(), derived: new Map(),
+  parents: new Map(), qualified: new Map(), contains: new Map(), symbolFiles: new Map(),
+});
+
+const lists = (map) => [...map].map(([key, set]) => [key, [...set]]);
+const sets = (entries) => new Map(entries.map(([key, list]) => [key, new Set(list)]));
+
+const plain = (view) => ({
+  findings: [...view.findings.values()],
+  files: [...view.files],
+  tasks: [...view.tasks],
+  derived: lists(view.derived),
+  parents: lists(view.parents),
+  qualified: [...view.qualified.values()],
+});
+
+const byId = (nodes) => new Map(nodes.map((node) => [node.id, node]));
+const revive = (data) => ({
+  ...emptyView(),
+  findings: byId(data.findings),
+  files: new Map(data.files),
+  tasks: new Set(data.tasks),
+  derived: sets(data.derived),
+  parents: sets(data.parents),
+  qualified: byId(data.qualified),
+});
+
+/**
+ * Attaches the anchors to their files after a fold. `whole` says the fold began
+ * at the start of the log, so an anchor it saw no file for has none. Otherwise
+ * that file may be named in the covered part, and false asks for a full read.
+ */
+function settle(view, whole, fileId) {
+  let complete = true;
+  for (const [from, targets] of view.derived) {
+    if (view.tasks.has(from)) {
+      view.derived.delete(from);
+      continue;
+    }
+    for (const id of targets) {
+      if (view.files.has(id)) continue;
+      let parents = view.parents.get(id);
+      if (!parents) {
+        if (!whole) {
+          complete = false;
+          continue;
+        }
+        view.parents.set(id, (parents = new Set()));
+      }
+      for (const parent of view.contains.get(id) ?? []) parents.add(parent);
+      if (view.symbolFiles.has(id)) parents.add(fileId(view.symbolFiles.get(id)));
+    }
+  }
+  view.contains = new Map();
+  view.symbolFiles = new Map();
+  return complete;
+}
+
+/**
+ * Every finding that may be reached from file `id`: anchored to it, to a symbol
+ * in it or, with `peers`, to a file recorded with the same content.
+ */
+export function anchoredFindings(view, id, { peers = false } = {}) {
+  const files = new Set([id]);
+  const hash = peers && view.files.get(id);
+  if (hash) for (const [other, theirs] of view.files) if (theirs === hash) files.add(other);
+  const reaches = (target) => {
+    if (files.has(target)) return true;
+    if (view.files.has(target)) return false;
+    const parents = view.parents.get(target);
+    // Not resolved yet: it could belong to any file.
+    return !parents || [...parents].some((parent) => files.has(parent));
+  };
+  const found = [];
+  for (const [from, targets] of view.derived) {
+    const finding = view.findings.get(from);
+    if (finding && [...targets].some(reaches)) found.push(finding);
+  }
+  return found;
+}
+
+/** The last view per log in this process, reused while the log is untouched. */
+const lastViews = new Map();
+
+/**
+ * The view of the log at `path`, exactly as folding the whole log with
+ * `fold(text, view)` gives it. `versions` are the record versions `fold`
+ * accepts, and `fileId` names the file node of a path.
+ */
+export function indexedView(path, { fold, versions, fileId }) {
   const dir = dirname(path);
-  const nodes = new Map();
   // One descriptor for everything: a compaction during this call replaces the
   // path, and must not mix the old file with the new one.
   const fd = openSync(path, 'r');
@@ -158,17 +266,32 @@ export function indexedFindings(path, fold, versions) {
     const stat = fstatSync(fd, { bigint: true });
     const size = Number(stat.size);
     if (size < INDEX_MIN_LOG_BYTES) {
-      fold(slice(fd, 0, size).toString('utf8'), nodes);
-      return nodes;
+      const view = emptyView();
+      fold(slice(fd, 0, size).toString('utf8'), view);
+      settle(view, true, fileId);
+      return view;
     }
-    const index = usable(dir, fd, stat, versions);
-    for (const node of index?.findings ?? []) nodes.set(node.id, node);
-    const from = index?.covered ?? 0;
-    const tail = slice(fd, from, size);
-    // Whole lines only: another session may be in the middle of its append, so
-    // the last line is read now but left for the next index.
-    const whole = tail.lastIndexOf(10) + 1;
-    fold(tail.toString('utf8', 0, whole), nodes);
+    const identity = [stat.dev, stat.ino, size, stat.mtimeNs, stat.ctimeNs].join();
+    const last = lastViews.get(path);
+    if (last?.identity === identity && last.fold === fold) return last.view;
+
+    let index = usable(dir, fd, stat, versions);
+    let view;
+    let from;
+    let tail;
+    let whole;
+    for (;;) {
+      view = index?.view ?? emptyView();
+      from = index?.covered ?? 0;
+      tail = slice(fd, from, size);
+      // Whole lines only: another session may be in the middle of its append, so
+      // the last line is read now but left for the next index.
+      whole = tail.lastIndexOf(10) + 1;
+      fold(tail.toString('utf8', 0, whole), view);
+      if (settle(view, !index, fileId)) break;
+      // A finding was anchored to something only the covered part describes.
+      index = null;
+    }
     if (whole > 0 && (!index || whole > INDEX_MAX_TAIL_BYTES)) {
       const covered = from + whole;
       try {
@@ -188,15 +311,17 @@ export function indexedFindings(path, fold, versions) {
                 .update(tail.subarray(0, whole))
                 .digest('hex'),
             },
-            [...nodes.values()]
+            view
           )
         );
       } catch {
         // The index only saves time.
       }
     }
-    fold(tail.toString('utf8', whole), nodes);
-    return nodes;
+    fold(tail.toString('utf8', whole), view);
+    settle(view, false, fileId);
+    lastViews.set(path, { identity, fold, view });
+    return view;
   } finally {
     closeSync(fd);
   }

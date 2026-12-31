@@ -42,6 +42,7 @@ import { rejected } from './store-write.mjs';
 import { spool, storeRelative, withWriteLease } from './maintenance.mjs';
 import { join } from 'node:path';
 import { invalidateChangedAnchors, invalidateOnWrite } from './staleness.mjs';
+import { load, nodeId } from './wiki.mjs';
 import { canonicalPath, isFsSafePath, resolvableCandidates } from './paths.mjs';
 
 const queuePath = (dir) => join(dir, 'pending-invalidation.jsonl');
@@ -455,6 +456,12 @@ export function queueInvalidation(dir, { path, before, after, at } = {}) {
   }
 }
 
+/** Whether a finding may depend on the file this record is about. */
+function hasAnchors(graph, record) {
+  if (typeof record?.path !== 'string' || !record.path) return false;
+  return graph.anchored(nodeId('file', canonicalPath(record.path))).length > 0;
+}
+
 /**
  * Applies queued invalidations to the graph, returning how many were marked.
  *
@@ -466,6 +473,10 @@ export function queueInvalidation(dir, { path, before, after, at } = {}) {
  */
 function applyRecords(dir, graph, records) {
   let marked = 0;
+  // A PARTIAL GRAPH (loadFindings) says which files have findings. When none of
+  // the written ones does, there is nothing to mark and only the re-index below
+  // is left, which needs no graph. Otherwise the full one is loaded.
+  if (graph.partial && records.some((record) => hasAnchors(graph, record))) graph = load(dir);
   for (const record of records) {
     if (!record || typeof record.path !== 'string' || !record.path) continue;
     const diffable =
@@ -484,26 +495,6 @@ function applyRecords(dir, graph, records) {
     }
   }
   return marked;
-}
-
-/**
- * Whether a drain would have anything to apply -- the queue, or a claim a killed
- * drainer left behind.
- *
- * A drain resolves each written file's anchors through the graph it is handed,
- * and CONSUMES the queue either way. Handed a findings-only graph (loadFindings),
- * it would find no anchors and discard the record, losing the staleness signal.
- * A caller holding a partial graph asks this first and loads the full one when
- * the answer is yes. Errs toward yes: a wasted full load costs milliseconds, a
- * dropped invalidation serves a stale finding as current.
- */
-export function hasPendingInvalidations(dir) {
-  try {
-    if (existsSync(queuePath(dir))) return true;
-    return readdirSync(dir).some((name) => CLAIM_NAME.test(name));
-  } catch (error) {
-    return error?.code !== 'ENOENT';
-  }
 }
 
 /**

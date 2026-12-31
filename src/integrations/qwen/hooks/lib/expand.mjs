@@ -73,11 +73,26 @@ export const ARTIFACT_TTL_MS = 30 * 86_400_000;
 const digest = (text) =>
   createHash('sha256').update(String(text)).digest('hex').slice(0, 16);
 
-/** Removes artifacts past the TTL. A sweep must never break a capture. */
-function sweepArtifacts(path) {
+/**
+ * How many artifacts one sweep looks at. A sweep runs inside a tool call, and
+ * one store held 70,000 files: checking them all took 1 to 8 s. A sweep
+ * follows about 64 new files and checks 1,024, so removal outpaces arrival.
+ */
+export const SWEEP_LIMIT = 1024;
+
+/**
+ * Removes artifacts past the TTL, up to SWEEP_LIMIT names from a place that
+ * `ref` (a content hash) picks. A sweep must never break a capture.
+ */
+export function sweepArtifacts(path, ref) {
   try {
     const cutoff = Date.now() - ARTIFACT_TTL_MS;
-    for (const name of readdirSync(path)) {
+    const names = readdirSync(path);
+    const start = parseInt(ref.slice(2, 10), 16) % (names.length || 1);
+    const due = names.length <= SWEEP_LIMIT
+      ? names
+      : [...names.slice(start), ...names.slice(0, start)].slice(0, SWEEP_LIMIT);
+    for (const name of due) {
       if (!name.endsWith('.txt')) continue;
       const file = join(path, name);
       try {
@@ -161,7 +176,7 @@ export function capture(dir, text, meta = {}) {
     }
     // Amortised off the digest rather than run on every capture, and deterministic rather than
     // sampled at random: roughly one write in sixty-four pays for a readdir.
-    if (parseInt(ref.slice(0, 2), 16) < 4) sweepArtifacts(artifactDir(dir));
+    if (parseInt(ref.slice(0, 2), 16) < 4) sweepArtifacts(artifactDir(dir), ref);
   }
 
   const anchors = (meta.anchors || []).map((a) => canonicalPath(a));

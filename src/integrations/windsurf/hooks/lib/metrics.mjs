@@ -362,10 +362,10 @@ export function readTruncation() {
  */
 let tailScope = null;
 
-/** Runs `fn` with the metrics tail read and parsed at most once. */
-function withTailCache(fn) {
+/** Runs `fn` with the metrics tail and the balance log read and parsed at most once. */
+export function withTailCache(fn) {
   const outer = tailScope;
-  tailScope = { entry: null };
+  tailScope = { entry: null, balance: null };
   try {
     return fn();
   } finally {
@@ -443,6 +443,15 @@ function scanForBalance(path) {
 }
 
 export function readBalance(dir) {
+  const cached = tailScope?.balance;
+  // slice(): a caller mutating its result must not reach into the memo.
+  if (cached?.dir === dir) return cached.rows.slice();
+  const rows = readBalanceRows(dir);
+  if (tailScope) tailScope.balance = { dir, rows };
+  return rows.slice();
+}
+
+function readBalanceRows(dir) {
   const merged = [];
   const text = readBounded(balancePath(dir), MAX_BYTES)?.text;
   if (text) {
@@ -497,18 +506,21 @@ export function evidenceTruncated(dir) {
   return readBounded(evidencePath(dir), MAX_BYTES)?.truncated ?? false;
 }
 
-/** Every causal evidence record inside the byte cap, deduplicated by id. */
-export function readEvidence(dir) {
+/**
+ * Every causal evidence record inside the byte cap, deduplicated by id. With
+ * `kind`, only those of that kind, and the rest are skipped without parsing.
+ */
+export function readEvidence(dir, kind = null) {
   const text = readBounded(evidencePath(dir), MAX_BYTES)?.text;
   if (!text) return [];
 
   const seen = new Set();
   const out = [];
   for (const line of text.split('\n')) {
-    if (!line) continue;
+    if (!line || (kind && !line.includes(`"kind":"${kind}"`))) continue;
     try {
       const event = JSON.parse(line);
-      if (!EVIDENCE_KINDS.has(event.kind)) continue;
+      if (kind ? event.kind !== kind : !EVIDENCE_KINDS.has(event.kind)) continue;
       const id = event.id || JSON.stringify(event);
       if (seen.has(id)) continue;
       seen.add(id);
@@ -536,7 +548,8 @@ const OUTPUT_MAX_BYTES = 4096;
  * anchor, in timestamp order, and the report states the weaker join method.
  */
 export function recordToolOutcome(dir, outcome) {
-  const evidence = readEvidence(dir);
+  // Asked after every tool call, of a log that is mostly outcomes.
+  const evidence = readEvidence(dir, 'inject');
   const anchor = String(outcome.anchor || '').slice(0, 120);
   const candidates = evidence
     .filter(
